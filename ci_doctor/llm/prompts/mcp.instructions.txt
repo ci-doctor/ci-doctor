@@ -4,7 +4,7 @@ Diagnosing a failure: call analyze_run exactly once with the pipeline/run id. Wi
 - The brief's excerpt is your view of the log. Decide the root cause from it and quote its lines as evidence.
 - Do not open, download, search or reconstruct the raw CI logs (through the CI system's CLI, API or web pages, or its artifacts) unless the user explicitly asks you to look at the logs.
 - A job that only reports other jobs' results is not the cause: use the other briefs.
-- Read at most two source files, and only ones the excerpt names. Do not build, install or reproduce the failure.
+- Do not build, install or reproduce the failure.
 - Then answer: the root cause with the quoted evidence, and the fix the evidence points to. If the excerpt is not enough to be sure, say so and give your best root cause from it.
 
 Choosing matchers: matchers decide which log lines become the excerpt, so a project should include the ones for the tools its CI runs. Look at the repository (languages, build tools, test runners, linters, the CI config), call search_matchers to see what the registries offer, then add_matchers with the ones that fit; prefer a bundle when the project uses most of an ecosystem. Finish with check_setup; if it says no API token is set, tell the user which variable to set where you run. add_matchers and remove_matchers edit only the `matchers:` block of the config file they name in their result.
