@@ -139,7 +139,9 @@ It supports Claude Code, Cursor, Codex CLI, opencode, Hermes Agent, Gemini CLI,
 Antigravity, Kiro and pi (`--target claude,cursor` picks; pi also needs its
 `pi-mcp-adapter` extension). For each it writes the MCP server
 entry and a short instructions block (`CLAUDE.md`, `AGENTS.md`, ...), and for Claude
-Code it auto-allows the read-only tools. Running it again changes nothing; a file it
+Code it auto-allows the read-only tools. The instructions tell the agent to call
+`analyze_run` once, answer from the brief's excerpt, and open the raw CI logs only when
+the user asks for them. Running it again changes nothing; a file it
 cannot edit safely is left alone and the config is printed to add by hand. To analyze
 live runs, set `CI_DOCTOR_GITHUB_TOKEN` or `CI_DOCTOR_GITLAB_TOKEN` where the agent runs.
 To set it up by hand, see [`examples/mcp.example.json`](examples/mcp.example.json).
