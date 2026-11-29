@@ -98,8 +98,11 @@ def build(files: ConfigFiles) -> MCPServer:
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def analyze_run(run_id: str, job_id: str | None = None) -> list[Brief]:
-        """Brief each failed job of a CI pipeline/run, for you to explain: phase, evidence, instructions.
+        """Diagnose a failed CI run: one brief per failed job. Call once per run.
 
+        Each brief has the failing phase (settled), the log excerpt that matters, and how to read it.
+        The excerpt is your view of the log: answer from it. Do not open, download or search the raw
+        CI logs unless the user explicitly asks you to look at the logs.
         Pass job_id to look at a single job. Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())

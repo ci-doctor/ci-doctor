@@ -258,7 +258,9 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         opencode, Hermes Agent, Gemini CLI, Antigravity, Kiro and pi (which needs its
         <code>pi-mcp-adapter</code> extension for MCP). For each it writes the MCP
         server entry and a short instructions block, and for Claude Code it auto-allows the
-        read-only tools. <code>local</code> (the default) writes this project's files;
+        read-only tools. The instructions tell the agent to call <code>analyze_run</code>
+        once, answer from the brief's excerpt, and open the raw CI logs only when the user
+        asks for them. <code>local</code> (the default) writes this project's files;
         <code>global</code> writes yours. Running it again changes nothing, and
         <code>--dry-run</code> shows each file and the config it would add, writing nothing.
         Run with no flags in a terminal, it asks instead: which agents (detected ones
