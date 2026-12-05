@@ -13,9 +13,15 @@ which is exactly the evidence we exist to find. A step therefore stays current p
 its `##[endgroup]`, owning every line until the next step opens; groups that are not
 steps (checkout's "Fetching the repository", …) nest inside the current one.
 
+Tools print `##[group]` too (gotestsum opens one per test, rust's x.py one per test
+suite), so only the runner's own step titles start a step. Which kind of step a
+`Run <action>` is comes from the action's name, never from words in a title: a test
+named `TestBuildNoCache` is not a cache step.
+
 Steps end when the runner says so, not at `##[endgroup]`: `Process completed with
 exit code N` means the step ran to completion, whereas a cancelled or timed-out job
-just stops mid-output. That distinction is what leaves a section *open* for the
+just stops mid-output. A tool that died inside its own group never closes it, so the
+runner's line closes the step and any group left open in it. That distinction is what leaves a section *open* for the
 classifier to blame, and it is the direct analogue of GitLab's `section_end`.
 """
 
@@ -51,6 +57,12 @@ _STEP_DONE = re.compile(
 )
 
 
+#: The first word of a `Run <action>` title that is a `uses:` action: `owner/repo@ref`
+#: (optionally with a path), or a local `./path` without a file extension (a `./x.sh`
+#: is a shell command).
+_ACTION = re.compile(r"^(?:[\w.-]+/[\w./-]*@\S+|\./(?:[\w.-]+/)*[\w-]+/?)$")
+
+
 def _canonical(name: str) -> str:
     """Reduce a dynamic GitHub group name to a stable token.
 
@@ -63,26 +75,44 @@ def _canonical(name: str) -> str:
 
     Returns:
         A stable token the config phase map keys on, or the trimmed original when
-        nothing matches.
+        the name is not a runner step title (a tool's own group).
     """
     n = name.strip().lower()
-    if "checkout" in n:
-        return "checkout"
-    if "cache" in n:
-        return "restore_cache"
-    if "download" in n and "artifact" in n:  # not upload-artifact, which is a post step
-        return "download_artifacts"
     if n.startswith("set up job"):
         return "setup_job"
-    if n.startswith("set up ") or "setup-" in n:
+    if n.startswith("set up "):
         return "setup"
     if n.startswith("post "):
         return "post"
     if n.startswith("complete job"):
         return "complete_job"
     if n.startswith("run "):
-        return "run"
+        words = n.removeprefix("run ").split()
+        return _run_token(words[0] if words else "")
     return name.strip()
+
+
+def _run_token(word: str) -> str:
+    """Classify a `Run <action>` step by its action's name.
+
+    Args:
+        word: The title's first word after `Run `, lowercased.
+
+    Returns:
+        The token for a known kind of action, else `run` (a shell command or any
+        other action).
+    """
+    if not _ACTION.match(word):
+        return "run"
+    if "checkout" in word:
+        return "checkout"
+    if "cache" in word:
+        return "restore_cache"
+    if "download" in word and "artifact" in word:  # not upload-artifact, which is a post step
+        return "download_artifacts"
+    if "setup-" in word:
+        return "setup"
+    return "run"
 
 
 class GitHubSegmenter(LogSegmenter):
@@ -174,7 +204,12 @@ class _Parse:
         Args:
             line: The line, timestamp already stripped.
         """
-        if _STEP_DONE.match(line) and self.current is not None and not self.nested:
+        if _STEP_DONE.match(line) and self.current is not None:
+            # The runner only says this once the step is over, so a group still open
+            # is one the tool died inside: close it, and the step is the one that failed.
+            for abandoned in self.nested:
+                abandoned.closed = True
+            self.nested.clear()
             self.current.closed = True
             self.current.failed = line.startswith("##[error]")  # only a non-zero exit is reported
             self.current = None

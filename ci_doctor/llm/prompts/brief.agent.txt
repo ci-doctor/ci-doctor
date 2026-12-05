@@ -1,0 +1,6 @@
+How to read this brief:
+- The failing phase ($phase) comes from the CI system's own step results (rule "$rule_id", confidence $confidence). Explain the failure within that phase rather than re-deriving it.
+- The excerpt is the part of this job's log that matters. If log_error is set, the log could not be read: say so, and rely only on the failure reason.
+- Matcher roles say how to read the excerpt: `issue` = the environment failed (disk, memory, network), so the tool that hit it is a victim; `tool` = printed the failure itself; `gate` = a deliberate check (coverage, a scanner, a formatter) failed on purpose; `wrapper` (npm, make, gradle, ...) only reports that something it ran failed, so look for the cause in a `tool`'s lines; `fallback` = a generic catch-all, the weakest signal.
+- What to do next: check the files and lines the excerpt names in the checked-out code, then answer. Don't fetch code from anywhere else (other branches or versions of this repository, packages, library or tool sources) and don't build, install or run anything: the cause is in this run and this commit.
+- If the same job passed on other matrix entries (another OS, language version or runner), the cause is most likely what differs between them.

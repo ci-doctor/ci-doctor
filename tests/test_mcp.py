@@ -101,7 +101,8 @@ def test_analyze_run_briefs_the_job_for_the_agent_to_explain(project, monkeypatc
     assert brief["failure_phase"] == "script"
     assert "E   assert 1 == 2" in brief["excerpt"]
     assert [m["id"] for m in brief["matchers"]] == ["fx/pytest"]
-    assert "Do NOT dispute" in brief["instructions"]
+    assert brief["instructions"].startswith("How to read this brief:")
+    assert "script" in brief["instructions"]
 
 
 def test_analyze_run_builds_no_llm_client_whatever_the_config_says(project, monkeypatch):
