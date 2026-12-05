@@ -100,6 +100,25 @@ def evidence_lines(sections: list[Section], phase: Phase) -> list[str]:
     return [line.text for sec in walk_sections(sections) for line in sec.lines]
 
 
+def cut_line(line: str, max_chars: int | None) -> str:
+    """Cut an over-long line in the middle, visibly (invariant #6).
+
+    The head keeps what ran and the start of any message; the tail keeps how the
+    line ended (an exit code, the last file).
+
+    Args:
+        line: One denoised log line.
+        max_chars: The longest line kept whole; None keeps every line whole.
+
+    Returns:
+        The line, or its head and tail around a `… [N chars elided] …` marker.
+    """
+    if max_chars is None or len(line) <= max_chars:
+        return line
+    head, tail = max_chars * 2 // 3, max_chars // 4
+    return f"{line[:head]} … [{len(line) - head - tail} chars elided] … {line[-tail:]}"
+
+
 def build_bundle(
     job: Job, attr: Attribution, sections: list[Section], cfg: Config, plan: Plan
 ) -> EvidenceBundle:
@@ -125,7 +144,9 @@ def build_bundle(
     # Budget the *selection* by matcher rank first; `fit` is the last resort
     # that cuts inside whatever survives.
     windows = run(plan, clean)
-    excerpt = select(clean, windows, cfg.extraction.tail_lines, blamed_budget)
+    # Matchers ran on whole lines; the excerpt shows over-long ones cut (same indices, so windows still line up).
+    shown = [cut_line(line, cfg.extraction.max_line_chars) for line in clean]
+    excerpt = select(shown, windows, cfg.extraction.tail_lines, blamed_budget)
     evidence = fit(excerpt, blamed_budget)
     used = fired(plan, windows, evidence)
     log.debug(

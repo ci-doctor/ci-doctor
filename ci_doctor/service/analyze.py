@@ -27,6 +27,7 @@ from ci_doctor.lib.files import ENCODING
 from ci_doctor.llm.schema import Report
 from ci_doctor.providers.registry import make_ci_provider, make_segmenter, segmenter_for_log
 from ci_doctor.service.brief import Brief, build_brief
+from ci_doctor.service.fit import fit_run
 
 log = logging.getLogger("ci_doctor.service.analyze")
 
@@ -201,7 +202,7 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
 
 
 def diagnose_run(
-    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None
+    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None, run_budget: int | None = None
 ) -> list[Diagnosis]:
     """Fetch a run from the provider and diagnose its failed jobs. No model is called.
 
@@ -210,13 +211,19 @@ def diagnose_run(
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
         job_id: Restrict to a single job id, or None for all failed ones.
+        run_budget: Excerpt tokens for all the jobs together, for a reader that sees every
+            brief at once; matrix duplicates lose their excerpt first (see `fit.fit_run`).
+            None budgets each job on its own.
 
     Returns:
         One diagnosis per failed job, in pipeline order; empty when none failed.
     """
     run, _, jobs = _fetch(run_id, cfg, job_id)
     plan = compile_plan(matchers, cfg.matchers.exclude)
-    return _each(jobs, cfg, lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs))
+    diagnoses = _each(jobs, cfg, lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs))
+    if run_budget is None:
+        return diagnoses
+    return fit_run(diagnoses, cfg, plan, run.jobs, run_budget)
 
 
 def analyze_run(

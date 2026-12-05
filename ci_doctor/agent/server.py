@@ -76,6 +76,12 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     return reported
 
 
+# Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
+# to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
+# parsing it; 7,000 tokens of excerpt plus the briefs' other fields stays well under that.
+RUN_BUDGET_TOKENS = 7000
+
+
 def _agent_instructions(brief: Brief) -> str:
     """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader.
 
@@ -124,12 +130,16 @@ def build(files: ConfigFiles) -> MCPServer:
         read or search them. Read source code only to check a file or line the excerpt names, and
         don't fetch code from elsewhere (other branches or versions, packages, tool sources) or
         build or run anything.
-        If the excerpt doesn't explain the failure, say what is missing: that is a complete answer.
+        When the excerpt shows what failed and its error, answer from it right away; otherwise read at
+        most 3 files it names, then answer. If the excerpt doesn't explain the failure, say what is
+        missing: that is a complete answer.
         Pass job_id to look at a single job; don't call it again for a job it already briefed.
         Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
-        diagnoses = diagnose_run(run_id, cfg, load_matchers(cfg.matchers), job_id)
+        diagnoses = diagnose_run(
+            run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
+        )
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version.
         return [d.brief.model_copy(update={"instructions": _agent_instructions(d.brief)}) for d in diagnoses]
 

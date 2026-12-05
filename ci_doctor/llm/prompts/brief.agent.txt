@@ -1,6 +1,11 @@
+Your next step, before anything else:
+- If the excerpt shows what failed (a test, a command or a check) and the error it printed, you have the root cause: answer now, quoting those lines. Don't look for a deeper cause behind it in the code; the user asked why CI failed, and this is why.
+- Otherwise read at most 3 files the excerpt names (a source or config file, at the line it gives) in the checked-out code, then answer, even if you are not sure: give your best root cause and say what is uncertain. An answer with an open question is complete; running out of steps without one is not.
+- Don't fetch code from anywhere else (other branches or versions of this repository, packages, library or tool sources) and don't build, install or run anything: the cause is in this run and this commit.
+
 How to read this brief:
 - The failing phase ($phase) comes from the CI system's own step results (rule "$rule_id", confidence $confidence). Explain the failure within that phase rather than re-deriving it.
 - The excerpt is the part of this job's log that matters. If log_error is set, the log could not be read: say so, and rely only on the failure reason.
 - Matcher roles say how to read the excerpt: `issue` = the environment failed (disk, memory, network), so the tool that hit it is a victim; `tool` = printed the failure itself; `gate` = a deliberate check (coverage, a scanner, a formatter) failed on purpose; `wrapper` (npm, make, gradle, ...) only reports that something it ran failed, so look for the cause in a `tool`'s lines; `fallback` = a generic catch-all, the weakest signal.
-- What to do next: check the files and lines the excerpt names in the checked-out code, then answer. Don't fetch code from anywhere else (other branches or versions of this repository, packages, library or tool sources) and don't build, install or run anything: the cause is in this run and this commit.
-- If the same job passed on other matrix entries (another OS, language version or runner), the cause is most likely what differs between them.
+- Flaky tests: if a single test failed on an assertion or a timeout, nothing in the excerpt says why, and the same job passed on other matrix entries (another OS, language version or runner; see run_jobs), the failure is most likely flaky (timing, ordering, a shared resource). Say so, name the test, and answer: finding the exact race in the code is not needed. Only when the excerpt shows an error that depends on the environment (a missing tool, a platform-specific message) is the cause what differs between the entries.
+- If same_failure_as is set, this job failed the same way as that job (another matrix entry): its excerpt is empty to save space, so read that job's brief. Treat them as one failure.

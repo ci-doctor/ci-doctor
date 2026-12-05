@@ -17,6 +17,7 @@ from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.core.models import FailureReason, Job, Run
 from ci_doctor.errors import LogUnavailable
+from ci_doctor.service.fit import MIN_JOB_TOKENS, _shares
 from tests import support
 
 SECRET = "glpat-" + "a" * 20
@@ -101,7 +102,9 @@ def test_analyze_run_briefs_the_job_for_the_agent_to_explain(project, monkeypatc
     assert brief["failure_phase"] == "script"
     assert "E   assert 1 == 2" in brief["excerpt"]
     assert [m["id"] for m in brief["matchers"]] == ["fx/pytest"]
-    assert brief["instructions"].startswith("How to read this brief:")
+    assert brief["instructions"].startswith("Your next step")  # what to do, before the long excerpt
+    assert "answer now" in brief["instructions"] and "How to read this brief:" in brief["instructions"]
+    assert next(iter(brief)) == "instructions"
     assert "script" in brief["instructions"]
 
 
@@ -306,3 +309,60 @@ def test_list_runs_tells_the_agent_its_filters():
     assert all("description" in p for p in props.values())
     assert "failed" in tool.input_schema["$defs"]["RunStatus"]["enum"]
     assert tool.annotations.read_only_hint
+
+
+def test_a_matrix_duplicate_keeps_its_verdict_but_not_its_excerpt(project, monkeypatch):
+    """The same failure on two matrix entries: the second brief points at the first instead of repeating it."""
+    _wire(monkeypatch, project)
+    a, b = _result(project, "analyze_run", run_id="42")
+    assert "assert 1 == 2" in a["excerpt"] and a["same_failure_as"] is None
+    assert b["excerpt"] == "" and b["same_failure_as"] == "a"
+    assert b["failure_phase"] == a["failure_phase"]
+
+
+def test_a_run_with_big_excerpts_fits_one_budget(project, monkeypatch):
+    """Different failures in several jobs share the run budget; every cut is marked, none silent."""
+    project.write_text(project.read_text() + "ci: github\n")
+    failures = {
+        n: [
+            "===== FAILURES =====",
+            *(f"E   assert {n}{i} == {i}" for i in range(400)),
+            "===== short test summary =====",
+        ]
+        for n in ("x", "y")
+    }
+
+    class Provider:
+        def fetch_run(self, run_ref):
+            return Run(
+                id=run_ref,
+                jobs=[
+                    Job(
+                        id=n,
+                        name=n,
+                        status="failed",
+                        failure_reason=FailureReason.SCRIPT_FAILURE,
+                        started_at=f"2024-01-01T00:0{i}:00Z",
+                    )
+                    for i, n in enumerate(failures)
+                ],
+            )
+
+        def fetch_job_log(self, job):
+            return support.script_log("github", failures[job.id])
+
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
+    full = _result(project, "analyze_run", run_id="42")
+    monkeypatch.setattr("ci_doctor.agent.server.RUN_BUDGET_TOKENS", 1200)
+    fitted = _result(project, "analyze_run", run_id="42")
+    for before, after in zip(full, fitted, strict=True):
+        assert after["same_failure_as"] is None
+        assert len(after["excerpt"]) < len(before["excerpt"])
+        assert after["truncated"] and "elided to fit token budget" in after["excerpt"]
+
+
+def test_run_budget_shares_leave_small_excerpts_whole():
+    """Small excerpts keep all they need; the big ones split what is left, never below the floor."""
+    assert _shares([100, 5000, 5000], 3000) == [100, 1450, 1450]
+    assert _shares([100, 200], 3000) == [100, 200]
+    assert _shares([5000] * 10, 3000) == [MIN_JOB_TOKENS] * 10
