@@ -17,6 +17,9 @@ from ci_doctor.engine import Output, Plan, estimate_tokens, fired, fit, run, sel
 
 log = logging.getLogger("ci_doctor.analyze")
 
+#: Share of `llm.max_input_tokens` the excerpt gets; the rest is the prompt around it.
+EXCERPT_SHARE = 0.7
+
 
 @dataclass
 class EvidenceBundle:
@@ -44,21 +47,37 @@ class EvidenceBundle:
 
 
 def _blamed_section(sections: list[Section], phase: Phase) -> Section | None:
-    """Find the section to draw evidence from.
+    """Find the step to draw evidence from.
+
+    A later step in the same phase (`if: always()`) would win on "last" alone, so a
+    failed one comes first. Nested sections count only when no top-level one matches.
 
     Args:
         sections: Top-level sections.
         phase: The phase attribution blamed.
 
     Returns:
-        The last real section carrying that phase that the runner reported failed,
-        else the last one at all (later output is closer to the failure), or None
-        when no section matches. A step after the failure (`if: always()`) is in the
-        same phase and later, so "last" alone would pick it.
+        The last failed top-level section in that phase, else the last one, else None.
     """
-    match = [s for s in walk_sections(sections) if s.name not in SYNTHETIC_SECTIONS and s.phase == phase]
+    top = [s for s in sections if s.name not in SYNTHETIC_SECTIONS and s.phase == phase]
+    match = top or [
+        s for s in walk_sections(sections) if s.name not in SYNTHETIC_SECTIONS and s.phase == phase
+    ]
     failed = [s for s in match if s.failed]
     return (failed or match or [None])[-1]
+
+
+def _section_lines(section: Section) -> list[str]:
+    """A section's lines with its nested sections' lines, in log order.
+
+    Args:
+        section: The section to read.
+
+    Returns:
+        The text of every line inside it.
+    """
+    lines = [line for sec in walk_sections([section]) for line in sec.lines]
+    return [line.text for line in sorted(lines, key=lambda line: line.number)]
 
 
 def evidence_lines(sections: list[Section], phase: Phase) -> list[str]:
@@ -72,17 +91,40 @@ def evidence_lines(sections: list[Section], phase: Phase) -> list[str]:
         phase: The phase attribution blamed.
 
     Returns:
-        The last section carrying `phase`; every line when no section does (e.g.
-        PROVISION with an empty log), so the report still has context.
+        The blamed section's lines, nested ones included; every line when no section
+        carries `phase` (e.g. PROVISION with an empty log).
     """
     blamed = _blamed_section(sections, phase)
     if blamed is not None:
-        return [line.text for line in blamed.lines]
+        return _section_lines(blamed)
     return [line.text for sec in walk_sections(sections) for line in sec.lines]
 
 
+def cut_line(line: str, max_chars: int | None) -> str:
+    """Cut an over-long line in the middle, visibly (invariant #6).
+
+    The head keeps what ran; the tail keeps how it ended (an exit code, the last file).
+
+    Args:
+        line: One denoised log line.
+        max_chars: The longest line kept whole; None keeps every line whole.
+
+    Returns:
+        The line, or its head and tail around a `… [N chars elided] …` marker.
+    """
+    if max_chars is None or len(line) <= max_chars:
+        return line
+    head, tail = max_chars * 2 // 3, max_chars // 4
+    return f"{line[:head]} … [{len(line) - head - tail} chars elided] … {line[-tail:]}"
+
+
 def build_bundle(
-    job: Job, attr: Attribution, sections: list[Section], cfg: Config, plan: Plan
+    job: Job,
+    attr: Attribution,
+    sections: list[Section],
+    cfg: Config,
+    plan: Plan,
+    excerpt_budget: int | None = None,
 ) -> EvidenceBundle:
     """Denoise, window and budget the blamed section into a bundle.
 
@@ -96,17 +138,21 @@ def build_bundle(
         sections: The job's sections, phases already assigned.
         cfg: Config supplying the denoise, extraction and budget knobs.
         plan: The run's compiled matchers, `matchers.exclude` already applied.
+        excerpt_budget: Tokens for the excerpt; None takes `EXCERPT_SHARE` of
+            `llm.max_input_tokens`.
 
     Returns:
         The bundle the report step consumes.
     """
     raw = evidence_lines(sections, attr.phase)
     clean = denoise(raw, cfg.denoise)
-    blamed_budget = int(cfg.llm.max_input_tokens * 0.7)
+    blamed_budget = excerpt_budget or int(cfg.llm.max_input_tokens * EXCERPT_SHARE)
     # Budget the *selection* by matcher rank first; `fit` is the last resort
     # that cuts inside whatever survives.
     windows = run(plan, clean)
-    excerpt = select(clean, windows, cfg.extraction.tail_lines, blamed_budget)
+    # Matchers ran on whole lines; cutting keeps indices, so the windows still line up.
+    shown = [cut_line(line, cfg.extraction.max_line_chars) for line in clean]
+    excerpt = select(shown, windows, cfg.extraction.tail_lines, blamed_budget)
     evidence = fit(excerpt, blamed_budget)
     used = fired(plan, windows, evidence)
     log.debug(

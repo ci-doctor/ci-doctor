@@ -100,13 +100,22 @@ def build(files: ConfigFiles) -> MCPServer:
     def analyze_run(run_id: str, job_id: str | None = None) -> list[Brief]:
         """Diagnose a failed CI run: one brief per failed job. Call once per run.
 
-        Each brief has the failing phase (settled), the log excerpt that matters, and how to read it.
-        The excerpt is your view of the log: answer from it. Do not open, download or search the raw
-        CI logs unless the user explicitly asks you to look at the logs.
-        Pass job_id to look at a single job. Empty when the run has no failed job.
+        Each brief has the failing phase (settled), the log excerpt that matters, and instructions
+        for reading it. The excerpt is your view of the log: answer from it. Don't read the raw CI
+        logs in any form (downloads, archives, or ci-doctor run on them) unless the user asks to see,
+        read or search them. Read source code only to check a file or line the excerpt names, and
+        don't fetch code from elsewhere (other branches or versions, packages, tool sources) or
+        build or run anything.
+        When the excerpt shows what failed and its error, answer from it right away; otherwise read at
+        most 3 files it names, then answer. If the excerpt doesn't explain the failure, say what is
+        missing: that is a complete answer.
+        Pass job_id to look at a single job; don't call it again for a job it already briefed.
+        Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
-        return [d.brief for d in diagnose_run(run_id, cfg, load_matchers(cfg.matchers), job_id)]
+        return [
+            d.brief for d in diagnose_run(run_id, cfg, load_matchers(cfg.matchers), job_id, for_agent=True)
+        ]
 
     @server.tool(name="list_runs", annotations=_READ_REMOTE)
     @_reported
@@ -137,6 +146,8 @@ def build(files: ConfigFiles) -> MCPServer:
     def search_matchers(term: str = "", registry: str | None = None) -> list[matchers.Hit]:
         """Find matchers and bundles by name, description or tag; an empty term lists everything.
 
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+
         Each hit's name is what add_matchers takes.
         """
         return matchers.search(files.editable().matchers, term, registry)
@@ -144,27 +155,39 @@ def build(files: ConfigFiles) -> MCPServer:
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def list_matchers() -> Selected:
-        """Show the matchers the config selects now, and which bundle brought each one in."""
+        """Show the matchers the config selects now, and which bundle brought each one in.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         cfg = files.editable().matchers
         return Selected(included=matchers.included(cfg), excluded=cfg.exclude)
 
     @server.tool(annotations=_EDIT)
     @_reported
     def add_matchers(refs: list[str]) -> Change:
-        """Add matchers or bundles (`registry/name`) to `matchers.include` in the config file."""
+        """Add matchers or bundles (`registry/name`) to `matchers.include` in the config file.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         result = matchers.add(files, refs)
         return Change(file=str(files.target()), changed=result.added, skipped=result.skipped)
 
     @server.tool(annotations=_EDIT)
     @_reported
     def remove_matchers(refs: list[str]) -> Change:
-        """Remove entries from `matchers.include` in the config file."""
+        """Remove entries from `matchers.include` in the config file.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         return Change(file=str(files.target()), changed=matchers.remove(files, refs))
 
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def check_setup() -> str:
-        """Validate the config, load every selected matcher, and say whether the CI API token is set."""
+        """Validate the config, load every selected matcher, and say whether the CI API token is set.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         return validate(files.paths())
 
     return server

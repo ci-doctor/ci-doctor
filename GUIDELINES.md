@@ -169,6 +169,9 @@ imports the MCP SDK.
   the `analyze_run` tool runs only the first and returns the brief, so the agent and
   the configured LLM are shown the same data. No client is built on this path
   (invariant #12).
+- **Two differences for the agent, both in `service/`.** `diagnose_run(for_agent=True)`
+  fits the whole run into `extraction.run_budget_tokens` (`service/fit.py`), as the agent
+  gets every brief in one tool result, and swaps in `brief.agent.txt`'s instructions.
 - **A new model step follows the same shape:** an input model in `service/`, built and
   redacted in one place and knowing nothing of prompts; a prompt in `llm/` built from
   that model alone; and an output schema. The CLI runs the step with the configured
