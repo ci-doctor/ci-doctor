@@ -1,13 +1,13 @@
 """The brief: everything known about one failed job, built and redacted once.
 
-Plain data, for whoever explains the failure. The MCP server hands it to the agent
-as it is; `analyze` turns it into a prompt for the configured LLM (`llm/report.py`).
-The brief does not know which one reads it (GUIDELINES §2.4).
+Plain data, for whoever explains the failure: the configured LLM (`llm/report.py`)
+or a coding agent over MCP. Only the instructions differ between them (GUIDELINES §2.4).
 """
 
 from collections.abc import Mapping, Sequence
 from importlib import resources
 from string import Template
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,7 @@ class FiredMatcher(BaseModel):
 class Brief(BaseModel):
     """Everything known about one failed job, for the reader to explain."""
 
-    # First, so a reader meets what to do next before a long excerpt, not after it.
+    # First, so a reader meets what to do next before a long excerpt.
     instructions: str = Field(description="What to do next, and how to read this brief.")
     job_id: str = Field(description="The CI system's job id.")
     job_name: str = Field(description="The job's name.")
@@ -61,9 +61,26 @@ class Brief(BaseModel):
     matchers: list[FiredMatcher] = Field(description="The matchers that selected the excerpt, in log order.")
     same_failure_as: str | None = Field(
         default=None,
-        description="Set when this job failed the same way as an earlier job of the run (another matrix "
-        "entry): that job's brief carries the excerpt, and this one's is empty to save space.",
+        description="The job_id of an earlier job that failed the same way (another matrix entry): its "
+        "brief carries the excerpt, and this one's is empty to save space.",
     )
+
+
+class Diagnosis(NamedTuple):
+    """One diagnosed job: everything settled without a model.
+
+    Attributes:
+        job: The failed job, log and sections attached.
+        attribution: The classifier's verdict. Owns the phase.
+        bundle: The evidence behind the verdict. Not redacted.
+        brief: What a model is shown of the three above, redacted. The one thing
+            to hand on (invariant #5).
+    """
+
+    job: Job
+    attribution: Attribution
+    bundle: EvidenceBundle
+    brief: Brief
 
 
 def build_brief(
@@ -128,6 +145,22 @@ def instructions(attr: Attribution) -> str:
         The filled system template.
     """
     return Template(_load("analyze.system.txt")).safe_substitute(
+        phase=attr.phase,
+        rule_id=attr.rule_id,
+        confidence=attr.confidence,
+    )
+
+
+def agent_instructions(attr: Attribution) -> str:
+    """The same orders for a coding agent: answer from the excerpt, then stop.
+
+    Args:
+        attr: The classifier's verdict, stated as *settled*.
+
+    Returns:
+        The filled agent template.
+    """
+    return Template(_load("brief.agent.txt")).safe_substitute(
         phase=attr.phase,
         rule_id=attr.rule_id,
         confidence=attr.confidence,

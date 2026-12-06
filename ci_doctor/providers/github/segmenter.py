@@ -13,16 +13,14 @@ which is exactly the evidence we exist to find. A step therefore stays current p
 its `##[endgroup]`, owning every line until the next step opens; groups that are not
 steps (checkout's "Fetching the repository", …) nest inside the current one.
 
-Tools print `##[group]` too (gotestsum opens one per test, rust's x.py one per test
-suite), so only the runner's own step titles start a step. Which kind of step a
-`Run <action>` is comes from the action's name, never from words in a title: a test
-named `TestBuildNoCache` is not a cache step.
+Tools print `##[group]` too (gotestsum, x.py), so only the runner's step titles start
+a step, and a `Run <action>` is classified by the action's name, never a title's words.
 
 Steps end when the runner says so, not at `##[endgroup]`: `Process completed with
 exit code N` means the step ran to completion, whereas a cancelled or timed-out job
-just stops mid-output. A tool that died inside its own group never closes it, so the
-runner's line closes the step and any group left open in it. That distinction is what leaves a section *open* for the
-classifier to blame, and it is the direct analogue of GitLab's `section_end`.
+just stops mid-output; the runner's line also closes any group a tool died inside.
+That distinction is what leaves a section *open* for the classifier to blame, and it
+is the direct analogue of GitLab's `section_end`.
 """
 
 import re
@@ -57,9 +55,8 @@ _STEP_DONE = re.compile(
 )
 
 
-#: The first word of a `Run <action>` title that is a `uses:` action: `owner/repo@ref`
-#: (optionally with a path), or a local `./path` without a file extension (a `./x.sh`
-#: is a shell command).
+#: A `uses:` action as the first word of `Run <action>`: `owner/repo@ref`, or a local
+#: `./path` with no file extension (`./x.sh` is a shell command).
 _ACTION = re.compile(r"^(?:[\w.-]+/[\w./-]*@\S+|\./(?:[\w.-]+/)*[\w-]+/?)$")
 
 
@@ -205,8 +202,7 @@ class _Parse:
             line: The line, timestamp already stripped.
         """
         if _STEP_DONE.match(line) and self.current is not None:
-            # The runner only says this once the step is over, so a group still open
-            # is one the tool died inside: close it, and the step is the one that failed.
+            # The step is over, so a group still open is one the tool died inside.
             for abandoned in self.nested:
                 abandoned.closed = True
             self.nested.clear()

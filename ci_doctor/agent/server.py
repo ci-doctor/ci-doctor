@@ -3,7 +3,6 @@
 import functools
 from collections.abc import Callable
 from importlib import resources
-from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
 from mcp.server.mcpserver import MCPServer
@@ -76,29 +75,6 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     return reported
 
 
-# Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
-# to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
-# parsing it; 7,000 tokens of excerpt plus the briefs' other fields stays well under that.
-RUN_BUDGET_TOKENS = 7000
-
-
-def _agent_instructions(brief: Brief) -> str:
-    """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader.
-
-    Args:
-        brief: The brief, for its phase, rule and confidence.
-
-    Returns:
-        The filled `brief.agent.txt` template.
-    """
-    template = (
-        resources.files("ci_doctor.llm.prompts").joinpath("brief.agent.txt").read_text(encoding=ENCODING)
-    )
-    return Template(template).safe_substitute(
-        phase=brief.failure_phase, rule_id=brief.rule, confidence=brief.confidence
-    )
-
-
 def build(files: ConfigFiles) -> MCPServer:
     """The server, its tools bound to one set of config files.
 
@@ -137,11 +113,9 @@ def build(files: ConfigFiles) -> MCPServer:
         Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
-        diagnoses = diagnose_run(
-            run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
-        )
-        # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version.
-        return [d.brief.model_copy(update={"instructions": _agent_instructions(d.brief)}) for d in diagnoses]
+        return [
+            d.brief for d in diagnose_run(run_id, cfg, load_matchers(cfg.matchers), job_id, for_agent=True)
+        ]
 
     @server.tool(name="list_runs", annotations=_READ_REMOTE)
     @_reported

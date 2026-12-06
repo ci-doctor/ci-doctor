@@ -353,7 +353,7 @@ def test_a_run_with_big_excerpts_fits_one_budget(project, monkeypatch):
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
     full = _result(project, "analyze_run", run_id="42")
-    monkeypatch.setattr("ci_doctor.agent.server.RUN_BUDGET_TOKENS", 1200)
+    project.write_text(project.read_text() + "extraction:\n  run_budget_tokens: 1200\n")
     fitted = _result(project, "analyze_run", run_id="42")
     for before, after in zip(full, fitted, strict=True):
         assert after["same_failure_as"] is None
