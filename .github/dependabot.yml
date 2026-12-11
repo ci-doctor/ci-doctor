@@ -37,6 +37,11 @@ updates:
     groups:
       all:
         patterns: ["*"]
+    # The image's Python must be one CI tests and pyproject.toml lists (3.11-3.14).
+    # Moving it is a deliberate change made with those, not a weekly bump.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: npm
     directory: /docs/site
     schedule:
