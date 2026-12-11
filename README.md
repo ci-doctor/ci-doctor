@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/site/public/ci-doctor-logo-dark.svg" alt="ci-doctor" width="540">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ci-doctor-logo-dark.svg">
+    <img src="assets/ci-doctor-logo.svg" alt="ci-doctor" width="420">
+  </picture>
 </p>
 
 <p align="center">

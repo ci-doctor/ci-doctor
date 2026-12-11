@@ -25,7 +25,9 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/svg+xml" href={asset('/ci-doctor-icon.svg')} />
+    <link rel="icon" type="image/svg+xml" href={asset('/favicon.svg')} />
+    <link rel="icon" href={asset('/favicon.ico')} sizes="48x48" />
+    <link rel="apple-touch-icon" href={asset('/apple-touch-icon.png')} />
     <title>{title} · ci-doctor</title>
     <meta name="description" content={description} />
     {canonical && <link rel="canonical" href={canonical} />}
@@ -33,7 +35,7 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <meta property="og:type" content="website" />
     <meta property="og:title" content={`${title} · ci-doctor`} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content={asset('/ci-doctor-logo.png')} />
+    <meta property="og:image" content={asset('/ci-doctor-card.png')} />
     <meta name="twitter:card" content="summary_large_image" />
 
     {/* Before first paint: otherwise a dark-theme visitor gets a white flash,

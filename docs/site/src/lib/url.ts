@@ -10,7 +10,8 @@ export function url(path: string): string {
   return clean ? `${BASE}/${clean}/` : `${BASE}/`;
 }
 
-/** Link to a file in public/. No trailing slash — it is a file, not a directory. */
+/** Link to a file in the repo-root assets/ folder (the site's publicDir).
+ *  No trailing slash — it is a file, not a directory. */
 export function asset(path: string): string {
   return `${BASE}/${path.replace(/^\/+/, '')}`;
 }

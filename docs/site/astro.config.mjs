@@ -11,6 +11,10 @@ export default defineConfig({
   base: '/',
   build: { format: 'directory' },
 
+  // Brand assets live in the repo-root assets/ folder, shared with the README, and
+  // are served from the site root: assets/ci-doctor-icon.svg is /ci-doctor-icon.svg.
+  publicDir: '../../assets',
+
   // Astro's HTML compressor drops the whitespace either side of a tag when that
   // whitespace contains a newline — so `decides\n<em>where</em>` ships as
   // "decideswhere". Every inline <code>/<em>/<a> the formatter wrapped onto its
