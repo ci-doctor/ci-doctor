@@ -8,9 +8,12 @@ import { version } from '../lib/version';
 interface Props {
   title: string;
   description?: string;
+  /** Keep the page out of search engines and the site search (the 404 page). */
+  noindex?: boolean;
 }
 const {
   title,
+  noindex = false,
   description = 'Postmortem CI failure analyzer — deterministic phase attribution plus an optional LLM explanation.',
 } = Astro.props;
 
@@ -30,7 +33,8 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <link rel="apple-touch-icon" href={asset('/apple-touch-icon.png')} />
     <title>{title} · ci-doctor</title>
     <meta name="description" content={description} />
-    {canonical && <link rel="canonical" href={canonical} />}
+    {canonical && !noindex && <link rel="canonical" href={canonical} />}
+    {noindex && <meta name="robots" content="noindex" />}
 
     <meta property="og:type" content="website" />
     <meta property="og:title" content={`${title} · ci-doctor`} />
@@ -102,8 +106,9 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <div class="shell">
       <Sidebar here={Astro.url.pathname} />
       {/* data-pagefind-body: the search index is built from the page's own
-          content, so the sidebar and header don't match every query. */}
-      <main id="content" data-pagefind-body>
+          content, so the sidebar and header don't match every query. Pagefind
+          skips any page without it, which is how `noindex` stays out of search. */}
+      <main id="content" data-pagefind-body={noindex ? undefined : ''}>
         <slot />
       </main>
     </div>

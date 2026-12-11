@@ -13,7 +13,8 @@ there. The README links to these files directly.
 |---|---|
 | `ci-doctor-logo.svg`, `ci-doctor-logo-dark.svg` | The logo with the name: README, site header, docs |
 | `ci-doctor-icon.svg`, `ci-doctor-icon-dark.svg` | The mark on its own, where the name is already nearby |
-| `ci-doctor-icon-animated.svg`, `ci-doctor-icon-animated-dark.svg` | A live version: the lines print in, then the failing line blinks. It stays still for anyone who has turned off motion. |
+| `ci-doctor-logo-animated.svg`, `ci-doctor-logo-animated-dark.svg` | The logo with the name, animated once on load: the lines print in, the failing line blinks, then it holds still. Used by the README and the docs home page. |
+| `ci-doctor-icon-animated.svg`, `ci-doctor-icon-animated-dark.svg` | The mark on a loop, for loading and waiting states. The docs site draws the same animation inline (`docs/site/src/components/LogCross.astro`) so it follows the theme. |
 | `ci-doctor-avatar.svg`, `ci-doctor-avatar.png` | Round avatars: GitHub organization, Docker Hub, social profiles (1024 px PNG) |
 | `favicon.svg`, `favicon.ico`, `apple-touch-icon.png` | Browser tabs and home-screen icons. `favicon.svg` switches to dark colours on its own. |
 | `ci-doctor-card.svg`, `ci-doctor-card.png` | The link preview image (1200 × 630) |
@@ -51,3 +52,6 @@ These are the docs site's own colours (`docs/site/src/styles/global.css`).
 - **Type:** the name is Inter Display (ExtraBold for "ci", Medium for "doctor"), converted to
   shapes, so the files don't need the font installed. Inter is under the SIL Open Font
   License, which allows use in a logo.
+
+The animated files stay still for anyone who has turned off motion in their system
+settings.

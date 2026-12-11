@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/ci-doctor-logo-dark.svg">
-    <img src="assets/ci-doctor-logo.svg" alt="ci-doctor" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/ci-doctor-logo-animated-dark.svg">
+    <img src="assets/ci-doctor-logo-animated.svg" alt="ci-doctor" width="420">
   </picture>
 </p>
 

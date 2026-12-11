@@ -14,6 +14,7 @@
  * the runtime API underneath answers correctly. Fewer moving parts, and this way
  * the palette is styled from the site's own tokens instead of fighting theirs.
  */
+import LogCross from './LogCross.astro';
 ---
 
 <site-search>
@@ -44,7 +45,10 @@
         />
         <button class="search-cancel" data-close-modal aria-label="Close search">Esc</button>
       </div>
-      <p class="search-status" data-search-status role="status" aria-live="polite"></p>
+      <p class="search-status" data-search-status role="status" aria-live="polite" hidden>
+        <LogCross size={16} />
+        <span data-search-status-text></span>
+      </p>
       <ul class="search-results" id="search-results" data-search-results></ul>
     </div>
   </dialog>
@@ -93,6 +97,14 @@
       const input = this.querySelector<HTMLInputElement>('[data-search-input]')!;
       const list = this.querySelector<HTMLElement>('[data-search-results]')!;
       const status = this.querySelector<HTMLElement>('[data-search-status]')!;
+      const statusText = this.querySelector<HTMLElement>('[data-search-status-text]')!;
+
+      /** One line under the input. `busy` shows the animated mark beside it. */
+      const setStatus = (text: string, busy = false) => {
+        statusText.textContent = text;
+        status.hidden = !text;
+        status.classList.toggle('busy', busy);
+      };
 
       const base = import.meta.env.BASE_URL.replace(/\/$/, '') + '/';
       let pagefind: any = null;
@@ -125,10 +137,10 @@
       const render = (items: Result[], query: string) => {
         if (!items.length) {
           list.innerHTML = '';
-          status.textContent = query ? `No results for “${query}”.` : '';
+          setStatus(query ? `No results for “${query}”.` : '');
           return;
         }
-        status.textContent = `${items.length} page${items.length === 1 ? '' : 's'}`;
+        setStatus(`${items.length} page${items.length === 1 ? '' : 's'}`);
         // `excerpt` is Pagefind's own HTML — the query terms wrapped in <mark> —
         // built from this site's indexed text, so it is ours, not reader input.
         list.innerHTML = items
@@ -166,16 +178,20 @@
       const run = async (query: string) => {
         const mine = ++seq;
         if (!query.trim()) return render([], '');
+        // The first search downloads the index. Show the mark only if the wait is
+        // long enough to notice, so a fast answer doesn't flash it.
+        const busy = setTimeout(() => mine === seq && setStatus('Searching…', true), 150);
         const mod = await load();
         if (!mod) {
+          clearTimeout(busy);
           // Only reachable under `astro dev`, which builds no index. Name the
           // command that does rather than describing the limitation.
-          status.textContent = 'No index in dev — run `mise run docs:preview` to search locally.';
+          setStatus('No index in dev — run `mise run docs:preview` to search locally.');
           return;
         }
-        status.textContent = 'Searching…';
         const res = await mod.search(query);
         const items: Result[] = await Promise.all(res.results.slice(0, 6).map((r: any) => r.data()));
+        clearTimeout(busy);
         if (mine === seq) render(items, query); // a later keystroke already won
       };
 
@@ -413,7 +429,12 @@
     font-size: 0.78rem;
     color: var(--muted);
   }
-  .search-status:empty { display: none; }
+  .search-status:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .search-status:not(.busy) :global(.log-cross) { display: none; }
 
   /* --- results ----------------------------------------------------------- */
 
