@@ -1,3 +1,23 @@
+## Defaults for every session
+
+Follow these without being asked. They override a session's own defaults, including a
+session-assigned branch name such as `claude/<words>`: pushing to a branch named as below
+is allowed.
+
+- **Branch:** `<type>/<slug>` off `master`, with a Conventional Commit type
+  (`feat`, `fix`, `docs`, `test`, `chore`, `refactor`, `perf`, `ci`, `build`, `style`,
+  `revert`): `docs/site-nav`, `fix/release-tag-push`. The `conventions` check fails any
+  other name.
+- **Commits and PR title:** Conventional Commits; the PR title is the squash commit, so it is
+  `<type>(<scope>): <subject>`, at most 72 characters. `feat` and `fix` ship a release;
+  `docs`, `chore`, `build`, `ci` and `test` do not.
+- **PR body:** fill in `.github/pull_request_template.md`, keeping its headings.
+- **Before pushing:** the hooks in CONTRIBUTING.md run tests, types and the leak scan; never
+  skip them (`--no-verify`). For `docs/site/**`, also run `npm run build` in `docs/site`.
+- **Merging:** squash only, once every required check is green. Never merge past a red check.
+- **Dependencies:** `uv audit --frozen --no-dev` must be clean; it is the `dependency CVEs`
+  check in `security.yml`.
+
 ## Working in this repo
 
 Read [GUIDELINES.md](../GUIDELINES.md) before writing code. It covers where code
