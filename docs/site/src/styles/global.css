@@ -18,6 +18,9 @@
   --accent: #2563eb;
   --accent-fg: #ffffff;
   --accent-soft: #eff4ff;
+  /* The logo's other two colours (the main blue is --accent): see assets/README.md. */
+  --brand-soft: #6098ff;
+  --brand-coral: #e5484d;
   --good: #087443;
   --warn: #9a5b00;
 
@@ -76,6 +79,9 @@
     --accent: #6098ff;
     --accent-fg: #071019;
     --accent-soft: #131e30;
+    /* The logo's other two colours (the main blue is --accent): see assets/README.md. */
+    --brand-soft: #2f5fcc;
+    --brand-coral: #ff6369;
     --good: #3fb950;
     --warn: #d29922;
 
@@ -113,6 +119,9 @@
   --accent: #6098ff;
   --accent-fg: #071019;
   --accent-soft: #131e30;
+  /* The logo's other two colours (the main blue is --accent): see assets/README.md. */
+  --brand-soft: #2f5fcc;
+  --brand-coral: #ff6369;
   --good: #3fb950;
   --warn: #d29922;
 

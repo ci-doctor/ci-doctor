@@ -8,9 +8,12 @@ import { version } from '../lib/version';
 interface Props {
   title: string;
   description?: string;
+  /** Keep the page out of search engines and the site search (the 404 page). */
+  noindex?: boolean;
 }
 const {
   title,
+  noindex = false,
   description = 'Postmortem CI failure analyzer — deterministic phase attribution plus an optional LLM explanation.',
 } = Astro.props;
 
@@ -25,15 +28,18 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/svg+xml" href={asset('/ci-doctor-icon.svg')} />
+    <link rel="icon" type="image/svg+xml" href={asset('/favicon.svg')} />
+    <link rel="icon" href={asset('/favicon.ico')} sizes="48x48" />
+    <link rel="apple-touch-icon" href={asset('/apple-touch-icon.png')} />
     <title>{title} · ci-doctor</title>
     <meta name="description" content={description} />
-    {canonical && <link rel="canonical" href={canonical} />}
+    {canonical && !noindex && <link rel="canonical" href={canonical} />}
+    {noindex && <meta name="robots" content="noindex" />}
 
     <meta property="og:type" content="website" />
     <meta property="og:title" content={`${title} · ci-doctor`} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content={asset('/ci-doctor-logo.png')} />
+    <meta property="og:image" content={asset('/ci-doctor-card.png')} />
     <meta name="twitter:card" content="summary_large_image" />
 
     {/* Before first paint: otherwise a dark-theme visitor gets a white flash,
@@ -100,8 +106,9 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <div class="shell">
       <Sidebar here={Astro.url.pathname} />
       {/* data-pagefind-body: the search index is built from the page's own
-          content, so the sidebar and header don't match every query. */}
-      <main id="content" data-pagefind-body>
+          content, so the sidebar and header don't match every query. Pagefind
+          skips any page without it, which is how `noindex` stays out of search. */}
+      <main id="content" data-pagefind-body={noindex ? undefined : ''}>
         <slot />
       </main>
     </div>

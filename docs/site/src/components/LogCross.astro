@@ -1,0 +1,67 @@
+---
+/**
+ * The logo mark, drawn inline so it follows the theme tokens, looping: the log
+ * prints in line by line, then the failing (coral) line blinks. Used wherever
+ * the site is waiting on something, and on the 404 page.
+ *
+ * The same drawing ships as assets/ci-doctor-icon-animated.svg for places that
+ * can only take a file (the README, other sites). Change the two together.
+ *
+ * Decorative: it is aria-hidden, so the text beside it must say what is happening.
+ * Holds still for readers who have asked for reduced motion.
+ */
+interface Props {
+  size?: number;
+}
+const { size = 20 } = Astro.props;
+
+// (x, y, width, role) on a 256 grid; every line is 32 tall. Mirrors assets/.
+const rows: [number, number, number, string][] = [
+  [72, 24, 112, 'soft'],
+  [24, 68, 208, 'main'],
+  [24, 112, 32, 'hot'],
+  [72, 112, 160, 'hot'],
+  [24, 156, 176, 'main'],
+  [72, 200, 112, 'soft'],
+];
+---
+
+<svg class="log-cross" viewBox="0 0 256 256" width={size} height={size} aria-hidden="true" focusable="false">
+  {rows.map(([x, y, w, role], i) => (
+    <rect class={role} x={x} y={y} width={w} height="32" rx="16" style={`--i: ${i}`} />
+  ))}
+</svg>
+
+<style>
+  .log-cross {
+    flex-shrink: 0;
+  }
+  rect {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: print 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+    animation-delay: calc(var(--i) * 0.1s);
+  }
+  .main { fill: var(--accent); }
+  .soft { fill: var(--brand-soft); }
+  .hot {
+    fill: var(--brand-coral);
+    animation-name: print-blink;
+  }
+
+  @keyframes print {
+    0% { transform: scaleX(0); opacity: 0; }
+    20%, 85% { transform: scaleX(1); opacity: 1; }
+    100% { transform: scaleX(1); opacity: 0; }
+  }
+  @keyframes print-blink {
+    0% { transform: scaleX(0); opacity: 0; }
+    20%, 40%, 60%, 85% { transform: scaleX(1); opacity: 1; }
+    50% { opacity: 0.3; }
+    100% { transform: scaleX(1); opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    rect { animation: none; }
+  }
+</style>

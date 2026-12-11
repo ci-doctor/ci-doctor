@@ -1,0 +1,45 @@
+---
+// GitHub Pages serves dist/404.html for any URL with no page behind it, at any
+// depth, so every link here goes through url() and resolves from the site root.
+// Not in nav.ts on purpose, and `noindex` keeps it out of search.
+import Base from '../layouts/Base.astro';
+import LogCross from '../components/LogCross.astro';
+import { url } from '../lib/url';
+---
+
+<Base
+  title="Page not found"
+  description="There is no page at this address on the ci-doctor docs."
+  noindex
+>
+  <div class="not-found">
+    <LogCross size={72} />
+    <h1>We couldn't find that line in the log.</h1>
+    <p class="lead">
+      There is no page at this address. It may have moved when the docs were
+      reorganised. Search with <kbd>Ctrl</kbd> <kbd>K</kbd>, or start from one of these.
+    </p>
+    <div class="btn-row">
+      <a class="btn primary" href={url('/')}>Overview</a>
+      <a class="btn" href={url('/start/')}>Get started</a>
+      <a class="btn" href={url('/reference/cli/')}>CLI reference</a>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .not-found {
+    padding: 3rem 0 2rem;
+  }
+  h1 {
+    margin-top: 1.25rem;
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 0.8em;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-subtle);
+  }
+</style>

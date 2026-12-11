@@ -52,6 +52,7 @@ ci_doctor/
     github/         REST adapter + segmenter + reasons
 tests/              synthetic-log builders (support.py) + unit and e2e tests
 docs/site/          Astro documentation site — see docs/site/GUIDELINES.md before editing
+assets/             logo, icons and favicons; the README uses them and the site serves them
 examples/           .gitlab-ci.yml + GitHub Actions workflows
 ```
 

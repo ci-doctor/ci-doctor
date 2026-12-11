@@ -113,7 +113,7 @@ not rewrite plain `href`/`src` attributes, so a hardcoded internal link works on
 import { asset, url } from '../../lib/url';
 
 <a href={url('/concepts/matchers/')}>Matchers</a>   <!-- page -->
-<img src={asset('/ci-doctor-icon.svg')} />          <!-- file in public/ -->
+<img src={asset('/ci-doctor-icon.svg')} />          <!-- file in assets/ -->
 ```
 
 Every internal link goes through `url()`. Every asset goes through `asset()`. No
