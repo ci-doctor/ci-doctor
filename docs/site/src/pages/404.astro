@@ -14,7 +14,6 @@ import { url } from '../lib/url';
 >
   <div class="not-found">
     <LogCross size={72} />
-    <p class="code">404</p>
     <h1>We couldn't find that line in the log.</h1>
     <p class="lead">
       There is no page at this address. It may have moved when the docs were
@@ -32,14 +31,8 @@ import { url } from '../lib/url';
   .not-found {
     padding: 3rem 0 2rem;
   }
-  .code {
-    margin: 1.25rem 0 0.25rem;
-    font-family: var(--mono);
-    font-size: 0.85rem;
-    color: var(--muted);
-  }
   h1 {
-    margin-top: 0;
+    margin-top: 1.25rem;
   }
   kbd {
     font-family: var(--mono);
