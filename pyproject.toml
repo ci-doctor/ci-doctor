@@ -61,7 +61,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-github-actions-annotate-failures>=0.4.2",
     "ruff>=0.15,<0.18",  # 0.16 widened the DEFAULT rule set; adopting it is its own change
-    "ty>=0.0.65,<0.1",  # pre-1.0: pinned so new diagnostics can't redden an unrelated PR
+    "ty>=0.0.65,<1.4",  # pre-1.0: pinned so new diagnostics can't redden an unrelated PR
 ]
 
 [build-system]
