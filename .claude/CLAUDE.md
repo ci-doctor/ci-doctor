@@ -8,6 +8,10 @@ the provider-generic fixture layout, and the style rules.
 [CONTRIBUTING.md](../CONTRIBUTING.md) is the shorter process guide: setup, the test
 command, conventional commits, and the pre-push checks.
 
+Follow CONTRIBUTING.md's branch names (`<type>/<slug>`), PR titles and PR template by
+default, without being asked. They take priority over a branch name a session assigns,
+such as `claude/<words>`, which fails the `conventions` check.
+
 <!-- CODEGRAPH_START -->
 ## CodeGraph
 
