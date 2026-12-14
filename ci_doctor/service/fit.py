@@ -18,7 +18,7 @@ from collections.abc import Sequence
 
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.evidence import build_bundle
-from ci_doctor.core.models import Job
+from ci_doctor.core.models import FailureReason, Job
 from ci_doctor.engine import Plan, estimate_tokens
 from ci_doctor.service.brief import build_brief
 
@@ -66,7 +66,7 @@ def _shares(costs: Sequence[int], budget: int) -> list[int]:
 
 
 def fit_run(diagnoses: list, cfg: Config, plan: Plan, run_jobs: Sequence[Job], budget: int) -> list:
-    """Drop matrix-duplicate excerpts, then fit the rest into `budget` tokens together.
+    """Drop collateral and matrix-duplicate excerpts, then fit the rest into `budget` tokens together.
 
     Args:
         diagnoses: One `Diagnosis` per failed job, in pipeline order.
@@ -76,12 +76,20 @@ def fit_run(diagnoses: list, cfg: Config, plan: Plan, run_jobs: Sequence[Job], b
         budget: Excerpt tokens for the whole run.
 
     Returns:
-        The diagnoses in the same order: duplicates with an empty excerpt and
-        `same_failure_as` set, over-budget ones re-bundled to their share.
+        The diagnoses in the same order: jobs cancelled because another one failed with
+        an empty excerpt, duplicates with an empty excerpt and `same_failure_as` set,
+        over-budget ones re-bundled to their share.
     """
     out = list(diagnoses)
+    # A job cancelled while another one really failed was stopped by fail-fast or the
+    # run's cancellation: its log ends mid-work and explains nothing. Its excerpt would
+    # only take budget from the job that did fail (rust-lang/rust: 9 of 10 briefs).
+    collateral = any(d.brief.reason != FailureReason.CANCELLED for d in out)
     kept: list[tuple[int, frozenset[str]]] = []  # (index, signature) of jobs that keep their excerpt
     for i, d in enumerate(out):
+        if collateral and d.brief.reason == FailureReason.CANCELLED:
+            out[i] = d._replace(brief=d.brief.model_copy(update={"excerpt": "", "truncated": False}))
+            continue
         sig = _signature(d.brief.excerpt)
         twin = next((k for k, s in kept if _similarity(sig, s) >= SAME_FAILURE), None)
         if twin is None:
