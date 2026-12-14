@@ -66,3 +66,26 @@ def test_empty_noise_patterns_drop_nothing():
     """A user who empties the shipped noise list gets every non-blank line back."""
     lines = ["", "keep me", "   "]
     assert denoise(lines, DenoiseConfig(noise_patterns=[], dedupe_repeats=False)) == lines
+
+
+def test_maven_reactor_summary_keeps_only_the_module_that_failed():
+    """A failed reactor build lists every module it skipped; only the failed one says anything.
+
+    apache/flink: 95% of one excerpt was `… SKIPPED` lines, ahead of the goal that failed.
+    """
+    from ci_doctor.config.loader import load_config
+
+    summary = [
+        "[INFO] Reactor Summary for Flink : 2.5-SNAPSHOT:",
+        "[INFO] Flink : Core ....................................... SUCCESS [ 12.345 s]",
+        "[INFO] Flink : Runtime web ................................ FAILURE [01:02 min]",
+        "[INFO] Flink : Docs ....................................... SKIPPED",
+        "[INFO] Flink : Walkthrough : Common ....................... SKIPPED",
+        "[INFO] BUILD FAILURE",
+    ]
+    out = denoise(summary, load_config(environ={}).denoise)
+    assert out == [
+        "[INFO] Reactor Summary for Flink : 2.5-SNAPSHOT:",
+        "[INFO] Flink : Runtime web ................................ FAILURE [01:02 min]",
+        "[INFO] BUILD FAILURE",
+    ]

@@ -43,3 +43,6 @@ matchers:
 denoise:
   noise_patterns:
     - '^\s*$'
+    # Maven's reactor summary: one line per module that passed or never ran. A failed
+    # build lists hundreds as SKIPPED, burying the failure; FAILURE lines are kept.
+    - '^\[INFO\] .+ (\.+ |\s)(SKIPPED|SUCCESS)( \[ *[\d.:]+ ?(s|min|h)\])?\s*$'
