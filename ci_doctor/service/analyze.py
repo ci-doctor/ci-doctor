@@ -19,7 +19,7 @@ from typing import NamedTuple, TypeVar
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.evidence import EvidenceBundle, build_bundle
-from ci_doctor.core.models import FailureReason, Job, Run
+from ci_doctor.core.models import FailureReason, Job, Run, apply_step_results
 from ci_doctor.core.ports import CIProvider, LLMClient, LogSegmenter
 from ci_doctor.engine import Plan, Spec, compile_plan
 from ci_doctor.errors import LogUnavailable
@@ -89,6 +89,8 @@ def diagnose_job(
     from ci_doctor.core.phases import assign_phases
 
     job.sections = (segmenter or make_segmenter(cfg)).segment(job.log or "")
+    if apply_step_results(job.sections, job.steps):
+        log.debug(f"job {job.name}: step results from the CI system applied")
     log.debug(f"job {job.name}: {len(job.sections)} top-level sections")
     assign_phases(job.sections, cfg.phases)
     attr = attribute(job, job.sections)

@@ -139,6 +139,7 @@ class Section:
     end_ts: int | None = None
     closed: bool = False  # saw an explicit end marker
     failed: bool = False  # the runner reported a non-zero exit for it
+    step: bool = False  # one of the job's own steps (not set-up, post-job or a tool's sub-group)
     lines: list[LogLine] = field(default_factory=list)
     children: list["Section"] = field(default_factory=list)  # nesting is legal
 
@@ -247,6 +248,43 @@ class Job:
     log: str | None = None  # None when there is genuinely no log
     log_error: str | None = None  # set instead when the log could not be read
     sections: list[Section] = field(default_factory=list)  # filled by the segmenter
+    steps: list["StepResult"] = field(default_factory=list)  # the CI system's own step verdicts
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """The CI system's own verdict on one of a job's steps, from its API rather than the log.
+
+    Attributes:
+        name: The step's name as the CI system shows it.
+        failed: Whether the CI system concluded the step failed.
+    """
+
+    name: str
+    failed: bool
+
+
+def apply_step_results(sections: list[Section], steps: list[StepResult]) -> bool:
+    """Mark the step sections the CI system says failed, when the log's steps line up with its list.
+
+    An action can fail without printing anything the log parser recognises (no error
+    annotation, no exit code), and only the API's per-step result says which step it
+    was. Steps are matched by order, so only when both lists have the same length;
+    otherwise nothing changes. A section is only ever marked failed, never cleared.
+
+    Args:
+        sections: Top-level sections, as the segmenter returned them.
+        steps: The job's executed steps, in run order, from the CI system's API.
+
+    Returns:
+        Whether the step results were applied.
+    """
+    logged = [s for s in sections if s.step]
+    if not steps or len(logged) != len(steps):
+        return False
+    for section, result in zip(logged, steps, strict=True):
+        section.failed = section.failed or result.failed
+    return True
 
 
 @dataclass

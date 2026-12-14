@@ -419,3 +419,41 @@ def test_github_step_names_canonicalise_to_the_phase_map(group, name, phase):
     """Group names embed versions and titles, so each is reduced to a token `phases:` keys on."""
     step = _by_header(_gh(gh_log([(group, ["output"])])), group)
     assert (step.name, step.phase) == (name, phase)
+
+
+def test_a_step_the_ci_system_says_failed_is_blamed_though_its_log_is_silent():
+    """An action can fail without an error annotation or exit code; only the API's step result says so.
+
+    scikit-learn#49269672030: the changelog action failed silently, and its `if: failure()` helper
+    (`exit 1`) was the only step the log showed as failed.
+    """
+    from ci_doctor.core.models import StepResult, apply_step_results
+
+    cause = "No changelog file was added in the correct directories for PR 35731"
+    log = gh_log(
+        [
+            ("Run actions/checkout@v4", ["/usr/bin/git checkout --progress --force 8ad41f02"]),
+            ("Run scientific-python/action-towncrier-changelog@v2.0.0", [cause]),
+            (
+                "Run cat << EOF",
+                ["See the changelog instructions", "##[error]Process completed with exit code 1."],
+            ),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    api = [StepResult("Checkout", False), StepResult("Check changelog entry", True), StepResult("Link", True)]
+    assert apply_step_results(sections, api)
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert cause in lines
+    assert "See the changelog instructions" not in lines
+
+
+def test_step_results_that_do_not_line_up_with_the_log_change_nothing():
+    """Steps are matched by order, so a list of another length is ignored rather than misapplied."""
+    from ci_doctor.core.models import StepResult, apply_step_results
+
+    sections = _gh()
+    before = [s.failed for s in sections]
+    assert not apply_step_results(sections, [StepResult("Checkout", True)])
+    assert [s.failed for s in sections] == before

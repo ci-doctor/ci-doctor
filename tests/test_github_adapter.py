@@ -297,3 +297,26 @@ def test_the_pr_comment_is_edited_in_place_wherever_it_is_listed():
     [edited] = api.sent("PATCH", f"{REPO}/issues/comments/2")
     assert json.loads(edited.content)["body"].startswith("new report")
     assert api.sent("POST", comments) == []
+
+
+def test_the_jobs_api_step_results_keep_only_the_steps_the_log_shows():
+    """Set-up, a container action's image build, pre/post hooks and skipped steps print no step of their own."""
+    from ci_doctor.core.models import StepResult
+    from ci_doctor.providers.github.provider import _steps
+
+    job = {
+        "steps": [
+            {"name": "Set up job", "conclusion": "success"},
+            {"name": "Build scientific-python/action-towncrier-changelog@v2.0.0", "conclusion": "success"},
+            {"name": "Run actions/checkout@v7.0.1", "conclusion": "success"},
+            {"name": "Check changelog entry", "conclusion": "failure"},
+            {"name": "Upload coverage", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v7.0.1", "conclusion": "success"},
+            {"name": "Complete job", "conclusion": "success"},
+        ]
+    }
+    assert _steps(job) == [
+        StepResult("Run actions/checkout@v7.0.1", False),
+        StepResult("Check changelog entry", True),
+    ]
+    assert _steps({}) == []

@@ -201,6 +201,7 @@ class _Parse:
             abandoned.closed = True
         self.nested.clear()
         self.current = sec
+        sec.step = sec.name not in ("post", "setup_job", "complete_job") and not self.in_post
         self.tree.top.append(sec)
 
     def end_group(self) -> None:

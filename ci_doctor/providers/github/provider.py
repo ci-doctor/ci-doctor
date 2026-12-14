@@ -25,6 +25,7 @@ from ci_doctor.core.models import (
     RunnerInfo,
     RunStatus,
     RunSummary,
+    StepResult,
 )
 from ci_doctor.core.ports import CIProvider, SCMProvider
 from ci_doctor.errors import LogUnavailable
@@ -313,7 +314,30 @@ class GitHubProvider(CIProvider, SCMProvider):
             web_url=j.get("html_url") or "",
             log=None,  # fetched lazily via fetch_job_log
             sections=[],
+            steps=_steps(j),
         )
+
+
+#: Steps the jobs API lists that print no `##[group]Run ...` of their own: the runner's set-up and
+#: tear-down, a container action's image build (`Build owner/repo@ref`), and actions' pre/post hooks.
+_NOT_LOGGED_AS_STEP = re.compile(r"^(Set up job|Complete job|Build \S+@\S+|(Pre|Post) .+)$")
+
+
+def _steps(j: dict[str, Any]) -> list[StepResult]:
+    """The job's own steps that ran, in order, with the API's verdict on each.
+
+    Args:
+        j: A job, as the API returned it.
+
+    Returns:
+        The executed steps, minus the ones the log does not show as steps; matched
+        against the log's steps by order (see `apply_step_results`).
+    """
+    return [
+        StepResult(name=s.get("name") or "", failed=s.get("conclusion") == "failure")
+        for s in j.get("steps") or []
+        if s.get("conclusion") not in (None, "skipped") and not _NOT_LOGGED_AS_STEP.match(s.get("name") or "")
+    ]
 
 
 def _str_or_none(value: object) -> str | None:
