@@ -271,6 +271,83 @@ def test_a_step_that_failed_inside_a_tools_group_is_the_failed_step():
     assert "/dev/root 73G 61G" not in lines
 
 
+def test_an_action_that_fails_with_its_own_error_is_the_failed_step():
+    """A JavaScript action fails with its own `##[error]` message, never `Process completed`.
+
+    Its post hook then saves a cache in a group of its own after `Post job cleanup.`. Read as
+    before, no step was marked failed and the cache save, the last script-phase section, took
+    the blame: the excerpt was three tar lines instead of the hook that failed (godot#49221026034).
+    """
+    failure = "clang-format.........................................Failed"
+    log = gh_log(
+        [
+            ("Run actions/checkout@v4", ["/usr/bin/git checkout --progress --force 8ad41f02"]),
+            (
+                "Run j178/prek-action@v3.0.0",
+                [
+                    "##[group]Restore prek cache",
+                    "Cache restored",
+                    "##[endgroup]",
+                    failure,
+                    "- files were modified by this hook",
+                    "##[error]prek exited with code 1",
+                    "Post job cleanup.",
+                    "##[group]Save prek cache",
+                    "Saved prek cache with key prek-v1|Linux|X64",
+                    "##[endgroup]",
+                ],
+            ),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    hook = _by_header(sections, "Run j178/prek-action")
+    assert hook.failed and hook.closed
+    save = _by_header(sections, "Save prek cache")
+    assert save.phase == Phase.POST and not save.failed
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert failure in lines
+    assert "Saved prek cache with key prek-v1|Linux|X64" not in lines
+
+
+def test_a_step_that_timed_out_is_the_failed_step():
+    """`##[error]The action has timed out.` fails the step though no exit code is ever printed."""
+    stuck = "Ign:29 http://archive.ubuntu.com/ubuntu resolute/universe amd64 libzvbi-common"
+    log = gh_log(
+        [
+            ("Run sudo apt-get install -y libvips", [stuck, "##[error]The action has timed out."]),
+            ("Run actions/upload-artifact@v4", ["No files were found with the provided path"]),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    assert _by_header(sections, "Run sudo apt-get").failed
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert stuck in lines
+    assert "No files were found with the provided path" not in lines
+
+
+def test_when_two_steps_fail_the_first_one_is_blamed():
+    """A notify-on-failure step that itself fails (`slack invalid_auth`) is a symptom, not the cause.
+
+    The step that failed first broke the job; the later ones ran because it did (airflow#49298327750).
+    """
+    cause = "GitHubError: gh api graphql failed: REFUSED_STREAM"
+    log = gh_log(
+        [
+            ("Run breeze ci fork-ci-reconcile", [cause, "##[error]Process completed with exit code 1."]),
+            (
+                "Run slackapi/slack-github-action@v2",
+                ["##[error]SlackError: An API error occurred: invalid_auth"],
+            ),
+        ],
+        exit_code=None,
+    )
+    lines = evidence_lines(_gh(log), Phase.SCRIPT)
+    assert cause in lines
+    assert "##[error]SlackError: An API error occurred: invalid_auth" not in lines
+
+
 def test_evidence_keeps_a_steps_nested_output_in_log_order():
     """Lines before, inside and after a tool's group come back in the order they were printed."""
     log = gh_log(
