@@ -76,9 +76,7 @@ class CIProvider(ABC):
         """
         return None
 
-    def fetch_run_logs(
-        self, run: "Run", jobs: Sequence["Job"], max_log_bytes: int | None = None
-    ) -> dict[str, str]:
+    def fetch_run_logs(self, run: "Run", jobs: Sequence["Job"], max_log_bytes: int) -> dict[str, str]:
         """Fetch several of a run's job logs in one download, where the CI system serves them together.
 
         Optional. Worth it where the bulk download is much faster than one per job
@@ -91,7 +89,7 @@ class CIProvider(ABC):
             run: The run, as :meth:`fetch_run` returned it.
             jobs: The jobs whose logs are wanted.
             max_log_bytes: Leave out a log bigger than this (it is read by its tail
-                instead); None reads every log whole.
+                instead).
 
         Returns:
             Whole logs by job id, for the jobs read; the default reads none.

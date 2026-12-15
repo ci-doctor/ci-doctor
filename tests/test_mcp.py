@@ -72,7 +72,7 @@ def _wire(monkeypatch, project, provider="github", names="ab", unreadable=None):
     """
     project.write_text(project.read_text() + f"ci: {provider}\n")
 
-    class Provider:
+    class Provider(support.ProviderDefaults):
         def fetch_run(self, run_ref):
             jobs = [
                 Job(
@@ -267,7 +267,7 @@ def test_list_runs_hands_the_filter_to_the_provider_and_returns_summaries(projec
 
     seen = []
 
-    class Provider:
+    class Provider(support.ProviderDefaults):
         def list_runs(self, run_filter):
             seen.append(run_filter)
             return [
@@ -332,7 +332,7 @@ def test_a_run_with_big_excerpts_fits_one_budget(project, monkeypatch):
         for n in ("x", "y")
     }
 
-    class Provider:
+    class Provider(support.ProviderDefaults):
         def fetch_run(self, run_ref):
             return Run(
                 id=run_ref,
@@ -372,7 +372,7 @@ def _run_of(project, monkeypatch, jobs):
     """Wire a provider whose run has `jobs`: `(id, reason, log lines)` each, or `(…, finished_at)`."""
     project.write_text(project.read_text() + "ci: github\n")
 
-    class Provider:
+    class Provider(support.ProviderDefaults):
         def fetch_run(self, run_ref):
             return Run(
                 id=run_ref,

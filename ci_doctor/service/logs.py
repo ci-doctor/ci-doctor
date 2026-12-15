@@ -10,11 +10,14 @@ as for a small log or a CI system that cannot serve part of one.
 
 import logging
 
-from ci_doctor.core.models import LOG_TAIL_MARK, Job
+from ci_doctor.core.models import Job
 from ci_doctor.core.ports import CIProvider, LogSegmenter
 from ci_doctor.lib.files import ENCODING
 
 log = logging.getLogger(__name__)
+
+#: How a log fetched from its tail starts: the steps before the tail's first one are missing.
+LOG_TAIL_MARK = "… [first"
 
 #: Logs up to this size are downloaded whole: reading them is quick anyway.
 WHOLE_LOG_BYTES = 8 * 2**20
@@ -39,9 +42,7 @@ def read_job_log(provider: CIProvider, job: Job, segmenter: LogSegmenter) -> str
     Raises:
         LogUnavailable: As for `CIProvider.fetch_job_log`.
     """
-    # Optional on the port: a provider written before it (or a test double) may not have it at all.
-    ranged_read = getattr(provider, "fetch_job_log_range", None)
-    probe = ranged_read(job, 0, 0) if ranged_read is not None else None
+    probe = provider.fetch_job_log_range(job, 0, 0)
     if probe is not None:
         body, total, ranged = probe
         if not ranged:

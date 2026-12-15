@@ -71,17 +71,6 @@ _JOB_FAILED = re.compile(r"^ERROR: Job failed\b")
 class GitLabSegmenter(LogSegmenter):
     """Segments GitLab job traces on `section_start`/`section_end` markers."""
 
-    def opening(self, step: str) -> str:
-        """A `section_start` marker for a step; its `section_end` later in the log closes it.
-
-        Args:
-            step: The section's name.
-
-        Returns:
-            The marker line.
-        """
-        return f"section_start:0:{step}\n"
-
     def segment(self, raw_log: str) -> list[Section]:
         """Parse a GitLab trace into sections.
 

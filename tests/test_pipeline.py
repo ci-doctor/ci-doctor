@@ -39,7 +39,7 @@ def test_ordered_is_stable_on_ties():
     assert [j.name for j in _ordered([b, a])] == ["b", "a"]
 
 
-class _FakeProvider:
+class _FakeProvider(support.ProviderDefaults):
     """A CIProvider that serves one fixture log for every job, counting fetches."""
 
     def __init__(self, jobs, log):
@@ -132,7 +132,7 @@ def test_a_log_with_a_non_utf8_byte_still_loads(tmp_path):
 def test_a_log_that_could_not_be_read_is_reported_as_such_not_as_a_missing_runner(monkeypatch):
     """A refused log fetch used to read as "never got a runner", with high confidence and no excerpt."""
 
-    class Refused:
+    class Refused(support.ProviderDefaults):
         def fetch_run(self, run_ref):
             job = Job(id="1", name="build", status="failed", failure_reason=FailureReason.SCRIPT_FAILURE)
             return Run(id=run_ref, jobs=[job])
@@ -175,7 +175,7 @@ def test_logs_the_ci_system_serves_together_are_not_downloaded_again(monkeypatch
     """One bulk download covers the jobs it read; only the rest are fetched one by one."""
     names = ["job0", "job1", "job2"]
     provider = _wire_provider(monkeypatch, names)
-    provider.fetch_run_logs = lambda run, jobs, max_log_bytes=None: {
+    provider.fetch_run_logs = lambda run, jobs, max_log_bytes: {
         "job0": provider.log,
         "job2": provider.log,
     }

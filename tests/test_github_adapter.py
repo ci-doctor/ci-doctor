@@ -19,6 +19,7 @@ from ci_doctor.providers.api_client import ApiError
 from ci_doctor.providers.github.provider import GitHubProvider
 from ci_doctor.providers.github.reasons import to_failure_reason
 from ci_doctor.providers.github.segmenter import GitHubSegmenter
+from ci_doctor.service.logs import WHOLE_LOG_BYTES
 from tests.support import FakeApi, json_reply
 
 MARKER = "<!-- ci-doctor:pipeline:999 -->"
@@ -510,7 +511,7 @@ def test_failed_jobs_logs_come_from_the_runs_archive_by_name():
         "1_test (312).txt": "test failed\n",
     }
     provider, api, run = _archived_run(files, jobs)
-    logs = provider.fetch_run_logs(run, [j for j in run.jobs if j.status == "failed"])
+    logs = provider.fetch_run_logs(run, [j for j in run.jobs if j.status == "failed"], WHOLE_LOG_BYTES)
     assert logs == {"1": "﻿ruff failed\n", "2": "test failed\n"}
     assert len(api.sent("GET", "/log")) == 1
 
@@ -525,7 +526,7 @@ def test_a_job_whose_name_is_not_unique_or_ran_in_an_earlier_attempt_is_left_to_
     ]
     files = {"0_build.txt": "a\n", "1_build.txt": "b\n", "2_e2e.txt": "c\n", "3_unit.txt": "d\n"}
     provider, _, run = _archived_run(files, jobs, attempt=2)
-    assert provider.fetch_run_logs(run, run.jobs) == {"4": "d\n"}
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {"4": "d\n"}
 
 
 @pytest.mark.parametrize("status", [404, 410, 500])
@@ -533,7 +534,7 @@ def test_a_missing_archive_reads_nothing(status):
     """Without the archive every log is read one by one, as before."""
     jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
     provider, _, run = _archived_run({"0_build.txt": "x\n"}, jobs, archive_status=status)
-    assert provider.fetch_run_logs(run, run.jobs) == {}
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
 
 
 def test_an_archive_over_the_cap_or_not_a_zip_reads_nothing(monkeypatch):
@@ -541,10 +542,10 @@ def test_an_archive_over_the_cap_or_not_a_zip_reads_nothing(monkeypatch):
     jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
     provider, api, run = _archived_run({"0_build.txt": "x" * 4096}, jobs)
     monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 16)
-    assert provider.fetch_run_logs(run, run.jobs) == {}
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
     monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 2**20)
     api.routes[("GET", "/log")] = httpx.Response(200, content=b"<html>not a zip</html>")
-    assert provider.fetch_run_logs(run, run.jobs) == {}
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
 
 
 def test_an_archived_log_too_big_to_hold_whole_is_left_to_its_tail_read():
@@ -565,4 +566,4 @@ def test_a_corrupt_archive_entry_reads_nothing():
     start = body.index(b"0_build.txt") + len(b"0_build.txt")
     body[start : start + 20] = b"\xff" * 20  # garble the deflate stream after the local header
     api.routes[("GET", "/log")] = httpx.Response(200, content=bytes(body))
-    assert provider.fetch_run_logs(run, run.jobs) == {}
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}

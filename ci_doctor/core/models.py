@@ -230,7 +230,7 @@ class Job:
             in the "never got a runner" case, not an error.
         log_error: Why the log could not be read, when it could not (a refusal, an
             outage). Then `log` is None too, but that says nothing about the job.
-        log_is_tail: `log` is only the log's end (see `LOG_TAIL_MARK`).
+        log_is_tail: `log` is only the log's end (see `service.logs.LOG_TAIL_MARK`).
         sections: Filled by the provider's segmenter.
     """
 
@@ -272,10 +272,6 @@ class StepResult:
     passed: bool = False
 
 
-#: How a log fetched from its tail starts: the steps before the tail's first one are missing.
-LOG_TAIL_MARK = "… [first"
-
-
 def apply_step_results(sections: list[Section], steps: list[StepResult], *, tail: bool = False) -> bool:
     """Mark the step sections the CI system says failed, when the log's steps line up with its list.
 
@@ -289,7 +285,7 @@ def apply_step_results(sections: list[Section], steps: list[StepResult], *, tail
     Args:
         sections: Top-level sections, as the segmenter returned them.
         steps: The job's executed steps, in run order, from the CI system's API.
-        tail: The log is only its end (see `LOG_TAIL_MARK`): its steps are the last ones.
+        tail: The log is only its end (see `Job.log_is_tail`): its steps are the last ones.
 
     Returns:
         Whether the step results were applied.

@@ -199,12 +199,7 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
     # One download for every log the CI system can serve together (optional on the port); worth it
     # for two jobs or more. A log too big to hold whole is left to `read_job_log`, which reads its tail.
-    fetch_together = getattr(provider, "fetch_run_logs", None)
-    together = (
-        fetch_together(run, selected, WHOLE_LOG_BYTES)
-        if fetch_together is not None and len(selected) > 1
-        else {}
-    )
+    together = provider.fetch_run_logs(run, selected, WHOLE_LOG_BYTES) if len(selected) > 1 else {}
     if together:
         log.info(f"run {run_id}: {len(together)} of {len(selected)} logs read in one download")
 

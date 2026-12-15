@@ -233,9 +233,7 @@ class GitHubProvider(CIProvider, SCMProvider):
             log.debug(f"job {job.id}: ranged log read failed ({err.detail}); downloading it whole")
             return None
 
-    def fetch_run_logs(
-        self, run: Run, jobs: Sequence[Job], max_log_bytes: int | None = None
-    ) -> dict[str, str]:
+    def fetch_run_logs(self, run: Run, jobs: Sequence[Job], max_log_bytes: int) -> dict[str, str]:
         """Read jobs' logs from the run's log archive: one compressed download for them all.
 
         The archive (`gh run view --log` reads it too) holds each job's log byte for byte as
@@ -246,7 +244,7 @@ class GitHubProvider(CIProvider, SCMProvider):
         Args:
             run: The run, as `fetch_run` returned it.
             jobs: The jobs whose logs are wanted.
-            max_log_bytes: Leave out a log bigger than this, inflated; None reads every log whole.
+            max_log_bytes: Leave out a log bigger than this, inflated.
 
         Returns:
             Logs by job id; empty when the archive is missing, too big or unreadable.
@@ -447,13 +445,13 @@ def _archive_name(job_name: str) -> str:
     return _ARCHIVE_IGNORED.sub("", job_name.lower())
 
 
-def _read_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int | None) -> str:
+def _read_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> str:
     """One archived log, inflated; "" when it is over `max_bytes` (its declared size is not trusted)."""
-    if max_bytes is not None and info.file_size > max_bytes:
+    if info.file_size > max_bytes:
         return ""
     with archive.open(info) as f:
-        raw = f.read() if max_bytes is None else f.read(max_bytes + 1)
-    if max_bytes is not None and len(raw) > max_bytes:
+        raw = f.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         return ""
     return raw.decode(ENCODING, "replace")
 

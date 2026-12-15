@@ -98,16 +98,6 @@ def _agent_text(prompt: str, brief: Brief) -> str:
     )
 
 
-def _agent_instructions(brief: Brief) -> str:
-    """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader."""
-    return _agent_text("brief.agent.txt", brief)
-
-
-def _see_first(brief: Brief) -> str:
-    """A later brief's instructions: a pointer to the first brief's, with this job's own phase."""
-    return _agent_text("brief.agent.later.txt", brief).strip()
-
-
 def build(files: ConfigFiles) -> MCPServer:
     """The server, its tools bound to one set of config files.
 
@@ -153,7 +143,11 @@ def build(files: ConfigFiles) -> MCPServer:
         # once per result: repeated on every brief they were most of a many-job result.
         return [
             d.brief.model_copy(
-                update={"instructions": _agent_instructions(d.brief) if i == 0 else _see_first(d.brief)}
+                update={
+                    "instructions": _agent_text("brief.agent.txt", d.brief)
+                    if i == 0
+                    else _agent_text("brief.agent.later.txt", d.brief).strip()
+                }
             )
             for i, d in enumerate(diagnoses)
         ]
