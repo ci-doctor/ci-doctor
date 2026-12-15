@@ -184,6 +184,28 @@ class ApiClient:
         """
         return self.request("GET", path).content.decode(ENCODING, "replace")
 
+    def get_range(self, path: str, start: int, end: int) -> tuple[bytes, int | None, bool]:
+        """GET bytes `start`..`end` (inclusive) of a body, such as the tail of a large log.
+
+        Args:
+            path: Under the base URL.
+            start: First byte.
+            end: Last byte.
+
+        Returns:
+            The bytes; the body's full size from `Content-Range` (None when the server did
+            not say); and whether the reply is the range. A server that ignores the range
+            returns the whole body, its size, and False.
+
+        Raises:
+            ApiError: As for :meth:`get_json`.
+        """
+        resp = self.request("GET", path, headers={"Range": f"bytes={start}-{end}"})
+        if resp.status_code != 206:
+            return resp.content, len(resp.content), False
+        total = resp.headers.get("content-range", "").rpartition("/")[2]
+        return resp.content, int(total) if total.isdigit() else None, True
+
     def paginate(self, path: str, *, key: str | None = None, **params: str | int) -> Iterator[dict[str, Any]]:
         """Every item of a paged list, following `Link: rel="next"` or `x-next-page`.
 
@@ -219,6 +241,7 @@ class ApiClient:
         *,
         params: Mapping[str, str | int] | None = None,
         json: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         """Send a request, waiting out a short rate limit.
 
@@ -227,6 +250,7 @@ class ApiClient:
             path: Under the base URL, or an absolute URL from a `Link` header.
             params: Query parameters.
             json: A JSON body.
+            headers: Extra headers, such as `Range`, sent on every hop (credentials are not).
 
         Returns:
             The successful response.
@@ -238,7 +262,7 @@ class ApiClient:
         url = path if path.startswith(("http://", "https://")) else self._base + path
         attempts = self._limits.rate_limit_retries + 1
         for attempt in range(1, attempts + 1):
-            resp = self._send(method, url, params, json)
+            resp = self._send(method, url, params, json, headers)
             if resp.is_success:
                 return resp
             wait = self._rate_limit_wait(resp, attempt)
@@ -258,6 +282,7 @@ class ApiClient:
         url: str,
         params: Mapping[str, str | int] | None,
         json: Mapping[str, Any] | None,
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         """Send one request and follow its redirects.
 
@@ -266,6 +291,7 @@ class ApiClient:
             url: An absolute URL.
             params: Query parameters, for the first hop only.
             json: A JSON body, for the first hop only.
+            headers: Extra headers, on every hop.
 
         Returns:
             The first response that is not a redirect.
@@ -280,7 +306,7 @@ class ApiClient:
                     url,
                     params=params,
                     json=json,
-                    headers=self._headers_for(url),
+                    headers={**self._headers_for(url), **(headers or {})},
                     follow_redirects=False,
                 )
             except httpx.HTTPError as err:

@@ -71,6 +71,17 @@ _JOB_FAILED = re.compile(r"^ERROR: Job failed\b")
 class GitLabSegmenter(LogSegmenter):
     """Segments GitLab job traces on `section_start`/`section_end` markers."""
 
+    def opening(self, step: str) -> str:
+        """A `section_start` marker for a step; its `section_end` later in the log closes it.
+
+        Args:
+            step: The section's name.
+
+        Returns:
+            The marker line.
+        """
+        return f"section_start:0:{step}\n"
+
     def segment(self, raw_log: str) -> list[Section]:
         """Parse a GitLab trace into sections.
 
@@ -81,9 +92,38 @@ class GitLabSegmenter(LogSegmenter):
             Top-level sections, plus synthetic `__preamble__`/`__trailer__` for
             content outside any marker.
         """
-        top = _assemble(_tokenize(_LOG_META.sub("", raw_log)))
+        tokens = _tokenize(_LOG_META.sub("", raw_log))
+        cut = _open_at_cut(tokens)
+        top = _assemble([("start", name, None) for name in cut] + tokens)
+        if cut:
+            top[0].cut = True
         _mark_steps(top)
         return top
+
+
+def _open_at_cut(tokens: list[_Token]) -> list[str]:
+    """The sections already open where the log starts, outermost first.
+
+    A log read from its end starts inside some sections; their `section_end` markers
+    come with no `section_start`, innermost first. Opening them at the top keeps their
+    output theirs instead of preamble or trailer.
+
+    Args:
+        tokens: Output of :func:`_tokenize`.
+
+    Returns:
+        Their names, outermost first; empty for a whole log.
+    """
+    stack: list[str] = []
+    orphans: list[str] = []
+    for kind, name, _ in tokens:
+        if kind == "start":
+            stack.append(name)
+        elif kind == "end" and name in stack:
+            del stack[len(stack) - 1 - stack[::-1].index(name) :]
+        elif kind == "end" and not stack:
+            orphans.append(name)
+    return orphans[::-1]
 
 
 def _mark_steps(top: list[Section]) -> None:
