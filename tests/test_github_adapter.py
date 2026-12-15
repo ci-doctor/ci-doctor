@@ -320,3 +320,106 @@ def test_the_jobs_api_step_results_keep_only_the_steps_the_log_shows():
         StepResult("Check changelog entry", True),
     ]
     assert _steps({}) == []
+
+
+def _ranged(body: bytes):
+    """A log blob that honours `Range: bytes=a-b` the way GitHub's storage does, and counts bytes sent."""
+    sent = []
+
+    def reply(request):
+        rng = request.headers.get("range")
+        if rng is None:
+            sent.append(len(body))
+            return httpx.Response(200, content=body)
+        start, end = (int(x) for x in rng.removeprefix("bytes=").split("-"))
+        chunk = body[start : end + 1]
+        sent.append(len(chunk))
+        return httpx.Response(
+            206, content=chunk, headers={"content-range": f"bytes {start}-{end}/{len(body)}"}
+        )
+
+    return reply, sent
+
+
+def _big_log(*steps):
+    """A GitHub log of `steps`, with 4 MB of output from an early step that passed."""
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    return gh_log([("Run ./build.sh", filler), *steps], exit_code=None).encode()
+
+
+def _fetch(body, steps=(), monkeypatch=None):
+    """Fetch job 11's log from a ranged blob; the tail starts at 64 KiB and logs over 256 KiB are big."""
+    from ci_doctor.core.models import StepResult
+    from ci_doctor.providers.github.segmenter import GitHubSegmenter
+    from ci_doctor.service import logs
+
+    monkeypatch.setattr(logs, "WHOLE_LOG_BYTES", 256 * 1024)
+    monkeypatch.setattr(logs, "TAIL_FIRST_BYTES", 64 * 1024)
+    reply, sent = _ranged(body)
+    provider, _ = _github({("GET", f"{REPO}/actions/jobs/11/logs"): REDIRECT, ("GET", "/log"): reply})
+    job = Job(id="11", name="test", status="failed", steps=[StepResult(n, f) for n, f in steps])
+    return logs.read_job_log(provider, job, GitHubSegmenter()), sent
+
+
+def test_a_large_logs_tail_is_enough_when_it_holds_the_failed_step(monkeypatch):
+    """GitHub serves logs at 0.3-2 MB/s: onnxruntime's 104 MB took 4 minutes for a failure in its last 0.1%."""
+    failure = "FAILED tests/test_ops.py::test_paged_attention - AssertionError"
+    body = _big_log(("Run pytest -q", [failure, "##[error]Process completed with exit code 1."]))
+    text, sent = _fetch(body, [("Build", False), ("Test", True)], monkeypatch)
+
+    assert failure in text
+    assert text.startswith("… [first ") and "bytes of the log not fetched] …" in text
+    assert sum(sent) < len(body) / 10
+
+
+def test_a_tail_inside_the_failed_step_reads_as_that_step(monkeypatch):
+    """onnxruntime: the failed test step is 106 of the log's 109 MB, so no tail holds its start.
+
+    The step list says the tail starts inside it; its header is put back, so the cut
+    step is the blamed step and not preamble.
+    """
+    from ci_doctor.core.evidence import evidence_lines
+    from tests.support import gh_log
+
+    failure = "SUBFAILED transformers/test_ubtree_ops.py::test_paged_attention"
+    filler = [
+        f"PASSED tests/test_{i:06d}.py::test_case ................................" for i in range(60_000)
+    ]
+    body = gh_log([("Run nvidia-smi", ["GPU 0: A10"]), ("Run pytest", [*filler, failure])]).encode()
+    text, sent = _fetch(body, [("nvidia-smi", False), ("Run tests", True)], monkeypatch)
+
+    assert sum(sent) < len(body) / 10
+    assert text.splitlines()[1] == "##[group]Run tests"
+    sections = GitHubSegmenter().segment(text)
+    assign_phases(sections, load_config(environ={}).phases)
+    assert failure in evidence_lines(sections, Phase.SCRIPT)
+
+
+def test_a_tail_past_the_first_failed_step_falls_back_to_the_whole_log(monkeypatch):
+    """The API says a step before the tail failed first: a tail holding only a later failure would blame the wrong one."""
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    body = gh_log(
+        [
+            ("Run ./lint.sh", ["E501 line too long", "##[error]Process completed with exit code 1."]),
+            ("Run ./build.sh", filler),
+            ("Run notify", ["##[error]Slack: invalid_auth"]),
+        ],
+        exit_code=None,
+    ).encode()
+    text, sent = _fetch(body, [("Lint", True), ("Build", False), ("Notify", True)], monkeypatch)
+
+    assert text == body.decode()
+    assert sent[-1] == len(body)
+
+
+def test_a_small_log_is_downloaded_whole(monkeypatch):
+    """Below the threshold the range probe costs one byte and the log comes whole, unmarked."""
+    from tests.support import gh_log
+
+    body = gh_log([("Run make", ["make: *** Error 1"])]).encode()
+    text, sent = _fetch(body, monkeypatch=monkeypatch)
+    assert text == body.decode() and sent == [1, len(body)]

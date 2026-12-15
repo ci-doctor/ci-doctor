@@ -187,7 +187,7 @@ class GitHubProvider(CIProvider, SCMProvider):
             LogUnavailable: If the log exists but could not be read (§7).
         """
         try:
-            text = self.api.get_text(f"{self._repo()}/actions/jobs/{int(job.id)}/logs")
+            text = self.api.get_text(self._log_path(job))
         except ApiError as err:
             if err.status in _NO_LOG:
                 log.debug(f"job {job.id} has no log (HTTP {err.status})")
@@ -195,6 +195,27 @@ class GitHubProvider(CIProvider, SCMProvider):
             raise LogUnavailable(err.detail) from None
         log.debug(f"job {job.id} log: {len(text)} chars")
         return text or None
+
+    def fetch_job_log_range(self, job: Job, start: int, end: int) -> tuple[bytes, int | None, bool] | None:
+        """Fetch part of a job's log; GitHub's log storage honours byte ranges.
+
+        Args:
+            job: The job, with its GitHub id.
+            start: First byte.
+            end: Last byte.
+
+        Returns:
+            As for `CIProvider.fetch_job_log_range`; None when the read failed.
+        """
+        try:
+            return self.api.get_range(self._log_path(job), start, end)
+        except ApiError as err:
+            log.debug(f"job {job.id}: ranged log read failed ({err.detail}); downloading it whole")
+            return None
+
+    def _log_path(self, job: Job) -> str:
+        """The API path of a job's log."""
+        return f"{self._repo()}/actions/jobs/{int(job.id)}/logs"
 
     def list_runs(self, run_filter: RunFilter) -> list[RunSummary]:
         """List the repository's workflow runs, newest first.

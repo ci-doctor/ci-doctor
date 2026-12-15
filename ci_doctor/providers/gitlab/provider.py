@@ -197,7 +197,7 @@ class GitLabProvider(CIProvider, SCMProvider):
             LogUnavailable: If the trace exists but could not be read (§7).
         """
         try:
-            text = self.api.get_text(f"{self._project()}/jobs/{int(job.id)}/trace")
+            text = self.api.get_text(self._trace_path(job))
         except ApiError as err:
             if err.status == 404:
                 log.debug(f"job {job.id} has no trace (HTTP 404)")
@@ -205,6 +205,28 @@ class GitLabProvider(CIProvider, SCMProvider):
             raise LogUnavailable(err.detail) from None
         log.debug(f"job {job.id} trace: {len(text)} chars")
         return text or None
+
+    def fetch_job_log_range(self, job: Job, start: int, end: int) -> tuple[bytes, int | None, bool] | None:
+        """Fetch part of a job's trace; gitlab.com serves traces with byte ranges.
+
+        Args:
+            job: The job, with its GitLab id.
+            start: First byte.
+            end: Last byte.
+
+        Returns:
+            As for `CIProvider.fetch_job_log_range`; None when the read failed. An
+            instance that ignores ranges returns the whole trace, which is used as is.
+        """
+        try:
+            return self.api.get_range(self._trace_path(job), start, end)
+        except ApiError as err:
+            log.debug(f"job {job.id}: ranged trace read failed ({err.detail}); downloading it whole")
+            return None
+
+    def _trace_path(self, job: Job) -> str:
+        """The API path of a job's trace."""
+        return f"{self._project()}/jobs/{int(job.id)}/trace"
 
     def list_runs(self, run_filter: RunFilter) -> list[RunSummary]:
         """List the project's pipelines, newest first.

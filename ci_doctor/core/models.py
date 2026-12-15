@@ -140,6 +140,7 @@ class Section:
     closed: bool = False  # saw an explicit end marker
     failed: bool = False  # the log (or the CI system's API) shows this step failed
     step: bool = False  # one of the job's own steps (not set-up, post-job or a tool's sub-group)
+    cut: bool = False  # began before the log does: a log read from its end starts inside it
     lines: list[LogLine] = field(default_factory=list)
     children: list["Section"] = field(default_factory=list)  # nesting is legal
 
@@ -266,7 +267,11 @@ class StepResult:
     failed: bool
 
 
-def apply_step_results(sections: list[Section], steps: list[StepResult]) -> bool:
+#: How a log fetched from its tail starts: the steps before the tail's first one are missing.
+LOG_TAIL_MARK = "… [first"
+
+
+def apply_step_results(sections: list[Section], steps: list[StepResult], *, tail: bool = False) -> bool:
     """Mark the step sections the CI system says failed, when the log's steps line up with its list.
 
     An action can fail without printing anything the log parser recognises (no error
@@ -277,11 +282,14 @@ def apply_step_results(sections: list[Section], steps: list[StepResult]) -> bool
     Args:
         sections: Top-level sections, as the segmenter returned them.
         steps: The job's executed steps, in run order, from the CI system's API.
+        tail: The log is only its end (see `LOG_TAIL_MARK`): its steps are the last ones.
 
     Returns:
         Whether the step results were applied.
     """
     logged = [s for s in sections if s.step]
+    if tail and 0 < len(logged) <= len(steps):
+        steps = steps[len(steps) - len(logged) :]
     if not steps or len(logged) != len(steps):
         return False
     for section, result in zip(logged, steps, strict=True):

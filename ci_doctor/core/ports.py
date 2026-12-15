@@ -56,6 +56,25 @@ class CIProvider(ABC):
                 service down, a timeout): not the same as there being none.
         """
 
+    def fetch_job_log_range(self, job: "Job", start: int, end: int) -> tuple[bytes, int | None, bool] | None:
+        """Fetch bytes `start`..`end` (inclusive) of one job's log, to read a large log from its end.
+
+        Optional. A CI system that cannot serve part of a log keeps this default, and
+        its logs are always downloaded whole with :meth:`fetch_job_log`.
+
+        Args:
+            job: The job whose log to read.
+            start: First byte.
+            end: Last byte.
+
+        Returns:
+            The bytes, the log's full size (None when the server did not say), and
+            whether the reply is the range (a server that ignores ranges sends the
+            whole log). None when ranges are unsupported or this read failed; the
+            caller then downloads the log whole, which reports a real error properly.
+        """
+        return None
+
     @abstractmethod
     def list_runs(self, run_filter: "RunFilter") -> list["RunSummary"]:
         """List this project's runs, newest first.
@@ -113,6 +132,22 @@ class LogSegmenter(ABC):
             Top-level sections in log order. Output outside any marker is wrapped
             in synthetic "__preamble__"/"__trailer__" sections so no line is lost.
         """
+
+    def opening(self, step: str) -> str:
+        """The text that opens a step called `step` in this CI system's log.
+
+        A log read from its end starts inside some step. When the CI system's step
+        results name that step, this text is put in front, so the cut step still
+        reads as that step and not as preamble.
+
+        Args:
+            step: The step's name as the CI system's API gives it.
+
+        Returns:
+            The opening line(s), newline-terminated; "" when the format has none, and
+            the cut step then stays preamble.
+        """
+        return ""
 
 
 class LLMClient(ABC):

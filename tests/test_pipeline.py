@@ -159,3 +159,13 @@ def test_each_brief_says_how_the_rest_of_the_run_went(monkeypatch):
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
     [diagnosis] = diagnose_run("42", load_config(environ={}), [])
     assert diagnosis.brief.run_jobs == ["test (ubuntu-latest): success"]  # not the job itself
+
+
+def test_a_provider_without_ranged_reads_has_its_logs_downloaded_whole():
+    """Reading a log from its end is optional on the port: without it, nothing changes."""
+    from ci_doctor.providers.gitlab.segmenter import GitLabSegmenter
+    from ci_doctor.service.logs import read_job_log
+
+    provider = _FakeProvider([], "x" * (64 * 2**20))
+    assert read_job_log(provider, Job(id="1", name="a", status="failed"), GitLabSegmenter()) == provider.log
+    assert provider.fetched == ["a"]

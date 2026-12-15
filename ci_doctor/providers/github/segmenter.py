@@ -126,6 +126,17 @@ def _run_token(word: str) -> str:
 class GitHubSegmenter(LogSegmenter):
     """Segments GitHub Actions logs into steps, each owning the output it printed."""
 
+    def opening(self, step: str) -> str:
+        """A step's `##[group]` header; a name without `Run ` gets one, so it reads as a script step.
+
+        Args:
+            step: The step's name from the jobs API.
+
+        Returns:
+            The header, closed at once: the step's output follows outside the group, as GitHub prints it.
+        """
+        return f"##[group]{step if step.startswith('Run ') else f'Run {step}'}\n##[endgroup]\n"
+
     def segment(self, raw_log: str) -> list[Section]:
         """Parse a GitHub Actions log into sections.
 

@@ -513,3 +513,17 @@ def test_step_results_that_do_not_line_up_with_the_log_change_nothing():
     before = [s.failed for s in sections]
     assert not apply_step_results(sections, [StepResult("Checkout", True)])
     assert [s.failed for s in sections] == before
+
+
+def test_gitlab_log_cut_inside_nested_sections_reopens_them_outermost_first():
+    """A trace read from its end: unmatched `section_end`s were open at the cut, the outermost is the step."""
+    tail = (
+        "gems gems\nsection_end:6:bundle\napp/x.rb:1: C: Layout\nsection_end:7:step_script\n"
+        "section_start:7:after_script\nafter\nsection_end:8:after_script\nERROR: Job failed: exit code 1\n"
+    )
+    secs = _seg(tail)
+    assert [s.name for s in secs] == ["step_script", "after_script", "__trailer__"]
+    script = secs[0]
+    assert script.cut and script.step and script.failed
+    assert [c.name for c in script.children] == ["bundle"] and script.children[0].lines[0].text == "gems gems"
+    assert script.lines[0].text == "app/x.rb:1: C: Layout"
