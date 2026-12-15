@@ -138,7 +138,7 @@ class Section:
     start_ts: int | None = None
     end_ts: int | None = None
     closed: bool = False  # saw an explicit end marker
-    failed: bool = False  # the runner reported a non-zero exit for it
+    failed: bool = False  # the log (or the CI system's API) shows this step failed
     step: bool = False  # one of the job's own steps (not set-up, post-job or a tool's sub-group)
     lines: list[LogLine] = field(default_factory=list)
     children: list["Section"] = field(default_factory=list)  # nesting is legal
@@ -248,7 +248,9 @@ class Job:
     log: str | None = None  # None when there is genuinely no log
     log_error: str | None = None  # set instead when the log could not be read
     sections: list[Section] = field(default_factory=list)  # filled by the segmenter
-    steps: list["StepResult"] = field(default_factory=list)  # the CI system's own step verdicts
+    steps: list["StepResult"] = field(
+        default_factory=list
+    )  # the CI system's per-step verdicts; empty if it has none
 
 
 @dataclass(frozen=True)

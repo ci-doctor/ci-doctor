@@ -92,7 +92,15 @@ class SCMProvider(ABC):
 
 
 class LogSegmenter(ABC):
-    """Parse a provider's raw trace into the neutral :class:`Section` tree."""
+    """Parse a provider's raw trace into the neutral :class:`Section` tree.
+
+    Every segmenter, whatever the CI system, marks two things core relies on to blame
+    the right step: `Section.step` on each top-level section that is one of the job's
+    own steps (not set-up, tear-down, after-failure hooks or a tool's sub-group), and
+    `Section.failed` on a step the log itself shows failed. Core blames the first
+    failed step; when the log shows none, `Job.steps` (the CI system's API verdicts,
+    when the provider has them) can still mark it, see `apply_step_results`.
+    """
 
     @abstractmethod
     def segment(self, raw_log: str) -> list["Section"]:

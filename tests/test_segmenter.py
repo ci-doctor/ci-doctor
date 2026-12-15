@@ -65,6 +65,62 @@ def test_ansi_wrapped_markers_parse():
     assert secs[0].header == "Running script"
 
 
+#: The section layout of a real failed gitlab.com job (gitlab-org/gitlab, rubocop): every
+#: section closes normally, after-failure hooks run, the verdict is the last line.
+_GITLAB_FAILED_JOB = (
+    "Running with gitlab-runner 18.6.0\n"
+    "section_start:1:prepare_executor\nPreparing the executor\nsection_end:2:prepare_executor\n"
+    "section_start:2:get_sources\nFetching changes\nsection_end:3:get_sources\n"
+    "section_start:3:restore_cache\nRestoring cache\nsection_end:4:restore_cache\n"
+    "section_start:4:step_script\n$ bundle exec rubocop\n"
+    "section_start:5:bundle\nInstalling gems\nsection_end:6:bundle\n"
+    "app/models/user.rb:12:5: C: Layout/IndentationWidth\n"
+    "section_end:7:step_script\n"
+    "section_start:7:after_script\nRunning after_script\nsection_end:8:after_script\n"
+    "section_start:8:cleanup_file_variables\nCleaning up project directory\nsection_end:9:cleanup_file_variables\n"
+    "ERROR: Job failed: command terminated with exit code 1\n"
+)
+
+
+def test_gitlab_marks_the_last_step_before_the_after_failure_hooks_as_failed():
+    """GitLab only says the job failed; the step it stopped in is the last one that is not a hook."""
+    secs = {s.name: s for s in _seg(_GITLAB_FAILED_JOB)}
+    assert [n for n, s in secs.items() if s.step] == [
+        "prepare_executor",
+        "get_sources",
+        "restore_cache",
+        "step_script",
+    ]
+    assert [n for n, s in secs.items() if s.failed] == ["step_script"]
+
+
+def test_gitlab_job_that_failed_fetching_sources_blames_that_step():
+    """A job that never reached its script failed in the last step it ran."""
+    log = (
+        "section_start:1:prepare_executor\nok\nsection_end:2:prepare_executor\n"
+        "section_start:2:get_sources\nfatal: couldn't find remote ref\nsection_end:3:get_sources\n"
+        "section_start:3:cleanup_file_variables\nCleaning up\nsection_end:4:cleanup_file_variables\n"
+        "ERROR: Job failed: exit code 1\n"
+    )
+    assert [s.name for s in _seg(log) if s.failed] == ["get_sources"]
+
+
+def test_gitlab_job_without_the_failure_verdict_marks_no_step_failed():
+    """No `ERROR: Job failed`, no failed step: the log is not over-read."""
+    log = _GITLAB_FAILED_JOB.replace(
+        "ERROR: Job failed: command terminated with exit code 1\n", "Job succeeded\n"
+    )
+    assert not any(s.failed for s in _seg(log))
+
+
+def test_gitlab_evidence_comes_from_the_failed_step_not_the_after_script():
+    """The blamed script-phase section is the step that failed, for GitLab as for GitHub."""
+    cfg = load_config([])
+    secs = _seg(_GITLAB_FAILED_JOB)
+    assign_phases(secs, cfg.phases)
+    assert any("IndentationWidth" in line for line in evidence_lines(secs, Phase.SCRIPT))
+
+
 def test_gitlab_com_line_metadata_is_stripped():
     """gitlab.com prefixes every line with a timestamp + `00O`/`01E` stream token.
 
