@@ -65,6 +65,62 @@ def test_ansi_wrapped_markers_parse():
     assert secs[0].header == "Running script"
 
 
+#: The section layout of a real failed gitlab.com job (gitlab-org/gitlab, rubocop): every
+#: section closes normally, after-failure hooks run, the verdict is the last line.
+_GITLAB_FAILED_JOB = (
+    "Running with gitlab-runner 18.6.0\n"
+    "section_start:1:prepare_executor\nPreparing the executor\nsection_end:2:prepare_executor\n"
+    "section_start:2:get_sources\nFetching changes\nsection_end:3:get_sources\n"
+    "section_start:3:restore_cache\nRestoring cache\nsection_end:4:restore_cache\n"
+    "section_start:4:step_script\n$ bundle exec rubocop\n"
+    "section_start:5:bundle\nInstalling gems\nsection_end:6:bundle\n"
+    "app/models/user.rb:12:5: C: Layout/IndentationWidth\n"
+    "section_end:7:step_script\n"
+    "section_start:7:after_script\nRunning after_script\nsection_end:8:after_script\n"
+    "section_start:8:cleanup_file_variables\nCleaning up project directory\nsection_end:9:cleanup_file_variables\n"
+    "ERROR: Job failed: command terminated with exit code 1\n"
+)
+
+
+def test_gitlab_marks_the_last_step_before_the_after_failure_hooks_as_failed():
+    """GitLab only says the job failed; the step it stopped in is the last one that is not a hook."""
+    secs = {s.name: s for s in _seg(_GITLAB_FAILED_JOB)}
+    assert [n for n, s in secs.items() if s.step] == [
+        "prepare_executor",
+        "get_sources",
+        "restore_cache",
+        "step_script",
+    ]
+    assert [n for n, s in secs.items() if s.failed] == ["step_script"]
+
+
+def test_gitlab_job_that_failed_fetching_sources_blames_that_step():
+    """A job that never reached its script failed in the last step it ran."""
+    log = (
+        "section_start:1:prepare_executor\nok\nsection_end:2:prepare_executor\n"
+        "section_start:2:get_sources\nfatal: couldn't find remote ref\nsection_end:3:get_sources\n"
+        "section_start:3:cleanup_file_variables\nCleaning up\nsection_end:4:cleanup_file_variables\n"
+        "ERROR: Job failed: exit code 1\n"
+    )
+    assert [s.name for s in _seg(log) if s.failed] == ["get_sources"]
+
+
+def test_gitlab_job_without_the_failure_verdict_marks_no_step_failed():
+    """No `ERROR: Job failed`, no failed step: the log is not over-read."""
+    log = _GITLAB_FAILED_JOB.replace(
+        "ERROR: Job failed: command terminated with exit code 1\n", "Job succeeded\n"
+    )
+    assert not any(s.failed for s in _seg(log))
+
+
+def test_gitlab_evidence_comes_from_the_failed_step_not_the_after_script():
+    """The blamed script-phase section is the step that failed, for GitLab as for GitHub."""
+    cfg = load_config([])
+    secs = _seg(_GITLAB_FAILED_JOB)
+    assign_phases(secs, cfg.phases)
+    assert any("IndentationWidth" in line for line in evidence_lines(secs, Phase.SCRIPT))
+
+
 def test_gitlab_com_line_metadata_is_stripped():
     """gitlab.com prefixes every line with a timestamp + `00O`/`01E` stream token.
 
@@ -271,6 +327,83 @@ def test_a_step_that_failed_inside_a_tools_group_is_the_failed_step():
     assert "/dev/root 73G 61G" not in lines
 
 
+def test_an_action_that_fails_with_its_own_error_is_the_failed_step():
+    """A JavaScript action fails with its own `##[error]` message, never `Process completed`.
+
+    Its post hook then saves a cache in a group of its own after `Post job cleanup.`. Read as
+    before, no step was marked failed and the cache save, the last script-phase section, took
+    the blame: the excerpt was three tar lines instead of the hook that failed (godot#49221026034).
+    """
+    failure = "clang-format.........................................Failed"
+    log = gh_log(
+        [
+            ("Run actions/checkout@v4", ["/usr/bin/git checkout --progress --force 8ad41f02"]),
+            (
+                "Run j178/prek-action@v3.0.0",
+                [
+                    "##[group]Restore prek cache",
+                    "Cache restored",
+                    "##[endgroup]",
+                    failure,
+                    "- files were modified by this hook",
+                    "##[error]prek exited with code 1",
+                    "Post job cleanup.",
+                    "##[group]Save prek cache",
+                    "Saved prek cache with key prek-v1|Linux|X64",
+                    "##[endgroup]",
+                ],
+            ),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    hook = _by_header(sections, "Run j178/prek-action")
+    assert hook.failed and hook.closed
+    save = _by_header(sections, "Save prek cache")
+    assert save.phase == Phase.POST and not save.failed
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert failure in lines
+    assert "Saved prek cache with key prek-v1|Linux|X64" not in lines
+
+
+def test_a_step_that_timed_out_is_the_failed_step():
+    """`##[error]The action has timed out.` fails the step though no exit code is ever printed."""
+    stuck = "Ign:29 http://archive.ubuntu.com/ubuntu resolute/universe amd64 libzvbi-common"
+    log = gh_log(
+        [
+            ("Run sudo apt-get install -y libvips", [stuck, "##[error]The action has timed out."]),
+            ("Run actions/upload-artifact@v4", ["No files were found with the provided path"]),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    assert _by_header(sections, "Run sudo apt-get").failed
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert stuck in lines
+    assert "No files were found with the provided path" not in lines
+
+
+def test_when_two_steps_fail_the_first_one_is_blamed():
+    """A notify-on-failure step that itself fails (`slack invalid_auth`) is a symptom, not the cause.
+
+    The step that failed first broke the job; the later ones ran because it did (airflow#49298327750).
+    """
+    cause = "GitHubError: gh api graphql failed: REFUSED_STREAM"
+    log = gh_log(
+        [
+            ("Run breeze ci fork-ci-reconcile", [cause, "##[error]Process completed with exit code 1."]),
+            (
+                "Run slackapi/slack-github-action@v2",
+                ["##[error]SlackError: An API error occurred: invalid_auth"],
+            ),
+        ],
+        exit_code=None,
+    )
+    lines = evidence_lines(_gh(log), Phase.SCRIPT)
+    assert cause in lines
+    assert "##[error]SlackError: An API error occurred: invalid_auth" not in lines
+
+
 def test_evidence_keeps_a_steps_nested_output_in_log_order():
     """Lines before, inside and after a tool's group come back in the order they were printed."""
     log = gh_log(
@@ -342,3 +475,41 @@ def test_github_step_names_canonicalise_to_the_phase_map(group, name, phase):
     """Group names embed versions and titles, so each is reduced to a token `phases:` keys on."""
     step = _by_header(_gh(gh_log([(group, ["output"])])), group)
     assert (step.name, step.phase) == (name, phase)
+
+
+def test_a_step_the_ci_system_says_failed_is_blamed_though_its_log_is_silent():
+    """An action can fail without an error annotation or exit code; only the API's step result says so.
+
+    scikit-learn#49269672030: the changelog action failed silently, and its `if: failure()` helper
+    (`exit 1`) was the only step the log showed as failed.
+    """
+    from ci_doctor.core.models import StepResult, apply_step_results
+
+    cause = "No changelog file was added in the correct directories for PR 35731"
+    log = gh_log(
+        [
+            ("Run actions/checkout@v4", ["/usr/bin/git checkout --progress --force 8ad41f02"]),
+            ("Run scientific-python/action-towncrier-changelog@v2.0.0", [cause]),
+            (
+                "Run cat << EOF",
+                ["See the changelog instructions", "##[error]Process completed with exit code 1."],
+            ),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    api = [StepResult("Checkout", False), StepResult("Check changelog entry", True), StepResult("Link", True)]
+    assert apply_step_results(sections, api)
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert cause in lines
+    assert "See the changelog instructions" not in lines
+
+
+def test_step_results_that_do_not_line_up_with_the_log_change_nothing():
+    """Steps are matched by order, so a list of another length is ignored rather than misapplied."""
+    from ci_doctor.core.models import StepResult, apply_step_results
+
+    sections = _gh()
+    before = [s.failed for s in sections]
+    assert not apply_step_results(sections, [StepResult("Checkout", True)])
+    assert [s.failed for s in sections] == before

@@ -19,11 +19,17 @@ That prefix sits *before* the ``section_start`` markers too, so it is stripped
 first or the segmenter would see no sections at all and leave the timestamps in
 the evidence. Older logs and the tests' synthetic logs carry no such prefix, so the strip is a
 no-op on them.
+
+GitLab never says which section failed: every section closes normally, and the only
+verdict is the runner's ``ERROR: Job failed: ...`` line after the last one. The job
+stops at the failure and then runs only its after-failure hooks (``after_script``,
+cache and artifact uploads, clean-up), so the failed step is the last section that is
+not one of those.
 """
 
 import re
 
-from ci_doctor.core.models import Section, SectionTree
+from ci_doctor.core.models import SYNTHETIC_SECTIONS, Section, SectionTree
 from ci_doctor.core.ports import LogSegmenter
 
 #: One item of the token stream: ``(kind, payload, ts)``. `kind` is "content",
@@ -45,6 +51,23 @@ _MARKER = re.compile(
 )
 
 
+#: Sections the runner opens after the job's script, whatever its outcome: never the failed step.
+_AFTER_JOB = frozenset(
+    {
+        "after_script",
+        "archive_cache",
+        "archive_cache_on_failure",
+        "upload_artifacts_on_success",
+        "upload_artifacts_on_failure",
+        "cleanup_file_variables",
+    }
+)
+
+#: The runner's verdict on a failed job (``ERROR: Job failed: exit code 1``,
+#: ``ERROR: Job failed (system failure): ...``).
+_JOB_FAILED = re.compile(r"^ERROR: Job failed\b")
+
+
 class GitLabSegmenter(LogSegmenter):
     """Segments GitLab job traces on `section_start`/`section_end` markers."""
 
@@ -58,7 +81,23 @@ class GitLabSegmenter(LogSegmenter):
             Top-level sections, plus synthetic `__preamble__`/`__trailer__` for
             content outside any marker.
         """
-        return _assemble(_tokenize(_LOG_META.sub("", raw_log)))
+        top = _assemble(_tokenize(_LOG_META.sub("", raw_log)))
+        _mark_steps(top)
+        return top
+
+
+def _mark_steps(top: list[Section]) -> None:
+    """Mark the job's steps, and the one it failed in when the runner says the job failed.
+
+    Args:
+        top: Top-level sections. Mutated.
+    """
+    steps = [s for s in top if s.name not in SYNTHETIC_SECTIONS and s.name not in _AFTER_JOB]
+    for sec in steps:
+        sec.step = True
+    outside = [line for s in top if s.name in SYNTHETIC_SECTIONS for line in s.lines]
+    if steps and any(_JOB_FAILED.match(line.text) for line in outside):
+        steps[-1].failed = True
 
 
 def _tokenize(raw: str) -> list[_Token]:

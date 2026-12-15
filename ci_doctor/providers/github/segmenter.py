@@ -56,6 +56,14 @@ _STEP_DONE = re.compile(
     r"^##\[error\]Process completed with exit code|^Post job cleanup\.|^Cleaning up orphan processes"
 )
 
+#: Any runner error annotation. A JavaScript or composite action that fails reports it with
+#: its own message (`##[error]prek exited with code 1`, `##[error]The action has timed out.`),
+#: never `Process completed with exit code`, and the step is then closed by `Post job cleanup.`.
+_ERROR = re.compile(r"^##\[error\]")
+
+#: Where the post-job phase starts: actions' post hooks (cache saves, artifact uploads) run after it.
+_POST_CLEANUP = re.compile(r"^Post job cleanup\.")
+
 
 #: The first word of a `Run <action>` title that is a `uses:` action: `owner/repo@ref`
 #: (optionally with a path), or a local `./path` without a file extension (a `./x.sh`
@@ -155,6 +163,7 @@ class _Parse:
         self.nested: list[Section] = []  # sub-groups open inside the current step
         self.current: Section | None = None  # the step that owns the output being read
         self.seen_group = False
+        self.in_post = False  # past the first `Post job cleanup.`: post hooks, not the job's steps
 
     def open_group(self, header: str) -> None:
         """Handle `##[group]`: a step starts, or a sub-group opens inside the current one.
@@ -165,6 +174,11 @@ class _Parse:
         self.seen_group = True
         sec = Section(name=_canonical(header), header=header, closed=False)
         if sec.name in _STEP_TOKENS:
+            self._start_step(sec)
+        elif self.current is None and self.in_post:
+            # An action's post hook printing its own group (`Save prek cache`) after the
+            # job's steps ended: a post step, never a script step that could take the blame.
+            sec.name = "post"
             self._start_step(sec)
         elif self.current is not None:
             (self.nested[-1] if self.nested else self.current).children.append(sec)
@@ -187,6 +201,7 @@ class _Parse:
             abandoned.closed = True
         self.nested.clear()
         self.current = sec
+        sec.step = sec.name not in ("post", "setup_job", "complete_job") and not self.in_post
         self.tree.top.append(sec)
 
     def end_group(self) -> None:
@@ -204,6 +219,8 @@ class _Parse:
         Args:
             line: The line, timestamp already stripped.
         """
+        if _ERROR.match(line) and self.current is not None:
+            self.current.failed = True  # whatever closes the step later, the runner said it failed
         if _STEP_DONE.match(line) and self.current is not None:
             # The runner only says this once the step is over, so a group still open
             # is one the tool died inside: close it, and the step is the one that failed.
@@ -211,10 +228,12 @@ class _Parse:
                 abandoned.closed = True
             self.nested.clear()
             self.current.closed = True
-            self.current.failed = line.startswith("##[error]")  # only a non-zero exit is reported
+            self.current.failed = self.current.failed or line.startswith("##[error]")
             self.current = None
             # fall through: the annotation itself is the runner's verdict, and
             # belongs in the trailer where the classifier reads it.
+        if _POST_CLEANUP.match(line):
+            self.in_post = True
         self.tree.add_line(self._target(), line)
 
     def _target(self) -> Section:
