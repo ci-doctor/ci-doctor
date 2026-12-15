@@ -169,3 +169,13 @@ def test_a_provider_without_ranged_reads_has_its_logs_downloaded_whole():
     provider = _FakeProvider([], "x" * (64 * 2**20))
     assert read_job_log(provider, Job(id="1", name="a", status="failed"), GitLabSegmenter()) == provider.log
     assert provider.fetched == ["a"]
+
+
+def test_logs_the_ci_system_serves_together_are_not_downloaded_again(monkeypatch):
+    """One bulk download covers the jobs it read; only the rest are fetched one by one."""
+    names = ["job0", "job1", "job2"]
+    provider = _wire_provider(monkeypatch, names)
+    provider.fetch_run_logs = lambda run, jobs: {"job0": provider.log, "job2": provider.log}
+    _run, _provider, results = analyze_run("42", load_config(environ={}), [])
+    assert provider.fetched == ["job1"]
+    assert [r.job.name for r in results] == names and all(r.job.log == provider.log for r in results)
