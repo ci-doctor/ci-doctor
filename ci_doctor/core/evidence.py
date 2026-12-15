@@ -67,6 +67,24 @@ def _blamed_section(sections: list[Section], phase: Phase) -> Section | None:
     return failed[0] if failed else (match or [None])[-1]
 
 
+def failed_step(job: Job, sections: list[Section], phase: Phase) -> str | None:
+    """The name of the step the job failed in, so a reader need not look it up.
+
+    Args:
+        job: The job, with the CI system's step results when it has them.
+        sections: Its top-level sections, phases assigned and step results applied.
+        phase: The phase attribution blamed.
+
+    Returns:
+        The first step the CI system says failed; else the step the evidence comes from,
+        when that is one of the job's own steps; else None.
+    """
+    if name := next((r.name for r in job.steps if r.failed), None):
+        return name
+    blamed = _blamed_section(sections, phase)
+    return (blamed.header or blamed.name) if blamed is not None and blamed.step else None
+
+
 def _section_lines(section: Section) -> list[str]:
     """A section's lines with its nested sections' lines, in log order.
 

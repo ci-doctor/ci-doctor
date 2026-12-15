@@ -154,7 +154,7 @@ def process_job(
 
 
 def _ordered(jobs: list[Job]) -> list[Job]:
-    """Put failed jobs in the order the pipeline ran them.
+    """Put failed jobs in the order the pipeline ran them, the cancelled ones last.
 
     The provider returns jobs in API order, which is not pipeline order — GitLab
     hands back the newest first, so a report would recap `deploy` before `build`.
@@ -163,13 +163,17 @@ def _ordered(jobs: list[Job]) -> list[Job]:
     it belongs in the lifecycle; the sort is stable, so same-instant ties keep
     API order rather than shuffling.
 
+    Cancelled jobs go after the ones that failed: under fail-fast a failure cancels its
+    matrix siblings, which say nothing of their own, and a reader (and the
+    `max_jobs_analyzed` cap, and the run's excerpt budget) should meet the failure first.
+
     Args:
         jobs: The selected failed jobs.
 
     Returns:
         The same jobs, chronological.
     """
-    return sorted(jobs, key=lambda j: (j.started_at is not None, j.started_at or ""))
+    return sorted(jobs, key=lambda j: (j.status == "cancelled", j.started_at is not None, j.started_at or ""))
 
 
 def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvider, list[Job]]:
