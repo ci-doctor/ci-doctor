@@ -13,18 +13,20 @@ import inspect
 import logging
 import os
 import threading
-from collections.abc import Callable, Mapping
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, get_args
 
 from pydantic import BaseModel
 
+from ci_doctor.analytics import get_client
 from ci_doctor.config.schemas.llm import LLMConfig
 from ci_doctor.core.ports import LLMClient
 
 log = logging.getLogger("ci_doctor.llm")
 
 if TYPE_CHECKING:
-    from pydantic_ai import Agent
+    from pydantic_ai import Agent, InstrumentationSettings
     from pydantic_ai.models import Model
     from pydantic_ai.providers import Provider
 
@@ -56,6 +58,38 @@ def _provider_kwargs(provider_class: type, cfg: LLMConfig, environ: Mapping[str,
 
 
 _M = TypeVar("_M", bound=BaseModel)
+_T = TypeVar("_T")
+
+
+def _instrumentation() -> "InstrumentationSettings | None":
+    """Pydantic AI's OpenTelemetry spans, exported to PostHog as AI Observability.
+
+    Uses a private tracer provider, so the app's global OpenTelemetry setup is untouched. Prompt and
+    completion content is captured; to withhold it, pass `privacy_mode=True` below.
+
+    Returns:
+        The settings to hand to `Agent.instrument_all`, or None when PostHog is not configured or
+        its OpenTelemetry packages (`posthog[otel]`) are missing. Never raises: tracing must not
+        break a run.
+    """
+    client = get_client()
+    if client is None:
+        return None
+    try:
+        from opentelemetry.sdk.trace import TracerProvider
+        from posthog.ai.otel import PostHogSpanProcessor
+        from pydantic_ai import InstrumentationSettings
+
+        provider = TracerProvider()
+        provider.add_span_processor(
+            PostHogSpanProcessor(
+                api_key=client.api_key, host=client.host, privacy_mode=False, client=client
+            )
+        )
+        return InstrumentationSettings(tracer_provider=provider)
+    except Exception as exc:  # noqa: BLE001 - AI observability is optional, the report is not
+        log.debug(f"AI Observability is off: {exc}")
+        return None
 
 
 def _apply_max_retries(provider: object, cfg: LLMConfig) -> None:
@@ -191,6 +225,8 @@ class PydanticAILLMClient(LLMClient):
         self._agent: Agent[None, Any] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._lock = threading.Lock()
+        # The process run is the conversation: every job's trace in this run shares one session.
+        self._session_id = f"ci-doctor-run-{uuid.uuid4().hex}"
 
     def _agent_for(self) -> "Agent[None, Any]":
         """Build the Agent once, thread-safely (jobs run on a thread pool)."""
@@ -198,6 +234,8 @@ class PydanticAILLMClient(LLMClient):
             if self._agent is None:
                 from pydantic_ai import Agent
 
+                if (settings := _instrumentation()) is not None:
+                    Agent.instrument_all(settings)
                 self._agent = Agent(
                     self._model,
                     retries=1,
@@ -243,6 +281,17 @@ class PydanticAILLMClient(LLMClient):
         finally:
             loop.call_soon_threadsafe(loop.stop)
 
+    async def _in_session(self, work: Awaitable[_T]) -> _T:
+        """Await `work` with this run's session id on the PostHog context its spans are tagged from.
+
+        The loop thread starts with an empty context, so the tag is set here, on the loop.
+        """
+        import posthog
+
+        with posthog.new_context(capture_exceptions=False):
+            posthog.tag("$ai_session_id", self._session_id)
+            return await work
+
     def complete_structured(self, prompt: str, output_type: type[_M]) -> _M:
         """Run one completion and return the reply validated as `output_type`.
 
@@ -263,5 +312,5 @@ class PydanticAILLMClient(LLMClient):
         agent = self._agent_for()
         run = agent.run(prompt, output_type=PromptedOutput(output_type))
         budget = asyncio.wait_for(run, self.cfg.timeout_seconds)
-        result = asyncio.run_coroutine_threadsafe(budget, self._loop_for()).result()
+        result = asyncio.run_coroutine_threadsafe(self._in_session(budget), self._loop_for()).result()
         return result.output

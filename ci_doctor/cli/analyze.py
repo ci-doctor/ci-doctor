@@ -10,6 +10,7 @@ from typing import Annotated
 import typer
 from typing_extensions import override
 
+from ci_doctor.analytics import get_client, get_logger
 from ci_doctor.cli._console.terminal import no_color
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import config_files
@@ -80,6 +81,7 @@ class AnalyzeCommand(Command):
         matchers = load_matchers(cfg.matchers)
 
         run = provider = None
+        self._export_log("analysis started", source="log_replay" if replay else "live_run")
         if replay:
             results = analyze_log(Path(target), cfg, matchers)
         else:
@@ -94,8 +96,75 @@ class AnalyzeCommand(Command):
             self._render(results, run)
         write_artifacts(results, cfg, run)
         typer.echo(f"wrote {cfg.output.markdown_path} and {cfg.output.json_path}", err=True)
-        if note := post_note(provider, run, results, cfg):
+        note = post_note(provider, run, results, cfg)
+        if note:
             typer.echo(note, err=True)
+        self._track(results, cfg.ci, replay=replay, output_format=output_format, note_posted=bool(note))
+        self._export_log(
+            "analysis finished",
+            source="log_replay" if replay else "live_run",
+            job_count=len(results),
+            note_posted=bool(note),
+        )
+
+    @staticmethod
+    def _export_log(message: str, **fields: object) -> None:
+        """Write one line to the PostHog Logs logger: counts and flags only, never log text. Never raises.
+
+        Args:
+            message: The line.
+            **fields: Structured attributes, none of them user data.
+        """
+        try:
+            logger = get_logger()
+            if logger:
+                logger.info(message, extra=fields)
+        except Exception:  # noqa: BLE001, S110 - logging must never alter the pipeline outcome
+            pass
+
+    @staticmethod
+    def _track(
+        results: list[JobResult], ci: object, *, replay: bool, output_format: "OutputFormat", note_posted: bool
+    ) -> None:
+        """Record the finished analysis, personless: ci-doctor has no user identity. Never raises.
+
+        Args:
+            results: One result per analyzed job.
+            ci: The configured CI provider.
+            replay: Whether a saved log was replayed rather than a live run fetched.
+            output_format: What was written to stdout.
+            note_posted: Whether a note was posted back to the merge request.
+        """
+        try:
+            client = get_client()
+            if not client:
+                return
+            client.capture(
+                "analysis_completed",
+                properties={
+                    "source": "log_replay" if replay else "live_run",
+                    "ci_provider": str(ci),
+                    "output_format": output_format.value,
+                    "job_count": len(results),
+                    "infra_job_count": sum(r.report.is_infra_not_code for r in results),
+                    "note_posted": note_posted,
+                },
+            )
+            for r in results:
+                client.capture(
+                    "failure_diagnosed",
+                    properties={
+                        "source": "log_replay" if replay else "live_run",
+                        "phase": str(r.attribution.phase),
+                        "attribution_reason": str(r.attribution.reason),
+                        "attribution_confidence": r.attribution.confidence,
+                        "category": r.report.category,
+                        "report_confidence": r.report.confidence,
+                        "is_infra_not_code": r.report.is_infra_not_code,
+                    },
+                )
+        except Exception:  # noqa: BLE001, S110 - analytics must never alter the pipeline outcome
+            pass
 
     def _render(self, results: list[JobResult], run: Run | None) -> None:
         """The report panels on stdout: a pipeline view for a multi-job live run.

@@ -20,6 +20,9 @@ dependencies = [
     "mcp>=2.3,<3",  # `ci-doctor mcp`; 2.x renamed the server class, so the major is pinned
     "questionary>=2.1",  # `agent install`'s inline prompts; imported only when a command asks
     "rich>=13",  # every terminal print; typer brings it too, but cli/ uses it directly
+    "posthog[otel]>=8,<9",  # product analytics client (analytics.py); otel extra: AI traces
+    "python-dotenv>=1.0.0",  # analytics.py reads POSTHOG_* from a .env
+    "opentelemetry-exporter-otlp-proto-http",  # analytics.py exports logs to PostHog
 ]
 classifiers = [
     "License :: OSI Approved :: MIT License",

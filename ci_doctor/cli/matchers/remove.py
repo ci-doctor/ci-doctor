@@ -5,6 +5,7 @@ from typing import Annotated
 import typer
 from typing_extensions import override
 
+from ci_doctor.analytics import get_client
 from ci_doctor.cli._console.output.message import done
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files
@@ -24,5 +25,9 @@ class RemoveCommand(Command):
             list[str], typer.Argument(metavar="ALIAS/NAME...", help="Entries to drop from include.")
         ],
     ) -> None:
-        for ref in remove(files(), refs):
+        removed = list(remove(files(), refs))
+        for ref in removed:
             done(f"removed {ref}")
+        client = get_client()
+        if client and removed:
+            client.capture("matchers_removed", properties={"removed_count": len(removed)})

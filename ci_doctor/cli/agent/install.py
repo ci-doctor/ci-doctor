@@ -10,6 +10,7 @@ from ci_doctor.agent.harness.entry import on_path
 from ci_doctor.agent.harness.install import install
 from ci_doctor.agent.harness.registry import TARGETS, found, select
 from ci_doctor.agent.harness.targets.base import Location, Target
+from ci_doctor.analytics import get_client
 from ci_doctor.cli._console.output.changes import plan, preview, show
 from ci_doctor.cli._console.output.message import say
 from ci_doctor.cli._console.tui import Cancelled, Option, interactive, pick_many, pick_one, yes_no
@@ -137,6 +138,16 @@ class InstallCommand(Command):
     def _install(agents: list[Target], location: Location, *, permissions: bool) -> None:
         """Write each agent's config, report every file, then say what is left to do."""
         show(install(agents, location, permissions=permissions), location)
+        client = get_client()
+        if client:
+            client.capture(
+                "agent_integration_installed",
+                properties={
+                    "agents": [a.id for a in agents],
+                    "location": str(location),
+                    "permissions_allowed": permissions,
+                },
+            )
         if not on_path():
             say(
                 "Warning: `ci-doctor` is not on your PATH, so agents cannot start it. "

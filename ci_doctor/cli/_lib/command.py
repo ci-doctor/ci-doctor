@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 
 import typer
 
+from ci_doctor.analytics import capture_exception
 from ci_doctor.errors import SetupError
 
 log = logging.getLogger("ci_doctor.cli")
@@ -50,6 +51,7 @@ def _exit_one_on_failure(run: Callable[..., None]) -> Callable[..., None]:
             log.error(exc)
             raise typer.Exit(1) from None
         except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
+            capture_exception(exc)
             log.error(f"internal error: {type(exc).__name__}: {exc}")
             raise typer.Exit(1) from None
 

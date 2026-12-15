@@ -1,16 +1,23 @@
 """The MCP server and its tools, one per thing an agent can ask of ci-doctor."""
 
 import functools
+import os
+import signal
+import threading
 from collections.abc import Callable
 from importlib import resources
+from types import FrameType
 from typing import Annotated, ParamSpec, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from posthog import Posthog
+from posthog.mcp import instrument
 from pydantic import BaseModel, Field
 
 from ci_doctor import __version__
+from ci_doctor.analytics import get_client
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import load_config
 from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
@@ -75,6 +82,28 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     return reported
 
 
+def _flush_on_sigterm(client: Posthog) -> None:
+    """Send queued analytics when the agent stops the server with SIGTERM.
+
+    A closed stdin ends in the client's `atexit` flush, but SIGTERM skips that. The flush runs
+    on its own thread with a short wait, so an unreachable PostHog host cannot keep the server alive.
+
+    Args:
+        client: The process's PostHog client.
+    """
+
+    def stop(_signum: int, _frame: FrameType | None) -> None:
+        flush = threading.Thread(target=client.shutdown, daemon=True)
+        flush.start()
+        flush.join(3)
+        os._exit(0)  # sys.exit would hang on the thread reading stdin
+
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except ValueError:  # not the main thread: the `atexit` flush still runs
+        pass
+
+
 def build(files: ConfigFiles) -> MCPServer:
     """The server, its tools bound to one set of config files.
 
@@ -94,6 +123,11 @@ def build(files: ConfigFiles) -> MCPServer:
         .joinpath("mcp.instructions.txt")
         .read_text(encoding=ENCODING),
     )
+    # Stdio: nothing watches this process boot, so a missing token is always warned about (on stderr).
+    posthog = get_client(always_warn=True)
+    if posthog is not None:
+        instrument(server, posthog)  # tools added after this are still captured
+        _flush_on_sigterm(posthog)
 
     @server.tool(annotations=_READ_REMOTE)
     @_reported

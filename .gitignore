@@ -22,3 +22,5 @@ report.json
 .claude/*.tmp*
 # custom LLM config for ci-doctor
 llm.config.yml
+# local environment (PostHog keys); .env.example is the committed template
+.env
