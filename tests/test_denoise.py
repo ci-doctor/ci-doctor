@@ -66,3 +66,27 @@ def test_empty_noise_patterns_drop_nothing():
     """A user who empties the shipped noise list gets every non-blank line back."""
     lines = ["", "keep me", "   "]
     assert denoise(lines, DenoiseConfig(noise_patterns=[], dedupe_repeats=False)) == lines
+
+
+def test_shipped_patterns_drop_passing_tests_and_keep_failing_ones():
+    """A suite's one-line-per-passed-test output goes; every line about a failure stays."""
+    from ci_doctor.config.loader import default_config
+
+    passing = [
+        "test icon::tests::cover_center_crops_to_square ... ok",
+        "test helpers::slow_case ... ignored",
+        "tests/test_api.py::TestClient::test_get PASSED                 [ 12%]",
+        "    --- PASS: TestScrape (0.53s)",
+        "  ✓ renders the header (12 ms)",
+        "TestSnapshotRef > testTags() PASSED",
+    ]
+    failing = [
+        "test init_non_interactive_works ... FAILED",
+        "tests/test_api.py::TestClient::test_post FAILED                [ 13%]",
+        "    --- FAIL: TestScrape (0.53s)",
+        "  ✕ renders the footer (3 ms)",
+        "TestSnapshotRef > testBranches() FAILED",
+        "=== RUN   TestScrape",
+    ]
+    out = denoise(passing + failing, default_config().denoise)
+    assert out == failing
