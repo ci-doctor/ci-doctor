@@ -98,6 +98,8 @@ def test_shipped_patterns_drop_passing_tests_and_keep_failing_ones():
     passing = [
         "test icon::tests::cover_center_crops_to_square ... ok",
         "test helpers::slow_case ... ignored",
+        "test helpers::needs_network ... ignored, requires a network",
+        "[gw0] [ 12%] PASSED tests/test_api.py::test_get",
         "tests/test_api.py::TestClient::test_get PASSED                 [ 12%]",
         "    --- PASS: TestScrape (0.53s)",
         "  ✓ renders the header (12 ms)",
@@ -106,6 +108,7 @@ def test_shipped_patterns_drop_passing_tests_and_keep_failing_ones():
     failing = [
         "test init_non_interactive_works ... FAILED",
         "tests/test_api.py::TestClient::test_post FAILED                [ 13%]",
+        "[gw1] [ 13%] FAILED tests/test_api.py::test_post",
         "    --- FAIL: TestScrape (0.53s)",
         "  ✕ renders the footer (3 ms)",
         "TestSnapshotRef > testBranches() FAILED",

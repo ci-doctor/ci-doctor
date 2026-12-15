@@ -66,7 +66,7 @@ class Brief(BaseModel):
     matchers: list[FiredMatcher] = Field(description="The matchers that selected the excerpt, in log order.")
     same_failure_as: str | None = Field(
         default=None,
-        description="Set when this job failed the same way as an earlier job of the run (another matrix "
+        description="The job_id of an earlier job of the run that failed the same way (another matrix "
         "entry): that job's brief carries the excerpt, and this one's is empty to save space.",
     )
 

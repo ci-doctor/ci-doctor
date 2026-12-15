@@ -251,7 +251,9 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         <a href="https://modelcontextprotocol.io">MCP</a>, on stdio. The agent is the
         model: <code>analyze_run</code> returns each failed
         job's settled phase and redacted evidence, and the agent writes the explanation,
-        so the <code>llm:</code> block is ignored.
+        so the <code>llm:</code> block is ignored. A run's briefs share one budget: a
+        job that failed the same way as an earlier one (another matrix entry), or was
+        cancelled after another job failed, keeps its verdict but not its excerpt.
     </p>
     <p>
         <code>ci-doctor agent install</code> connects it to Claude Code, Cursor, Codex CLI,

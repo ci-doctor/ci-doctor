@@ -13,9 +13,13 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.denoise import denoise
 from ci_doctor.core.models import SYNTHETIC_SECTIONS, Job, Phase, Section, walk_sections
+from ci_doctor.core.redact import redact_text
 from ci_doctor.engine import Output, Plan, estimate_tokens, fired, fit, run, select
 
 log = logging.getLogger("ci_doctor.analyze")
+
+#: Share of `llm.max_input_tokens` given to the blamed phase's excerpt; the rest is the prompt's.
+EXCERPT_SHARE = 0.7
 
 
 @dataclass
@@ -159,12 +163,17 @@ def build_bundle(
     """
     raw = evidence_lines(sections, attr.phase)
     clean = denoise(raw, cfg.denoise)
-    blamed_budget = int(cfg.llm.max_input_tokens * 0.7)
+    blamed_budget = int(cfg.llm.max_input_tokens * EXCERPT_SHARE)
     # Budget the *selection* by matcher rank first; `fit` is the last resort
     # that cuts inside whatever survives.
     windows = run(plan, clean)
     # Matchers ran on whole lines; the excerpt shows over-long ones cut (same indices, so windows still line up).
-    shown = [cut_line(line, cfg.extraction.max_line_chars) for line in clean]
+    # An over-long line is redacted before the cut: a secret split by the cut no longer matches its rule (invariant #5).
+    limit = cfg.extraction.max_line_chars
+    shown = [
+        cut_line(redact_text(line, cfg.redaction) if limit and len(line) > limit else line, limit)
+        for line in clean
+    ]
     excerpt = select(shown, windows, cfg.extraction.tail_lines, blamed_budget)
     evidence = fit(excerpt, blamed_budget)
     used = fired(plan, windows, evidence)

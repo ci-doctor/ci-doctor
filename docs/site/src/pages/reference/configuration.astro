@@ -104,8 +104,11 @@ extraction:
 denoise:
   collapse_carriage_returns: true   # collapse \\r progress bars to their final state
   dedupe_repeats: true              # repeated lines -> "<line>  (×47)"
-  noise_patterns:
-    - '^\\s*$'
+  noise_patterns:                   # a list here replaces all of these
+    - '^\\s*$'                     # blank lines
+    # and the shipped filters for lines that report success: Maven reactor
+    # SUCCESS/SKIPPED lines, and passing tests (cargo test, pytest -v, go test -v,
+    # jest/vitest/playwright, Gradle); see defaults.yml for the patterns
 
 output:
   terminal: true

@@ -19,7 +19,7 @@ from typing import NamedTuple, TypeVar
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.evidence import EvidenceBundle, build_bundle
-from ci_doctor.core.models import LOG_TAIL_MARK, FailureReason, Job, Run, apply_step_results
+from ci_doctor.core.models import FailureReason, Job, Run, apply_step_results
 from ci_doctor.core.ports import CIProvider, LLMClient, LogSegmenter
 from ci_doctor.engine import Plan, Spec, compile_plan
 from ci_doctor.errors import LogUnavailable
@@ -28,7 +28,7 @@ from ci_doctor.llm.schema import Report
 from ci_doctor.providers.registry import make_ci_provider, make_segmenter, segmenter_for_log
 from ci_doctor.service.brief import Brief, build_brief
 from ci_doctor.service.fit import fit_run
-from ci_doctor.service.logs import read_job_log
+from ci_doctor.service.logs import WHOLE_LOG_BYTES, read_job_log
 
 log = logging.getLogger("ci_doctor.service.analyze")
 
@@ -90,7 +90,7 @@ def diagnose_job(
     from ci_doctor.core.phases import assign_phases
 
     job.sections = (segmenter or make_segmenter(cfg)).segment(job.log or "")
-    if apply_step_results(job.sections, job.steps, tail=(job.log or "").startswith(LOG_TAIL_MARK)):
+    if apply_step_results(job.sections, job.steps, tail=job.log_is_tail):
         log.debug(f"job {job.name}: step results from the CI system applied")
     log.debug(f"job {job.name}: {len(job.sections)} top-level sections")
     assign_phases(job.sections, cfg.phases)
@@ -197,9 +197,14 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
         jobs = [j for j in jobs if j.id == job_id]
     selected = _ordered(jobs)[: cfg.analysis.max_jobs_analyzed]
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
-    # One download for every log the CI system can serve together (optional on the port).
+    # One download for every log the CI system can serve together (optional on the port); worth it
+    # for two jobs or more. A log too big to hold whole is left to `read_job_log`, which reads its tail.
     fetch_together = getattr(provider, "fetch_run_logs", None)
-    together = fetch_together(run, selected) if fetch_together is not None and selected else {}
+    together = (
+        fetch_together(run, selected, WHOLE_LOG_BYTES)
+        if fetch_together is not None and len(selected) > 1
+        else {}
+    )
     if together:
         log.info(f"run {run_id}: {len(together)} of {len(selected)} logs read in one download")
 

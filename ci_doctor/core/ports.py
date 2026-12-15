@@ -76,18 +76,22 @@ class CIProvider(ABC):
         """
         return None
 
-    def fetch_run_logs(self, run: "Run", jobs: Sequence["Job"]) -> dict[str, str]:
+    def fetch_run_logs(
+        self, run: "Run", jobs: Sequence["Job"], max_log_bytes: int | None = None
+    ) -> dict[str, str]:
         """Fetch several of a run's job logs in one download, where the CI system serves them together.
 
         Optional. Worth it where the bulk download is much faster than one per job
         (GitHub's run log archive is compressed; its per-job logs are not). A job left
         out of the result is read alone with :meth:`fetch_job_log`, so leaving out a
-        job that cannot be told apart from another, or everything when the download
-        fails, is always safe.
+        job that cannot be told apart from another, a log too big to hold whole, or
+        everything when the download fails, is always safe.
 
         Args:
             run: The run, as :meth:`fetch_run` returned it.
             jobs: The jobs whose logs are wanted.
+            max_log_bytes: Leave out a log bigger than this (it is read by its tail
+                instead); None reads every log whole.
 
         Returns:
             Whole logs by job id, for the jobs read; the default reads none.

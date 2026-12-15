@@ -1,6 +1,7 @@
 """GitHub Actions adapter over GitHub's REST API.
 
-Calls five endpoints (the run list, a run, its jobs, a job's log, PR comments) through
+Calls six endpoints (the run list, a run, its jobs, a job's log, the run's log archive,
+PR comments) through
 `api_client` and maps the JSON onto the domain model, the same one GitLab produces.
 GitHub Enterprise works through `github.base_url`.
 """
@@ -51,8 +52,9 @@ _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "20
 RUN_LOGS_MAX_BYTES = 64 * 2**20
 #: A job's file in the run's log archive: `<n>_<job name>.txt`, at the top.
 _ARCHIVE_JOB_FILE = re.compile(r"^\d+_(.+)\.txt$")
-#: Characters GitHub replaces with `_` in an archive file name (`build / test` -> `build _ test`).
-_ARCHIVE_UNSAFE = re.compile(r'[/\\:*?"<>|]')
+#: What is left out when a job name is matched to its archive file: GitHub drops or replaces
+#: some characters (`/` among them) in the file name, so only letters and digits are compared.
+_ARCHIVE_IGNORED = re.compile(r"[^0-9a-z]+")
 
 #: Job conclusions -> the domain's normalised status, so core job-selection needs
 #: no GitHub knowledge. A timeout and a startup failure are failures; a
@@ -231,7 +233,9 @@ class GitHubProvider(CIProvider, SCMProvider):
             log.debug(f"job {job.id}: ranged log read failed ({err.detail}); downloading it whole")
             return None
 
-    def fetch_run_logs(self, run: Run, jobs: Sequence[Job]) -> dict[str, str]:
+    def fetch_run_logs(
+        self, run: Run, jobs: Sequence[Job], max_log_bytes: int | None = None
+    ) -> dict[str, str]:
         """Read jobs' logs from the run's log archive: one compressed download for them all.
 
         The archive (`gh run view --log` reads it too) holds each job's log byte for byte as
@@ -242,6 +246,7 @@ class GitHubProvider(CIProvider, SCMProvider):
         Args:
             run: The run, as `fetch_run` returned it.
             jobs: The jobs whose logs are wanted.
+            max_log_bytes: Leave out a log bigger than this, inflated; None reads every log whole.
 
         Returns:
             Logs by job id; empty when the archive is missing, too big or unreadable.
@@ -272,13 +277,14 @@ class GitHubProvider(CIProvider, SCMProvider):
             files: dict[str, list[zipfile.ZipInfo]] = {}
             for info in archive.infolist():
                 if m := _ARCHIVE_JOB_FILE.match(info.filename):
-                    files.setdefault(m.group(1), []).append(info)
+                    files.setdefault(_archive_name(m.group(1)), []).append(info)
             logs = {}
             for name, job_id in wanted.items():
                 found = files.get(name, [])
-                if len(found) == 1 and (text := archive.read(found[0]).decode(ENCODING, "replace")):
+                if len(found) == 1 and (text := _read_entry(archive, found[0], max_log_bytes)):
                     logs[job_id] = text
-        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as err:
+        # Any unreadable archive (corrupt, truncated, an unsupported method) falls back to per-job reads.
+        except Exception as err:  # noqa: BLE001
             log.debug(f"run {run.id}: unreadable log archive ({err}); reading job logs one by one")
             return {}
         log.debug(f"run {run.id}: {len(logs)} of {len(jobs)} job logs from the run's log archive")
@@ -426,15 +432,30 @@ def _steps(j: dict[str, Any]) -> list[StepResult]:
         against the log's steps by order (see `apply_step_results`).
     """
     return [
-        StepResult(name=s.get("name") or "", failed=s.get("conclusion") == "failure")
+        StepResult(
+            name=s.get("name") or "",
+            failed=s.get("conclusion") == "failure",
+            passed=s.get("conclusion") == "success",
+        )
         for s in j.get("steps") or []
         if s.get("conclusion") not in (None, "skipped") and not _NOT_LOGGED_AS_STEP.match(s.get("name") or "")
     ]
 
 
 def _archive_name(job_name: str) -> str:
-    """A job's name as the run's log archive spells it in the job's file name."""
-    return _ARCHIVE_UNSAFE.sub("_", job_name)
+    """A job's name or archive file name reduced to what both spell the same: letters and digits."""
+    return _ARCHIVE_IGNORED.sub("", job_name.lower())
+
+
+def _read_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int | None) -> str:
+    """One archived log, inflated; "" when it is over `max_bytes` (its declared size is not trusted)."""
+    if max_bytes is not None and info.file_size > max_bytes:
+        return ""
+    with archive.open(info) as f:
+        raw = f.read() if max_bytes is None else f.read(max_bytes + 1)
+    if max_bytes is not None and len(raw) > max_bytes:
+        return ""
+    return raw.decode(ENCODING, "replace")
 
 
 def _str_or_none(value: object) -> str | None:

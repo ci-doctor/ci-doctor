@@ -17,7 +17,7 @@ from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.core.models import FailureReason, Job, Run
 from ci_doctor.errors import LogUnavailable
-from ci_doctor.service.fit import MIN_JOB_TOKENS, _shares
+from ci_doctor.service.fit import CANCELLED_EXCERPT, MIN_JOB_TOKENS, _shares
 from tests import support
 
 SECRET = "glpat-" + "a" * 20
@@ -369,7 +369,7 @@ def test_run_budget_shares_leave_small_excerpts_whole():
 
 
 def _run_of(project, monkeypatch, jobs):
-    """Wire a provider whose run has `jobs`: `(id, reason, log lines)` each."""
+    """Wire a provider whose run has `jobs`: `(id, reason, log lines)` each, or `(…, finished_at)`."""
     project.write_text(project.read_text() + "ci: github\n")
 
     class Provider:
@@ -383,13 +383,14 @@ def _run_of(project, monkeypatch, jobs):
                         status="failed",
                         failure_reason=reason,
                         started_at=f"2024-01-01T00:0{i}:00Z",
+                        finished_at=rest[0] if rest else None,
                     )
-                    for i, (n, reason, _) in enumerate(jobs)
+                    for i, (n, reason, _, *rest) in enumerate(jobs)
                 ],
             )
 
         def fetch_job_log(self, job):
-            return support.script_log("github", next(lines for n, _, lines in jobs if n == job.id))
+            return support.script_log("github", next(lines for n, _, lines, *_ in jobs if n == job.id))
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
 
@@ -408,8 +409,23 @@ def test_jobs_cancelled_because_another_failed_keep_their_verdict_but_not_their_
         ],
     )
     cancelled, failed = _result(project, "analyze_run", run_id="42")
-    assert cancelled["reason"] == "cancelled" and cancelled["excerpt"] == ""
+    assert cancelled["reason"] == "cancelled" and cancelled["excerpt"] == CANCELLED_EXCERPT
+    assert cancelled["truncated"]  # the cut is visible (invariant #6)
     assert "assert 1 == 2" in failed["excerpt"]
+
+
+def test_a_job_cancelled_before_another_failed_keeps_its_excerpt(project, monkeypatch):
+    """Cancelled by hand or by its timeout before the other job failed: it may be the failure itself."""
+    _run_of(
+        project,
+        monkeypatch,
+        [
+            ("soak", FailureReason.CANCELLED, ["still waiting for the lock"], "2024-01-01T00:20:00Z"),
+            ("lint", FailureReason.SCRIPT_FAILURE, ["E501 line too long"], "2024-01-01T00:30:00Z"),
+        ],
+    )
+    briefs = {b["job_name"]: b for b in _result(project, "analyze_run", run_id="42")}
+    assert "still waiting for the lock" in briefs["soak"]["excerpt"]
 
 
 def test_a_run_that_was_only_cancelled_keeps_its_excerpts(project, monkeypatch):
@@ -427,7 +443,7 @@ def test_the_agent_instructions_come_once_per_result(project, monkeypatch):
         [(n, FailureReason.SCRIPT_FAILURE, [f"E   assert {n} == 2"]) for n in ("a1", "b22", "c333")],
     )
     first, *rest = _result(project, "analyze_run", run_id="42")
-    assert len(first["instructions"]) > 1000
+    assert "How to read this brief" in first["instructions"]
     for brief in rest:
         assert brief["instructions"].startswith("Read the first brief's instructions")
         assert brief["failure_phase"] in brief["instructions"]

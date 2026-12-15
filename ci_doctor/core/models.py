@@ -230,6 +230,7 @@ class Job:
             in the "never got a runner" case, not an error.
         log_error: Why the log could not be read, when it could not (a refusal, an
             outage). Then `log` is None too, but that says nothing about the job.
+        log_is_tail: `log` is only the log's end (see `LOG_TAIL_MARK`).
         sections: Filled by the provider's segmenter.
     """
 
@@ -248,6 +249,7 @@ class Job:
     web_url: str = ""
     log: str | None = None  # None when there is genuinely no log
     log_error: str | None = None  # set instead when the log could not be read
+    log_is_tail: bool = False  # the log was read from its end only
     sections: list[Section] = field(default_factory=list)  # filled by the segmenter
     steps: list["StepResult"] = field(
         default_factory=list
@@ -261,10 +263,13 @@ class StepResult:
     Attributes:
         name: The step's name as the CI system shows it.
         failed: Whether the CI system concluded the step failed.
+        passed: Whether the CI system concluded the step succeeded (a `continue-on-error`
+            step that failed included); neither for a step it gave no verdict on.
     """
 
     name: str
     failed: bool
+    passed: bool = False
 
 
 #: How a log fetched from its tail starts: the steps before the tail's first one are missing.
@@ -277,7 +282,9 @@ def apply_step_results(sections: list[Section], steps: list[StepResult], *, tail
     An action can fail without printing anything the log parser recognises (no error
     annotation, no exit code), and only the API's per-step result says which step it
     was. Steps are matched by order, so only when both lists have the same length;
-    otherwise nothing changes. A section is only ever marked failed, never cleared.
+    otherwise nothing changes. When the CI system names a failed step, a step it says
+    passed is cleared: an error annotation from a step that went on, or exited 0, did
+    not fail the job.
 
     Args:
         sections: Top-level sections, as the segmenter returned them.
@@ -292,8 +299,9 @@ def apply_step_results(sections: list[Section], steps: list[StepResult], *, tail
         steps = steps[len(steps) - len(logged) :]
     if not steps or len(logged) != len(steps):
         return False
+    named = any(r.failed for r in steps)
     for section, result in zip(logged, steps, strict=True):
-        section.failed = section.failed or result.failed
+        section.failed = result.failed or (section.failed and not (named and result.passed))
     return True
 
 

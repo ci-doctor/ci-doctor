@@ -78,40 +78,34 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
 
 # Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
 # to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
-# parsing it; 7,000 tokens of excerpt plus the briefs' other fields stays well under that.
+# parsing it; 7,000 tokens of excerpt plus the briefs' other fields aims to stay well under that (each job keeps a floor, so it is not a hard cap).
 RUN_BUDGET_TOKENS = 7000
 
 
-def _agent_instructions(brief: Brief) -> str:
-    """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader.
+def _agent_text(prompt: str, brief: Brief) -> str:
+    """Fill one of the agent's brief prompts with the brief's phase, rule and confidence.
 
     Args:
-        brief: The brief, for its phase, rule and confidence.
+        prompt: The file in `llm/prompts/`.
+        brief: The brief.
 
     Returns:
-        The filled `brief.agent.txt` template.
+        The filled template.
     """
-    template = (
-        resources.files("ci_doctor.llm.prompts").joinpath("brief.agent.txt").read_text(encoding=ENCODING)
-    )
+    template = resources.files("ci_doctor.llm.prompts").joinpath(prompt).read_text(encoding=ENCODING)
     return Template(template).safe_substitute(
         phase=brief.failure_phase, rule_id=brief.rule, confidence=brief.confidence
     )
 
 
+def _agent_instructions(brief: Brief) -> str:
+    """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader."""
+    return _agent_text("brief.agent.txt", brief)
+
+
 def _see_first(brief: Brief) -> str:
-    """A later brief's instructions: a pointer to the first brief's, with this job's own phase.
-
-    Args:
-        brief: The brief, for its phase, rule and confidence.
-
-    Returns:
-        One line.
-    """
-    return (
-        f"Read the first brief's instructions; they apply to this job too. This job failed in "
-        f'{brief.failure_phase} (rule "{brief.rule}", confidence {brief.confidence}).'
-    )
+    """A later brief's instructions: a pointer to the first brief's, with this job's own phase."""
+    return _agent_text("brief.agent.later.txt", brief).strip()
 
 
 def build(files: ConfigFiles) -> MCPServer:

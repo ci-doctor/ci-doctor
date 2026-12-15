@@ -505,6 +505,28 @@ def test_a_step_the_ci_system_says_failed_is_blamed_though_its_log_is_silent():
     assert "See the changelog instructions" not in lines
 
 
+def test_an_error_annotation_from_a_step_that_passed_is_not_blamed():
+    """`echo "::error::…"` in a step that exits 0 (or a `continue-on-error` one) shows as `##[error]`.
+
+    The API says that step passed and a later one failed: the later one is blamed.
+    """
+    from ci_doctor.core.models import StepResult, apply_step_results
+
+    log = gh_log(
+        [
+            ("Run ./lint.sh", ["##[error]deprecated option --foo"]),
+            ("Run pytest", ["E   assert 1 == 2", "##[error]Process completed with exit code 1."]),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    api = [StepResult("Lint", False, passed=True), StepResult("Test", True)]
+    assert apply_step_results(sections, api)
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert "E   assert 1 == 2" in lines
+    assert "##[error]deprecated option --foo" not in lines
+
+
 def test_step_results_that_do_not_line_up_with_the_log_change_nothing():
     """Steps are matched by order, so a list of another length is ignored rather than misapplied."""
     from ci_doctor.core.models import StepResult, apply_step_results

@@ -50,8 +50,9 @@ denoise:
     # jest/vitest/playwright, Gradle's test logging. A suite prints thousands; they fill the excerpt's
     # tail and differ between matrix entries (order, timing), so twins of one failure stop matching.
     # Failing tests print differently and stay. Go's `=== RUN` lines stay: they say whose output follows.
-    - '^test \S+( - \S.*)? \.\.\. (ok|ignored)$'
+    - '^test \S+( - \S.*)? \.\.\. (ok|ignored(, .+)?)$'
     - '^\S+::\S+ PASSED(\s+\[ *\d+%\])?$'
+    - '^\[gw\d+\] \[ *\d+%\] PASSED \S+$'
     - '^\s*--- (PASS|SKIP): \S+ \([\d.]+s\)$'
     - '^\s+(✓|√) .+$'
     - '^\S.* > .+ PASSED$'
