@@ -6,6 +6,7 @@ provider or the LLM stack into core.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -74,6 +75,24 @@ class CIProvider(ABC):
             caller then downloads the log whole, which reports a real error properly.
         """
         return None
+
+    def fetch_run_logs(self, run: "Run", jobs: Sequence["Job"]) -> dict[str, str]:
+        """Fetch several of a run's job logs in one download, where the CI system serves them together.
+
+        Optional. Worth it where the bulk download is much faster than one per job
+        (GitHub's run log archive is compressed; its per-job logs are not). A job left
+        out of the result is read alone with :meth:`fetch_job_log`, so leaving out a
+        job that cannot be told apart from another, or everything when the download
+        fails, is always safe.
+
+        Args:
+            run: The run, as :meth:`fetch_run` returned it.
+            jobs: The jobs whose logs are wanted.
+
+        Returns:
+            Whole logs by job id, for the jobs read; the default reads none.
+        """
+        return {}
 
     @abstractmethod
     def list_runs(self, run_filter: "RunFilter") -> list["RunSummary"]:

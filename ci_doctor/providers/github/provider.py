@@ -5,10 +5,13 @@ Calls five endpoints (the run list, a run, its jobs, a job's log, PR comments) t
 GitHub Enterprise works through `github.base_url`.
 """
 
+import io
 import logging
 import os
 import re
-from collections.abc import Mapping
+import zipfile
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from itertools import islice
 from typing import Any
 from urllib.parse import quote
@@ -29,6 +32,7 @@ from ci_doctor.core.models import (
 )
 from ci_doctor.core.ports import CIProvider, SCMProvider
 from ci_doctor.errors import LogUnavailable
+from ci_doctor.lib.files import ENCODING
 from ci_doctor.providers.api_client import ApiClient, ApiError, tls_verify
 from ci_doctor.providers.git_origin import origin_repo
 from ci_doctor.providers.github.reasons import to_failure_reason
@@ -41,6 +45,14 @@ _NO_LOG = frozenset({404, 410})
 
 #: Headers GitHub asks REST clients to send.
 _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+
+#: A run's log archive is read only up to this size; past it (a run of hundreds of jobs) the
+#: failed jobs' logs are read one by one instead.
+RUN_LOGS_MAX_BYTES = 64 * 2**20
+#: A job's file in the run's log archive: `<n>_<job name>.txt`, at the top.
+_ARCHIVE_JOB_FILE = re.compile(r"^\d+_(.+)\.txt$")
+#: Characters GitHub replaces with `_` in an archive file name (`build / test` -> `build _ test`).
+_ARCHIVE_UNSAFE = re.compile(r'[/\\:*?"<>|]')
 
 #: Job conclusions -> the domain's normalised status, so core job-selection needs
 #: no GitHub knowledge. A timeout and a startup failure are failures; a
@@ -129,6 +141,9 @@ class GitHubProvider(CIProvider, SCMProvider):
             transport=transport,
         )
         self._repo_path: str | None = None
+        # Which attempt of its run each job and run read here belongs to: a re-run lists the
+        # jobs it did not re-run from earlier attempts, and the run's log archive is one attempt's.
+        self._attempt: dict[str, int | None] = {}
 
     def _repo(self) -> str:
         """The repository's API path, from GITHUB_REPOSITORY or the git origin.
@@ -160,7 +175,10 @@ class GitHubProvider(CIProvider, SCMProvider):
         """
         path = f"{self._repo()}/actions/runs/{int(run_ref)}"
         run = self.api.get_json(path)
-        jobs = [self._to_job(j) for j in self.api.paginate(f"{path}/jobs", key="jobs")]
+        raw_jobs = list(self.api.paginate(f"{path}/jobs", key="jobs"))
+        jobs = [self._to_job(j) for j in raw_jobs]
+        self._attempt[f"run:{run['id']}"] = run.get("run_attempt")
+        self._attempt.update((str(j["id"]), j.get("run_attempt")) for j in raw_jobs)
         log.debug(f"run {run_ref}: {len(jobs)} jobs")
         return Run(
             id=str(run["id"]),
@@ -212,6 +230,59 @@ class GitHubProvider(CIProvider, SCMProvider):
         except ApiError as err:
             log.debug(f"job {job.id}: ranged log read failed ({err.detail}); downloading it whole")
             return None
+
+    def fetch_run_logs(self, run: Run, jobs: Sequence[Job]) -> dict[str, str]:
+        """Read jobs' logs from the run's log archive: one compressed download for them all.
+
+        The archive (`gh run view --log` reads it too) holds each job's log byte for byte as
+        the per-job endpoint serves it, but compressed about tenfold, so a 40 MB log takes
+        seconds instead of a minute. Its files are named after the jobs, so a job is read from
+        it only when its name is unique in the run and it ran in the archive's attempt.
+
+        Args:
+            run: The run, as `fetch_run` returned it.
+            jobs: The jobs whose logs are wanted.
+
+        Returns:
+            Logs by job id; empty when the archive is missing, too big or unreadable.
+        """
+        attempt = self._attempt.get(f"run:{run.id}")
+        names = Counter(_archive_name(j.name) for j in run.jobs)
+        wanted = {
+            _archive_name(j.name): j.id
+            for j in jobs
+            if names[_archive_name(j.name)] == 1 and self._attempt.get(j.id) == attempt
+        }
+        if not wanted:
+            return {}
+        path = f"{self._repo()}/actions/runs/{int(run.id)}"
+        path += f"/attempts/{int(attempt)}/logs" if attempt else "/logs"
+        try:
+            body = self.api.get_bytes(path, RUN_LOGS_MAX_BYTES)
+        except ApiError as err:
+            log.debug(f"run {run.id}: no log archive ({err.detail}); reading job logs one by one")
+            return {}
+        if body is None:
+            log.debug(
+                f"run {run.id}: log archive over {RUN_LOGS_MAX_BYTES} bytes; reading job logs one by one"
+            )
+            return {}
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(body))
+            files: dict[str, list[zipfile.ZipInfo]] = {}
+            for info in archive.infolist():
+                if m := _ARCHIVE_JOB_FILE.match(info.filename):
+                    files.setdefault(m.group(1), []).append(info)
+            logs = {}
+            for name, job_id in wanted.items():
+                found = files.get(name, [])
+                if len(found) == 1 and (text := archive.read(found[0]).decode(ENCODING, "replace")):
+                    logs[job_id] = text
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as err:
+            log.debug(f"run {run.id}: unreadable log archive ({err}); reading job logs one by one")
+            return {}
+        log.debug(f"run {run.id}: {len(logs)} of {len(jobs)} job logs from the run's log archive")
+        return logs
 
     def _log_path(self, job: Job) -> str:
         """The API path of a job's log."""
@@ -359,6 +430,11 @@ def _steps(j: dict[str, Any]) -> list[StepResult]:
         for s in j.get("steps") or []
         if s.get("conclusion") not in (None, "skipped") and not _NOT_LOGGED_AS_STEP.match(s.get("name") or "")
     ]
+
+
+def _archive_name(job_name: str) -> str:
+    """A job's name as the run's log archive spells it in the job's file name."""
+    return _ARCHIVE_UNSAFE.sub("_", job_name)
 
 
 def _str_or_none(value: object) -> str | None:

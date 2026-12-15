@@ -423,3 +423,79 @@ def test_a_small_log_is_downloaded_whole(monkeypatch):
     body = gh_log([("Run make", ["make: *** Error 1"])]).encode()
     text, sent = _fetch(body, monkeypatch=monkeypatch)
     assert text == body.decode() and sent == [1, len(body)]
+
+
+# --- the run's log archive -----------------------------------------------------
+
+
+def _archive(files):
+    """A run log archive holding `files` ({name: text}), as GitHub builds it."""
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+def _archived_run(files, jobs, *, attempt=1, archive_status=200):
+    """A provider whose run 999 has `jobs` and a log archive of `files`; the run already fetched."""
+    routes = _run_routes(jobs, run_attempt=attempt)
+    path = f"{RUN}/attempts/{attempt}/logs"
+    routes[("GET", path)] = REDIRECT
+    routes[("GET", "/log")] = httpx.Response(archive_status, content=_archive(files))
+    provider, api = _github(routes)
+    return provider, api, provider.fetch_run("999")
+
+
+def test_failed_jobs_logs_come_from_the_runs_archive_by_name():
+    """Each job's file is found by its name, a `/` in it spelled `_`, and read whole."""
+    jobs = [
+        _gh_job(id=1, name="lint / ruff", conclusion="failure", run_attempt=1),
+        _gh_job(id=2, name="test (3.12)", conclusion="failure", run_attempt=1),
+        _gh_job(id=3, name="docs", conclusion="success", run_attempt=1),
+    ]
+    files = {
+        "0_docs.txt": "docs ok\n",
+        "docs/system.txt": "runner\n",
+        "2_lint _ ruff.txt": "﻿ruff failed\n",
+        "1_test (3.12).txt": "test failed\n",
+    }
+    provider, api, run = _archived_run(files, jobs)
+    logs = provider.fetch_run_logs(run, [j for j in run.jobs if j.status == "failed"])
+    assert logs == {"1": "﻿ruff failed\n", "2": "test failed\n"}
+    assert len(api.sent("GET", "/log")) == 1
+
+
+def test_a_job_whose_name_is_not_unique_or_ran_in_an_earlier_attempt_is_left_to_its_own_log():
+    """Two jobs of one name cannot be told apart, and an earlier attempt's job is not in the archive."""
+    jobs = [
+        _gh_job(id=1, name="build", conclusion="failure", run_attempt=2),
+        _gh_job(id=2, name="build", conclusion="failure", run_attempt=2),
+        _gh_job(id=3, name="e2e", conclusion="failure", run_attempt=1),
+        _gh_job(id=4, name="unit", conclusion="failure", run_attempt=2),
+    ]
+    files = {"0_build.txt": "a\n", "1_build.txt": "b\n", "2_e2e.txt": "c\n", "3_unit.txt": "d\n"}
+    provider, _, run = _archived_run(files, jobs, attempt=2)
+    assert provider.fetch_run_logs(run, run.jobs) == {"4": "d\n"}
+
+
+@pytest.mark.parametrize("status", [404, 410, 500])
+def test_a_missing_archive_reads_nothing(status):
+    """Without the archive every log is read one by one, as before."""
+    jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
+    provider, _, run = _archived_run({"0_build.txt": "x\n"}, jobs, archive_status=status)
+    assert provider.fetch_run_logs(run, run.jobs) == {}
+
+
+def test_an_archive_over_the_cap_or_not_a_zip_reads_nothing(monkeypatch):
+    """A run too big to download whole, or a body that is not an archive, falls back to per-job logs."""
+    jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
+    provider, api, run = _archived_run({"0_build.txt": "x" * 4096}, jobs)
+    monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 16)
+    assert provider.fetch_run_logs(run, run.jobs) == {}
+    monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 2**20)
+    api.routes[("GET", "/log")] = httpx.Response(200, content=b"<html>not a zip</html>")
+    assert provider.fetch_run_logs(run, run.jobs) == {}

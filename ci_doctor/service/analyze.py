@@ -193,15 +193,26 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
         jobs = [j for j in jobs if j.id == job_id]
     selected = _ordered(jobs)[: cfg.analysis.max_jobs_analyzed]
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
-    # ponytail: one log at a time, to stay well under rate limits. The client is
-    # thread-safe, so these fetches can run in parallel if this gets slow.
-    for job in selected:
+    # One download for every log the CI system can serve together (optional on the port).
+    fetch_together = getattr(provider, "fetch_run_logs", None)
+    together = fetch_together(run, selected) if fetch_together is not None and selected else {}
+    if together:
+        log.info(f"run {run_id}: {len(together)} of {len(selected)} logs read in one download")
+
+    def read(job: Job) -> None:
+        """Attach one job's log, or why it could not be read."""
+        if job.id in together:
+            job.log = together[job.id]
+            return
         try:
             job.log = read_job_log(provider, job, segmenter)
         except LogUnavailable as exc:
             # Say so on the job: attribution must not read an unreadable log as an empty one.
             log.warning(f"could not read the log of job {job.id}: {exc}")
             job.log_error = str(exc)
+
+    # The rest one per job, `analysis.max_parallel_jobs` at a time: the client is thread-safe.
+    _each(selected, cfg, read)
     return run, provider, selected
 
 
