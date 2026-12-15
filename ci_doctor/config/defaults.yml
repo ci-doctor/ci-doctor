@@ -46,3 +46,12 @@ denoise:
     # Maven's reactor summary: one line per module that passed or never ran. A failed
     # build lists hundreds as SKIPPED, burying the failure; FAILURE lines are kept.
     - '^\[INFO\] .+ (\.+ |\s)(SKIPPED|SUCCESS)( \[ *[\d.:]+ ?(s|min|h)\])?\s*$'
+    # One line per test that passed, from the common runners: cargo test, pytest -v, go test -v,
+    # jest/vitest/playwright, Gradle's test logging. A suite prints thousands; they fill the excerpt's
+    # tail and differ between matrix entries (order, timing), so twins of one failure stop matching.
+    # Failing tests print differently and stay. Go's `=== RUN` lines stay: they say whose output follows.
+    - '^test \S+( - \S.*)? \.\.\. (ok|ignored)$'
+    - '^\S+::\S+ PASSED(\s+\[ *\d+%\])?$'
+    - '^\s*--- (PASS|SKIP): \S+ \([\d.]+s\)$'
+    - '^\s+(✓|√) .+$'
+    - '^\S.* > .+ PASSED$'
