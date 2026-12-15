@@ -329,3 +329,12 @@ def test_every_segmenter_has_a_log_builder():
     silently skip the new format instead of failing.
     """
     assert set(support.SEGMENTERS) == set(support.LOGS)
+
+
+@pytest.mark.parametrize("log", [None, "", "  \n"])
+def test_a_cancelled_job_with_no_log_was_stopped_not_left_without_a_runner(log):
+    """A matrix sibling cancelled by fail-fast has an empty log, and the cancellation is the verdict."""
+    cancelled = Job(id="1", name="j", status="cancelled", failure_reason=R.CANCELLED, log=log)
+    verdict = attribute(cancelled, [])
+    assert (verdict.reason, verdict.rule_id) == (R.CANCELLED, "reason_cancelled")
+    assert verdict.phase != Phase.PROVISION

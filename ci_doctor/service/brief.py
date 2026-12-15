@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
-from ci_doctor.core.evidence import EvidenceBundle
+from ci_doctor.core.evidence import EvidenceBundle, failed_step
 from ci_doctor.core.models import Confidence, FailureReason, Job, Phase
 from ci_doctor.core.redact import redact_text
 from ci_doctor.lib.files import ENCODING
@@ -46,6 +46,11 @@ class Brief(BaseModel):
         "passing on another matrix entry points at what differs (OS, version, runner)."
     )
     failure_phase: Phase = Field(description="Where the job failed. Decided deterministically; settled.")
+    failed_step: str | None = Field(
+        default=None,
+        description="The step the job failed in, by name: the CI system's own verdict when it gives one, "
+        "else the step the excerpt comes from. None when neither names one.",
+    )
     reason: FailureReason = Field(description="The normalised failure reason behind that phase.")
     raw_reason: str = Field(description="The CI system's own failure reason, as it spelled it.")
     rule: str = Field(description="Which attribution rule decided the phase.")
@@ -92,6 +97,7 @@ def build_brief(
         """Scrub one field."""
         return redact_text(text, cfg.redaction, environ)
 
+    step = failed_step(job, job.sections, attr.phase)
     return Brief(
         job_id=job.id,
         job_name=clean(job.name),
@@ -101,6 +107,7 @@ def build_brief(
         needs=[clean(n) for n in job.needs],
         run_jobs=[clean(f"{j.name}: {j.status}") for j in run_jobs if j.id != job.id][:MAX_RUN_JOBS],
         failure_phase=attr.phase,
+        failed_step=clean(step) if step else None,
         reason=attr.reason,
         raw_reason=clean(job.raw_failure_reason),
         rule=attr.rule_id,

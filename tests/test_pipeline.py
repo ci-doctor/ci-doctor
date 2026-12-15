@@ -179,3 +179,31 @@ def test_logs_the_ci_system_serves_together_are_not_downloaded_again(monkeypatch
     _run, _provider, results = analyze_run("42", load_config(environ={}), [])
     assert provider.fetched == ["job1"]
     assert [r.job.name for r in results] == names and all(r.job.log == provider.log for r in results)
+def test_jobs_that_failed_come_before_the_ones_cancelled_with_them(monkeypatch):
+    """Fail-fast cancels a failure's siblings: the failure is briefed first and wins the job cap."""
+    jobs = [
+        Job(id="1", name="test (linux)", status="cancelled", started_at="2024-01-01T00:00:00Z"),
+        Job(id="2", name="test (mac)", status="failed", started_at="2024-01-01T00:01:00Z"),
+        Job(id="3", name="test (win)", status="cancelled", started_at="2024-01-01T00:02:00Z"),
+        Job(id="4", name="lint", status="failed", started_at="2024-01-01T00:03:00Z"),
+    ]
+    provider = _FakeProvider(jobs, support.script_log("github", support.FAIL))
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    cfg = load_config(environ={}, overrides={"analysis": {"max_jobs_analyzed": 3}})
+    assert [d.job.name for d in diagnose_run("42", cfg, [])] == ["test (mac)", "lint", "test (linux)"]
+
+
+def test_the_brief_names_the_step_the_job_failed_in(monkeypatch):
+    """From the CI system's step results when it has them, else from the step the log blames."""
+    from ci_doctor.core.models import StepResult
+
+    log = support.script_log("github", support.FAIL)
+    job = Job(id="1", name="test", status="failed", started_at="2024-01-01T00:00:00Z")
+    provider = _FakeProvider([job], log)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    [from_log] = diagnose_run("42", load_config(environ={}), [])
+    assert from_log.brief.failed_step and from_log.brief.failed_step.startswith("Run ")
+
+    job.steps = [StepResult("Checkout", False), StepResult("Unit tests", True)]
+    [from_api] = diagnose_run("42", load_config(environ={}), [])
+    assert from_api.brief.failed_step == "Unit tests"

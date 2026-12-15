@@ -1,5 +1,6 @@
 Job: $job (stage: $stage)
 Failure reason: $failure_reason (raw: $raw_failure_reason)
+Failed step: $failed_step
 Duration: $duration   Needs: $needs
 Terminal evidence: $terminal
 Log could not be read: $log_error
