@@ -99,6 +99,7 @@ matchers:
 
 extraction:
   tail_lines: 120                # lines kept from the end of the blamed section
+  max_line_chars: 500           # longer lines are cut in the middle, marked; null = keep whole
 
 denoise:
   collapse_carriage_returns: true   # collapse \\r progress bars to their final state

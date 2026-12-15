@@ -3,6 +3,7 @@
 import functools
 from collections.abc import Callable
 from importlib import resources
+from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
 from mcp.server.mcpserver import MCPServer
@@ -75,6 +76,29 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     return reported
 
 
+# Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
+# to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
+# parsing it; 7,000 tokens of excerpt plus the briefs' other fields stays well under that.
+RUN_BUDGET_TOKENS = 7000
+
+
+def _agent_instructions(brief: Brief) -> str:
+    """How an agent should read one brief: the LLM-mode prompt, rewritten for an agent reader.
+
+    Args:
+        brief: The brief, for its phase, rule and confidence.
+
+    Returns:
+        The filled `brief.agent.txt` template.
+    """
+    template = (
+        resources.files("ci_doctor.llm.prompts").joinpath("brief.agent.txt").read_text(encoding=ENCODING)
+    )
+    return Template(template).safe_substitute(
+        phase=brief.failure_phase, rule_id=brief.rule, confidence=brief.confidence
+    )
+
+
 def build(files: ConfigFiles) -> MCPServer:
     """The server, its tools bound to one set of config files.
 
@@ -98,12 +122,26 @@ def build(files: ConfigFiles) -> MCPServer:
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def analyze_run(run_id: str, job_id: str | None = None) -> list[Brief]:
-        """Brief each failed job of a CI pipeline/run, for you to explain: phase, evidence, instructions.
+        """Diagnose a failed CI run: one brief per failed job. Call once per run.
 
-        Pass job_id to look at a single job. Empty when the run has no failed job.
+        Each brief has the failing phase (settled), the log excerpt that matters, and instructions
+        for reading it. The excerpt is your view of the log: answer from it. Don't read the raw CI
+        logs in any form (downloads, archives, or ci-doctor run on them) unless the user asks to see,
+        read or search them. Read source code only to check a file or line the excerpt names, and
+        don't fetch code from elsewhere (other branches or versions, packages, tool sources) or
+        build or run anything.
+        When the excerpt shows what failed and its error, answer from it right away; otherwise read at
+        most 3 files it names, then answer. If the excerpt doesn't explain the failure, say what is
+        missing: that is a complete answer.
+        Pass job_id to look at a single job; don't call it again for a job it already briefed.
+        Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
-        return [d.brief for d in diagnose_run(run_id, cfg, load_matchers(cfg.matchers), job_id)]
+        diagnoses = diagnose_run(
+            run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
+        )
+        # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version.
+        return [d.brief.model_copy(update={"instructions": _agent_instructions(d.brief)}) for d in diagnoses]
 
     @server.tool(name="list_runs", annotations=_READ_REMOTE)
     @_reported
@@ -134,6 +172,8 @@ def build(files: ConfigFiles) -> MCPServer:
     def search_matchers(term: str = "", registry: str | None = None) -> list[matchers.Hit]:
         """Find matchers and bundles by name, description or tag; an empty term lists everything.
 
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+
         Each hit's name is what add_matchers takes.
         """
         return matchers.search(files.editable().matchers, term, registry)
@@ -141,27 +181,39 @@ def build(files: ConfigFiles) -> MCPServer:
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def list_matchers() -> Selected:
-        """Show the matchers the config selects now, and which bundle brought each one in."""
+        """Show the matchers the config selects now, and which bundle brought each one in.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         cfg = files.editable().matchers
         return Selected(included=matchers.included(cfg), excluded=cfg.exclude)
 
     @server.tool(annotations=_EDIT)
     @_reported
     def add_matchers(refs: list[str]) -> Change:
-        """Add matchers or bundles (`registry/name`) to `matchers.include` in the config file."""
+        """Add matchers or bundles (`registry/name`) to `matchers.include` in the config file.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         result = matchers.add(files, refs)
         return Change(file=str(files.target()), changed=result.added, skipped=result.skipped)
 
     @server.tool(annotations=_EDIT)
     @_reported
     def remove_matchers(refs: list[str]) -> Change:
-        """Remove entries from `matchers.include` in the config file."""
+        """Remove entries from `matchers.include` in the config file.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         return Change(file=str(files.target()), changed=matchers.remove(files, refs))
 
     @server.tool(annotations=_READ_REMOTE)
     @_reported
     def check_setup() -> str:
-        """Validate the config, load every selected matcher, and say whether the CI API token is set."""
+        """Validate the config, load every selected matcher, and say whether the CI API token is set.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+        """
         return validate(files.paths())
 
     return server

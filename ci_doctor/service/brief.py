@@ -33,6 +33,8 @@ class FiredMatcher(BaseModel):
 class Brief(BaseModel):
     """Everything known about one failed job, for the reader to explain."""
 
+    # First, so a reader meets what to do next before a long excerpt, not after it.
+    instructions: str = Field(description="What to do next, and how to read this brief.")
     job_id: str = Field(description="The CI system's job id.")
     job_name: str = Field(description="The job's name.")
     stage: str | None = Field(description="The job's stage, when the CI system has stages.")
@@ -57,7 +59,11 @@ class Brief(BaseModel):
     excerpt: str = Field(description="Log lines from the failed phase, verbatim, secrets redacted.")
     truncated: bool = Field(description="Whether the token budget dropped lines from the excerpt.")
     matchers: list[FiredMatcher] = Field(description="The matchers that selected the excerpt, in log order.")
-    instructions: str = Field(description="How to read this brief and what to explain.")
+    same_failure_as: str | None = Field(
+        default=None,
+        description="Set when this job failed the same way as an earlier job of the run (another matrix "
+        "entry): that job's brief carries the excerpt, and this one's is empty to save space.",
+    )
 
 
 def build_brief(

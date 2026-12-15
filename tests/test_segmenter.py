@@ -12,7 +12,7 @@ from ci_doctor.core.phases import assign_phases
 from ci_doctor.providers.github.segmenter import GitHubSegmenter
 from ci_doctor.providers.gitlab.segmenter import GitLabSegmenter
 from tests import support
-from tests.support import gh_log
+from tests.support import gh_log, gitlab_log
 
 
 def _seg(text):
@@ -216,6 +216,100 @@ def test_evidence_comes_from_the_step_that_failed_not_a_later_always_step():
     assert "wrote the summary" not in lines
 
 
+def test_a_tools_group_named_like_a_step_stays_inside_the_step():
+    """A test named `TestBuildNoCache` in gotestsum's per-test `##[group]` is not a cache step.
+
+    Read as one, it would split the test step in two and hide the failure in the fake step.
+    """
+    failure = "=== FAIL: integration/build TestRunSeccomp (3.50s)"
+    log = gh_log(
+        [
+            (
+                "Run make test-integration",
+                [
+                    "##[group]PASS integration/build.TestBuildNoCache (0.12s)",
+                    "##[endgroup]",
+                    "##[group]PASS integration/checkout.TestCheckoutInfo (0.01s)",
+                    "##[endgroup]",
+                    failure,
+                ],
+            ),
+        ]
+    )
+    sections = _gh(log)
+    steps = [s.header for s in sections if s.name not in ("__preamble__", "__trailer__")]
+    assert steps == ["Run make test-integration"]
+    assert failure in evidence_lines(sections, Phase.SCRIPT)
+
+
+def test_a_step_that_failed_inside_a_tools_group_is_the_failed_step():
+    """A tool that dies inside its own `##[group]` never closes it; the runner's verdict still ends the step.
+
+    Without that, no step is marked failed and evidence comes from a later `if: always()` step.
+    """
+    failure = "test [ui] tests/ui/runtime/out-of-stack.rs ... FAILED"
+    log = gh_log(
+        [
+            (
+                "Run ./x.py test",
+                [
+                    "##[group]Testing stage2 with compiletest suite=ui",
+                    failure,
+                    "##[error]Process completed with exit code 1.",
+                ],
+            ),
+            ("Run echo disk usage", ["/dev/root 73G 61G"]),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    failed = _by_header(sections, "Run ./x.py test")
+    assert failed.failed and failed.closed
+    assert all(child.closed for child in failed.children)
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert failure in lines  # read from inside the tool's group
+    assert "/dev/root 73G 61G" not in lines
+
+
+def test_evidence_keeps_a_steps_nested_output_in_log_order():
+    """Lines before, inside and after a tool's group come back in the order they were printed."""
+    log = gh_log(
+        [
+            (
+                "Run make test",
+                ["building", "##[group]Running suite", "case 1 failed", "##[endgroup]", "make: *** Error 1"],
+            )
+        ]
+    )
+    lines = evidence_lines(_gh(log), Phase.SCRIPT)
+    order = [lines.index(text) for text in ("building", "case 1 failed", "make: *** Error 1")]
+    assert order == sorted(order)
+
+
+def test_gitlab_evidence_includes_a_nested_section_inside_the_blamed_step():
+    """A script's own collapsible section is part of `step_script`, so its output is evidence too."""
+    failure = "FAILED tests/test_x.py::test_y - AssertionError"
+    log = gitlab_log(
+        [
+            (
+                "step_script",
+                [
+                    "$ make test",
+                    "\x1b[0Ksection_start:5:pytest_run\r\x1b[0Krun tests",
+                    failure,
+                    "\x1b[0Ksection_end:6:pytest_run\r\x1b[0K",
+                    "make: *** [test] Error 1",
+                ],
+            )
+        ]
+    )
+    sections = support.segment("gitlab", log)
+    assign_phases(sections, load_config(environ={}).phases)
+    lines = evidence_lines(sections, Phase.SCRIPT)
+    assert failure in lines
+    assert "make: *** [test] Error 1" in lines
+
+
 def test_github_timestamp_strip_keeps_the_lines_indentation():
     """The runner writes one space after the timestamp; anything past it is the tool's.
 
@@ -235,6 +329,11 @@ def test_github_timestamp_strip_keeps_the_lines_indentation():
         ("Run actions/checkout@v4", "checkout", Phase.FETCH),
         ("Run actions/download-artifact@v4", "download_artifacts", Phase.FETCH),
         ("Run make test", "run", Phase.SCRIPT),
+        ("Run actions/cache@v4", "restore_cache", Phase.FETCH),
+        ("Run actions/setup-node@v4", "setup", Phase.PREPARE),
+        ("Run ./.github/actions/setup-runner", "setup", Phase.PREPARE),
+        ("Run CACHE_DIR=/tmp/cache make test", "run", Phase.SCRIPT),  # a shell command, not the cache action
+        ("Run ./scripts/checkout-submodules.sh", "run", Phase.SCRIPT),
         ("Post Run ./notify.sh", "post", Phase.POST),
         ("Complete job", "complete_job", Phase.POST),
     ],
