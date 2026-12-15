@@ -99,6 +99,21 @@ def _agent_instructions(brief: Brief) -> str:
     )
 
 
+def _see_first(brief: Brief) -> str:
+    """A later brief's instructions: a pointer to the first brief's, with this job's own phase.
+
+    Args:
+        brief: The brief, for its phase, rule and confidence.
+
+    Returns:
+        One line.
+    """
+    return (
+        f"Read the first brief's instructions; they apply to this job too. This job failed in "
+        f'{brief.failure_phase} (rule "{brief.rule}", confidence {brief.confidence}).'
+    )
+
+
 def build(files: ConfigFiles) -> MCPServer:
     """The server, its tools bound to one set of config files.
 
@@ -140,8 +155,14 @@ def build(files: ConfigFiles) -> MCPServer:
         diagnoses = diagnose_run(
             run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
         )
-        # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version.
-        return [d.brief.model_copy(update={"instructions": _agent_instructions(d.brief)}) for d in diagnoses]
+        # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
+        # once per result: repeated on every brief they were most of a many-job result.
+        return [
+            d.brief.model_copy(
+                update={"instructions": _agent_instructions(d.brief) if i == 0 else _see_first(d.brief)}
+            )
+            for i, d in enumerate(diagnoses)
+        ]
 
     @server.tool(name="list_runs", annotations=_READ_REMOTE)
     @_reported

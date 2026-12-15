@@ -366,3 +366,68 @@ def test_run_budget_shares_leave_small_excerpts_whole():
     assert _shares([100, 5000, 5000], 3000) == [100, 1450, 1450]
     assert _shares([100, 200], 3000) == [100, 200]
     assert _shares([5000] * 10, 3000) == [MIN_JOB_TOKENS] * 10
+
+
+def _run_of(project, monkeypatch, jobs):
+    """Wire a provider whose run has `jobs`: `(id, reason, log lines)` each."""
+    project.write_text(project.read_text() + "ci: github\n")
+
+    class Provider:
+        def fetch_run(self, run_ref):
+            return Run(
+                id=run_ref,
+                jobs=[
+                    Job(
+                        id=n,
+                        name=n,
+                        status="failed",
+                        failure_reason=reason,
+                        started_at=f"2024-01-01T00:0{i}:00Z",
+                    )
+                    for i, (n, reason, _) in enumerate(jobs)
+                ],
+            )
+
+        def fetch_job_log(self, job):
+            return support.script_log("github", next(lines for n, _, lines in jobs if n == job.id))
+
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
+
+
+def test_jobs_cancelled_because_another_failed_keep_their_verdict_but_not_their_excerpt(project, monkeypatch):
+    """Fail-fast cancels the rest of the matrix: those logs end mid-work and explain nothing.
+
+    rust-lang/rust: 9 of 10 briefs were cancelled jobs, each with a full excerpt.
+    """
+    _run_of(
+        project,
+        monkeypatch,
+        [
+            ("build", FailureReason.CANCELLED, [f"Compiling crate{i} v0.1.0" for i in range(50)]),
+            ("test", FailureReason.SCRIPT_FAILURE, ["E   assert 1 == 2", "FAILED tests/test_x.py::test_y"]),
+        ],
+    )
+    cancelled, failed = _result(project, "analyze_run", run_id="42")
+    assert cancelled["reason"] == "cancelled" and cancelled["excerpt"] == ""
+    assert "assert 1 == 2" in failed["excerpt"]
+
+
+def test_a_run_that_was_only_cancelled_keeps_its_excerpts(project, monkeypatch):
+    """With no job that failed on its own, the cancelled logs are all there is to read."""
+    _run_of(project, monkeypatch, [("soak", FailureReason.CANCELLED, ["still waiting for the lock"])])
+    [brief] = _result(project, "analyze_run", run_id="42")
+    assert "still waiting for the lock" in brief["excerpt"]
+
+
+def test_the_agent_instructions_come_once_per_result(project, monkeypatch):
+    """Repeated on every brief they were most of a many-job result; later briefs point at the first."""
+    _run_of(
+        project,
+        monkeypatch,
+        [(n, FailureReason.SCRIPT_FAILURE, [f"E   assert {n} == 2"]) for n in ("a1", "b22", "c333")],
+    )
+    first, *rest = _result(project, "analyze_run", run_id="42")
+    assert len(first["instructions"]) > 1000
+    for brief in rest:
+        assert brief["instructions"].startswith("Read the first brief's instructions")
+        assert brief["failure_phase"] in brief["instructions"]
