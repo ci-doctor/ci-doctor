@@ -527,6 +527,23 @@ def test_an_error_annotation_from_a_step_that_passed_is_not_blamed():
     assert "##[error]deprecated option --foo" not in lines
 
 
+def test_without_step_results_a_step_that_exited_non_zero_outranks_an_annotation():
+    """A replayed log, or step results that don't line up: the log alone must still blame right.
+
+    The lint step printed an error annotation and exited 0; the test step exited 1.
+    """
+    log = gh_log(
+        [
+            ("Run ./lint.sh", ["##[error]deprecated option --foo"]),
+            ("Run pytest", ["E   assert 1 == 2", "##[error]Process completed with exit code 1."]),
+        ],
+        exit_code=None,
+    )
+    sections = _gh(log)
+    assert [s.header for s in sections if s.failed] == ["Run pytest"]
+    assert "E   assert 1 == 2" in evidence_lines(sections, Phase.SCRIPT)
+
+
 def test_step_results_that_do_not_line_up_with_the_log_change_nothing():
     """Steps are matched by order, so a list of another length is ignored rather than misapplied."""
     from ci_doctor.core.models import StepResult, apply_step_results
@@ -546,6 +563,6 @@ def test_gitlab_log_cut_inside_nested_sections_reopens_them_outermost_first():
     secs = _seg(tail)
     assert [s.name for s in secs] == ["step_script", "after_script", "__trailer__"]
     script = secs[0]
-    assert script.cut and script.step and script.failed
+    assert script.step and script.failed and script.header == "step_script"
     assert [c.name for c in script.children] == ["bundle"] and script.children[0].lines[0].text == "gems gems"
     assert script.lines[0].text == "app/x.rb:1: C: Layout"

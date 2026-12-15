@@ -16,9 +16,9 @@ class AnalysisConfig(Strict):
         default=4,
         ge=1,
         description=(
-            "Jobs analyzed concurrently. The LLM call dominates a run and the calls are "
-            "independent, so this is the main latency lever. Set 1 for a strictly "
-            "sequential run against a rate-limited endpoint."
+            "Jobs analyzed concurrently, log downloads from the CI API included. The LLM call "
+            "dominates a run and the calls are independent, so this is the main latency lever. "
+            "Set 1 for a strictly sequential run against a rate-limited LLM endpoint or CI token."
         ),
     )
     skip_llm_for: list[str] = Field(

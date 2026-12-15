@@ -50,6 +50,8 @@ _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "20
 #: A run's log archive is read only up to this size; past it (a run of hundreds of jobs) the
 #: failed jobs' logs are read one by one instead.
 RUN_LOGS_MAX_BYTES = 64 * 2**20
+#: The archive is read only when the wanted jobs are at least 1 in this many of the run's.
+ARCHIVE_MIN_SHARE = 4
 #: A job's file in the run's log archive: `<n>_<job name>.txt`, at the top.
 _ARCHIVE_JOB_FILE = re.compile(r"^\d+_(.+)\.txt$")
 #: What is left out when a job name is matched to its archive file: GitHub drops or replaces
@@ -249,14 +251,20 @@ class GitHubProvider(CIProvider, SCMProvider):
         Returns:
             Logs by job id; empty when the archive is missing, too big or unreadable.
         """
-        attempt = self._attempt.get(f"run:{run.id}")
+        key = f"run:{run.id}"
+        if key not in self._attempt:
+            return {}  # not fetched by this provider: which attempt each job ran in is unknown
+        attempt = self._attempt[key]
         names = Counter(_archive_name(j.name) for j in run.jobs)
         wanted = {
             _archive_name(j.name): j.id
             for j in jobs
             if names[_archive_name(j.name)] == 1 and self._attempt.get(j.id) == attempt
         }
-        if not wanted:
+        # The archive holds every job's log: for a few failed jobs of a large matrix it is mostly
+        # logs nobody asked for, slower than reading the wanted ones alone.
+        # ponytail: a job-count share, not bytes; probe the logs' sizes if big passing logs make it slow.
+        if not wanted or len(wanted) * ARCHIVE_MIN_SHARE < len(run.jobs):
             return {}
         path = f"{self._repo()}/actions/runs/{int(run.id)}"
         path += f"/attempts/{int(attempt)}/logs" if attempt else "/logs"
@@ -281,8 +289,7 @@ class GitHubProvider(CIProvider, SCMProvider):
                 found = files.get(name, [])
                 if len(found) == 1 and (text := _read_entry(archive, found[0], max_log_bytes)):
                     logs[job_id] = text
-        # Any unreadable archive (corrupt, truncated, an unsupported method) falls back to per-job reads.
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001 - any unreadable archive falls back to per-job reads
             log.debug(f"run {run.id}: unreadable log archive ({err}); reading job logs one by one")
             return {}
         log.debug(f"run {run.id}: {len(logs)} of {len(jobs)} job logs from the run's log archive")
@@ -415,8 +422,13 @@ class GitHubProvider(CIProvider, SCMProvider):
 
 
 #: Steps the jobs API lists that print no `##[group]Run ...` of their own: the runner's set-up and
-#: tear-down, a container action's image build (`Build owner/repo@ref`), and actions' pre/post hooks.
-_NOT_LOGGED_AS_STEP = re.compile(r"^(Set up job|Complete job|Build \S+@\S+|(Pre|Post) .+)$")
+#: tear-down, service containers, a container action's image build (`Build owner/repo@ref`), and
+#: actions' pre/post hooks.
+# ponytail: a user step named `Post …` is dropped too, the counts differ and the API verdicts go
+# unused (the log alone decides); match API names to log headers if that turns up in practice.
+_NOT_LOGGED_AS_STEP = re.compile(
+    r"^(Set up job|Complete job|Initialize containers|Stop containers|Build \S+@\S+|(Pre|Post) .+)$"
+)
 
 
 def _steps(j: dict[str, Any]) -> list[StepResult]:

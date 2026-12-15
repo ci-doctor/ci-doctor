@@ -54,5 +54,5 @@ denoise:
     - '^\S+::\S+ PASSED(\s+\[ *\d+%\])?$'
     - '^\[gw\d+\] \[ *\d+%\] PASSED \S+$'
     - '^\s*--- (PASS|SKIP): \S+ \([\d.]+s\)$'
-    - '^\s+(✓|√) .+$'
-    - '^\S.* > .+ PASSED$'
+    - '^\s+(✓|√) [^#]+$'  # not a retried pass (`(retry #1)`): that is the sign of a flaky test
+    - '^[\w.$]+ > .+ PASSED$'

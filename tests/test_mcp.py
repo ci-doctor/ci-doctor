@@ -17,7 +17,7 @@ from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.core.models import FailureReason, Job, Run
 from ci_doctor.errors import LogUnavailable
-from ci_doctor.service.fit import CANCELLED_EXCERPT, MIN_JOB_TOKENS, _shares
+from ci_doctor.service.fit import CANCELLED_EXCERPT, MIN_JOB_TOKENS, TWIN_EXCERPT, _shares
 from tests import support
 
 SECRET = "glpat-" + "a" * 20
@@ -316,7 +316,7 @@ def test_a_matrix_duplicate_keeps_its_verdict_but_not_its_excerpt(project, monke
     _wire(monkeypatch, project)
     a, b = _result(project, "analyze_run", run_id="42")
     assert "assert 1 == 2" in a["excerpt"] and a["same_failure_as"] is None
-    assert b["excerpt"] == "" and b["same_failure_as"] == "a"
+    assert b["excerpt"] == TWIN_EXCERPT.format(job_id="a") and b["truncated"] and b["same_failure_as"] == "a"
     assert b["failure_phase"] == a["failure_phase"]
 
 
@@ -443,7 +443,24 @@ def test_the_agent_instructions_come_once_per_result(project, monkeypatch):
         [(n, FailureReason.SCRIPT_FAILURE, [f"E   assert {n} == 2"]) for n in ("a1", "b22", "c333")],
     )
     first, *rest = _result(project, "analyze_run", run_id="42")
-    assert "How to read this brief" in first["instructions"]
+    assert "How to read this brief" in first["instructions"] and first["run_jobs"]
     for brief in rest:
         assert brief["instructions"].startswith("Read the first brief's instructions")
-        assert brief["failure_phase"] in brief["instructions"]
+        assert brief["failure_phase"] in brief["instructions"] and brief["run_jobs"] == []
+
+
+def test_two_failures_behind_a_shared_preamble_are_not_twins(project, monkeypatch):
+    """Long identical install output must not hide that two matrix entries failed different tests."""
+    preamble = [
+        f"npm warn deprecated pkg-{c}@1.0.0: no longer supported" for c in "abcdefghijklmnopqrstuvwxyz"
+    ]
+    _run_of(
+        project,
+        monkeypatch,
+        [
+            ("a", FailureReason.SCRIPT_FAILURE, [*preamble, "FAILED tests/test_parser.py::test_roundtrip"]),
+            ("b", FailureReason.SCRIPT_FAILURE, [*preamble, "FAILED tests/test_net.py::test_connect"]),
+        ],
+    )
+    a, b = _result(project, "analyze_run", run_id="42")
+    assert b["same_failure_as"] is None and "test_connect" in b["excerpt"]

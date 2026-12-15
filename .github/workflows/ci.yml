@@ -115,7 +115,7 @@ jobs:
   contract:
     runs-on: ubuntu-latest
     env:
-      # ci-doctor/matchers#32 updates the one golden this PR's segmenter changes; back to main once it is merged.
+      # ci-doctor/matchers#32 updates the goldens this PR's segmenter and noise patterns change; back to main once merged.
       MATCHERS_REF: fix/git-auth-golden-step-end
     steps:
       - uses: actions/checkout@v7

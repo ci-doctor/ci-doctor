@@ -46,6 +46,21 @@ def test_a_call_goes_to_the_base_url_with_the_token_and_headers():
     assert sent.headers["user-agent"].startswith("ci-doctor/")
 
 
+def test_a_range_reply_gives_the_bodys_size_and_a_wrong_range_is_an_error():
+    """A 206 is the range asked for, with the full size; one for other bytes would glue a wrong tail."""
+
+    def partial(content_range):
+        return httpx.Response(206, content=b"0123456789", headers={"Content-Range": content_range})
+
+    client, _, _ = _client({("GET", "/api/v4/log"): partial("bytes 90-99/100")})
+    assert client.get_range("/log", 90, 99) == (b"0123456789", 100, True)
+    client, _, _ = _client({("GET", "/api/v4/log"): partial("bytes 0-9/100")})
+    with pytest.raises(ApiError):
+        client.get_range("/log", 90, 99)
+    client, _, _ = _client({("GET", "/api/v4/log"): httpx.Response(200, content=b"whole")})
+    assert client.get_range("/log", 90, 99) == (b"whole", 5, False)
+
+
 def test_an_error_carries_the_status_and_the_apis_own_words():
     """The error carries the status and the API's own message."""
     client, _, _ = _client({("GET", "/api/v4/x"): json_reply({"message": "401 Unauthorized"}, 401)})

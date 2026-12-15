@@ -113,10 +113,10 @@ def _reaches_failure(job: Job, tail: str, segmenter: LogSegmenter) -> str | None
     steps = [s for s in segmenter.segment(tail) if s.step]
     if job.steps:
         first_failed = next(i for i, r in enumerate(job.steps) if r.failed)
-        cut = len(job.steps) - sum(not s.cut for s in steps) - 1  # the step the tail starts inside
+        cut = len(job.steps) - len(steps) - 1  # the step the tail starts inside
         if not 0 <= cut <= first_failed:
             return None
-        opening = "" if steps and steps[0].cut else segmenter.opening(job.steps[cut].name)
+        opening = segmenter.opening(job.steps[cut].name)
         opened = [s for s in segmenter.segment(opening + tail) if s.step]
         at = len(opened) - (len(job.steps) - first_failed)
         return opening if 0 <= at < len(opened) and opened[at].failed else None

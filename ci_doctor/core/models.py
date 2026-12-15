@@ -140,7 +140,6 @@ class Section:
     closed: bool = False  # saw an explicit end marker
     failed: bool = False  # the log (or the CI system's API) shows this step failed
     step: bool = False  # one of the job's own steps (not set-up, post-job or a tool's sub-group)
-    cut: bool = False  # began before the log does: a log read from its end starts inside it
     lines: list[LogLine] = field(default_factory=list)
     children: list["Section"] = field(default_factory=list)  # nesting is legal
 

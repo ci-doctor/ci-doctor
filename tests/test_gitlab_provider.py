@@ -253,7 +253,7 @@ def test_a_large_traces_end_is_enough_when_the_runner_says_the_job_failed_there(
     assert text.startswith("… [first ") and sum(sent) < len(body) / 10
     secs = GitLabSegmenter().segment(text)
     script = next(s for s in secs if s.name == "step_script")
-    assert script.cut and script.failed  # the tail starts inside it, and it is where the job failed
+    assert script.failed and script.header == "step_script"  # opened at the cut, where the job failed
     assign_phases(secs, load_config(environ={}).phases)
     assert any("test_paged_attention" in line for line in evidence_lines(secs, Phase.SCRIPT))
 

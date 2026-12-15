@@ -198,12 +198,16 @@ class ApiClient:
             returns the whole body, its size, and False.
 
         Raises:
-            ApiError: As for :meth:`get_json`.
+            ApiError: As for :meth:`get_json`, and when a partial reply is not the range asked for.
         """
         resp = self.request("GET", path, headers={"Range": f"bytes={start}-{end}"})
         if resp.status_code != 206:
             return resp.content, len(resp.content), False
-        total = resp.headers.get("content-range", "").rpartition("/")[2]
+        span, _, total = resp.headers.get("content-range", "").removeprefix("bytes ").partition("/")
+        if span != f"{start}-{min(end, int(total) - 1) if total.isdigit() else end}":
+            raise ApiError(
+                self.vendor, resp.status_code, f"asked for bytes {start}-{end}, got {span or 'no range'}"
+            )
         return resp.content, int(total) if total.isdigit() else None, True
 
     def get_bytes(self, path: str, max_bytes: int) -> bytes | None:

@@ -42,7 +42,8 @@ class Brief(BaseModel):
     duration: float | None = Field(description="How long the job ran, in seconds, when known.")
     needs: list[str] = Field(description="The upstream jobs this one depends on.")
     run_jobs: list[str] = Field(
-        description="Every other job in the run as `name: status`; empty for a replayed log. The same job "
+        description="Every other job in the run as `name: status`; empty for a replayed log, and on all but "
+        "the first brief of an MCP result (read the first brief's). The same job "
         "passing on another matrix entry points at what differs (OS, version, runner)."
     )
     failure_phase: Phase = Field(description="Where the job failed. Decided deterministically; settled.")
@@ -67,7 +68,7 @@ class Brief(BaseModel):
     same_failure_as: str | None = Field(
         default=None,
         description="The job_id of an earlier job of the run that failed the same way (another matrix "
-        "entry): that job's brief carries the excerpt, and this one's is empty to save space.",
+        "entry): that job's brief carries the excerpt, and this one's is left out to save space.",
     )
 
 

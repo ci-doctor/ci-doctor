@@ -162,6 +162,7 @@ class GitHubSegmenter(LogSegmenter):
                 parse.end_group()
             else:
                 parse.add(line)
+        parse.finish()
         return parse.tree.top
 
 
@@ -175,6 +176,8 @@ class _Parse:
         self.current: Section | None = None  # the step that owns the output being read
         self.seen_group = False
         self.in_post = False  # past the first `Post job cleanup.`: post hooks, not the job's steps
+        self.annotated: list[Section] = []  # steps marked failed by an error annotation alone
+        self.exited = False  # some step ended with a non-zero exit code
 
     def open_group(self, header: str) -> None:
         """Handle `##[group]`: a step starts, or a sub-group opens inside the current one.
@@ -230,8 +233,15 @@ class _Parse:
         Args:
             line: The line, timestamp already stripped.
         """
-        if _ERROR.match(line) and self.current is not None:
-            self.current.failed = True  # whatever closes the step later, the runner said it failed
+        if _ERROR.match(line) and self.current is not None and not self.current.failed:
+            # An action that fails says so only in its own `##[error]` message; a script step
+            # can print one too (`::error::`, a linter's annotations) and still exit 0.
+            self.current.failed = True
+            self.annotated.append(self.current)
+        if line.startswith("##[error]Process completed with exit code") and self.current is not None:
+            self.exited = True
+            if self.current in self.annotated:
+                self.annotated.remove(self.current)
         if _STEP_DONE.match(line) and self.current is not None:
             # The runner only says this once the step is over, so a group still open
             # is one the tool died inside: close it, and the step is the one that failed.
@@ -246,6 +256,16 @@ class _Parse:
         if _POST_CLEANUP.match(line):
             self.in_post = True
         self.tree.add_line(self._target(), line)
+
+    def finish(self) -> None:
+        """Once the whole log is read: a step that exited non-zero outranks annotation-only ones.
+
+        A step that printed an error annotation but exited 0 did not fail the job; it only
+        counts when no step exited non-zero (an action failing in its own words).
+        """
+        if self.exited:
+            for sec in self.annotated:
+                sec.failed = False
 
     def _target(self) -> Section:
         """The innermost open sub-group, else the current step, else the preamble/trailer."""

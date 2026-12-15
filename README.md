@@ -181,7 +181,7 @@ llm:
   api_base: http://openai-compatible-endpoint.internal:8000/v1
 
 analysis:
-  max_parallel_jobs: 4                # jobs analyzed at once; 1 to serialize
+  max_parallel_jobs: 4                # jobs (and log downloads) at once; 1 to serialize
 ```
 
 Every knob, and the LLM backends, are documented on the

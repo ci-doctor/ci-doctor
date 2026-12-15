@@ -84,8 +84,6 @@ class GitLabSegmenter(LogSegmenter):
         tokens = _tokenize(_LOG_META.sub("", raw_log))
         cut = _open_at_cut(tokens)
         top = _assemble([("start", name, None) for name in cut] + tokens)
-        if cut:
-            top[0].cut = True
         _mark_steps(top)
         return top
 
@@ -189,7 +187,8 @@ def _assemble(tokens: list[_Token]) -> list[Section]:
             _emit(tree, stack[-1] if stack else tree.outside(seen_start), payload)
         elif kind == "start":
             seen_start = True
-            sec = Section(name=payload, start_ts=ts, closed=False)
+            # A section opened at a cut (no timestamp) has lost its header line: its name stands in.
+            sec = Section(name=payload, header=None if ts is not None else payload, start_ts=ts, closed=False)
             (stack[-1].children if stack else tree.top).append(sec)
             stack.append(sec)
         elif kind == "end" and (sec := _pop_matching(stack, payload)) is not None:

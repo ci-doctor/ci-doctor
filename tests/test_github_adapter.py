@@ -301,18 +301,20 @@ def test_the_pr_comment_is_edited_in_place_wherever_it_is_listed():
 
 
 def test_the_jobs_api_step_results_keep_only_the_steps_the_log_shows():
-    """Set-up, a container action's image build, pre/post hooks and skipped steps print no step of their own."""
+    """Set-up, service containers, a container action's image build, pre/post hooks and skipped steps print no step of their own."""
     from ci_doctor.core.models import StepResult
     from ci_doctor.providers.github.provider import _steps
 
     job = {
         "steps": [
             {"name": "Set up job", "conclusion": "success"},
+            {"name": "Initialize containers", "conclusion": "success"},
             {"name": "Build scientific-python/action-towncrier-changelog@v2.0.0", "conclusion": "success"},
             {"name": "Run actions/checkout@v7.0.1", "conclusion": "success"},
             {"name": "Check changelog entry", "conclusion": "failure"},
             {"name": "Upload coverage", "conclusion": "skipped"},
             {"name": "Post Run actions/checkout@v7.0.1", "conclusion": "success"},
+            {"name": "Stop containers", "conclusion": "success"},
             {"name": "Complete job", "conclusion": "success"},
         ]
     }
@@ -527,6 +529,26 @@ def test_a_job_whose_name_is_not_unique_or_ran_in_an_earlier_attempt_is_left_to_
     files = {"0_build.txt": "a\n", "1_build.txt": "b\n", "2_e2e.txt": "c\n", "3_unit.txt": "d\n"}
     provider, _, run = _archived_run(files, jobs, attempt=2)
     assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {"4": "d\n"}
+
+
+def test_the_archive_is_skipped_when_few_of_the_runs_jobs_are_wanted():
+    """It holds every job's log: for 1 failed job of a large matrix, reading that job alone is faster."""
+    jobs = [_gh_job(id=i, name=f"test {i}", conclusion="success", run_attempt=1) for i in range(8)]
+    files = {f"{i}_test {i}.txt": "x\n" for i in range(8)}
+    provider, api, run = _archived_run(files, jobs)
+    assert provider.fetch_run_logs(run, run.jobs[:1], WHOLE_LOG_BYTES) == {}
+    assert provider.fetch_run_logs(run, run.jobs[:2], WHOLE_LOG_BYTES) == {"0": "x\n", "1": "x\n"}
+    assert len(api.sent("GET", "/log")) == 1
+
+
+def test_a_run_this_provider_did_not_fetch_reads_no_archive():
+    """Without `fetch_run` it cannot tell which attempt each job ran in, so it could read the wrong one."""
+    jobs = [_gh_job(id=1, name="a", conclusion="failure"), _gh_job(id=2, name="b", conclusion="failure")]
+    _, _, run = _archived_run({"0_a.txt": "a\n", "1_b.txt": "b\n"}, jobs)
+    archive = httpx.Response(200, content=_archive({"0_a.txt": "a\n", "1_b.txt": "b\n"}))
+    fresh, api = _github({("GET", f"{RUN}/logs"): REDIRECT, ("GET", "/log"): archive})
+    assert fresh.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
+    assert api.sent("GET", "/log") == []
 
 
 @pytest.mark.parametrize("status", [404, 410, 500])

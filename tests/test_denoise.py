@@ -113,6 +113,9 @@ def test_shipped_patterns_drop_passing_tests_and_keep_failing_ones():
         "  ✕ renders the footer (3 ms)",
         "TestSnapshotRef > testBranches() FAILED",
         "=== RUN   TestScrape",
+        "  ✓  2 [chromium] › login.spec.ts:3:1 › logs in (retry #1)",
+        "thread 'main' panicked at src/a.rs:1:2: assertion failed: x > y; state PASSED",
+        "AssertionError: expected count > 0 but status PASSED",
     ]
     out = denoise(passing + failing, default_config().denoise)
     assert out == failing

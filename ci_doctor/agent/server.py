@@ -78,7 +78,8 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
 
 # Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
 # to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
-# parsing it; 7,000 tokens of excerpt plus the briefs' other fields aims to stay well under that (each job keeps a floor, so it is not a hard cap).
+# parsing it; 7,000 tokens of excerpt plus the briefs' other fields aims to stay well under that
+# (each job keeps a floor, so it is not a hard cap).
 RUN_BUDGET_TOKENS = 7000
 
 
@@ -140,13 +141,15 @@ def build(files: ConfigFiles) -> MCPServer:
             run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
         )
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
-        # once per result: repeated on every brief they were most of a many-job result.
+        # once per result: repeated on every brief they were most of a many-job result. The run's job
+        # list is the same for every brief, so it too comes once (a 48-job matrix: 2k characters a brief).
         return [
             d.brief.model_copy(
-                update={
-                    "instructions": _agent_text("brief.agent.txt", d.brief)
-                    if i == 0
-                    else _agent_text("brief.agent.later.txt", d.brief).strip()
+                update={"instructions": _agent_text("brief.agent.txt", d.brief)}
+                if i == 0
+                else {
+                    "instructions": _agent_text("brief.agent.later.txt", d.brief).strip(),
+                    "run_jobs": [],
                 }
             )
             for i, d in enumerate(diagnoses)
