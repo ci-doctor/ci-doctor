@@ -179,6 +179,8 @@ def test_logs_the_ci_system_serves_together_are_not_downloaded_again(monkeypatch
     _run, _provider, results = analyze_run("42", load_config(environ={}), [])
     assert provider.fetched == ["job1"]
     assert [r.job.name for r in results] == names and all(r.job.log == provider.log for r in results)
+
+
 def test_jobs_that_failed_come_before_the_ones_cancelled_with_them(monkeypatch):
     """Fail-fast cancels a failure's siblings: the failure is briefed first and wins the job cap."""
     jobs = [
