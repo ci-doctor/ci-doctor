@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Claude Code with ci-doctor explaining a real failed numpy CI run: root cause, evidence and fix in 27 seconds" width="860">
+  <img src="assets/flow.gif" alt="How ci-doctor works: a 7.5 MB failed CI log floods the agent's context; ci-doctor finds the failing phase, a matcher keeps 328 lines; the agent answers in 9 turns instead of 30, 3.6x cheaper" width="860">
 </p>
 
 ---
@@ -168,6 +168,10 @@ code-vs-infra triage count, then each job under its own separator, in the order 
 </details>
 
 ## Use it from a coding agent (MCP)
+
+<p align="center">
+  <img src="assets/demo.gif" alt="A real Claude Code session: ci-doctor explains a failed numpy CI run, root cause, evidence and fix in 27 seconds" width="820">
+</p>
 
 `ci-doctor mcp` is an [MCP](https://modelcontextprotocol.io) server on stdio, in the base
 install. Your agent is the model: ci-doctor hands it each failed job's phase and evidence, so no
@@ -317,8 +321,10 @@ mise run check       # everything CI runs: tests, lint, secret scan
 ```
 
 The suite blocks real sockets and never calls an LLM, so it runs in seconds.
-`assets/demo.gif` is rendered from [`assets/demo.tape`](assets/demo.tape) with
-[VHS](https://github.com/charmbracelet/vhs).
+README media: `assets/demo.gif` is recorded from [`assets/demo.tape`](assets/demo.tape) with
+[VHS](https://github.com/charmbracelet/vhs); `assets/flow.gif` and `assets/benchmark.png` are drawn by
+[`assets/flow.py`](assets/flow.py) and [`assets/benchmark.py`](assets/benchmark.py)
+(`uv run --no-project --with pillow,matplotlib python assets/<script>.py`).
 
 ## License
 
