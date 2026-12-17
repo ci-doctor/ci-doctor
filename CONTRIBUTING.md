@@ -178,3 +178,11 @@ the invariant being honoured, not broken.
   [matchers registry](https://github.com/ci-doctor/matchers), with its fixtures.
 - Never commit `report.md` / `report.json` (local run artifacts).
 - Branch off `master` and open a PR — see §3.
+
+## 6. GitHub Marketplace
+
+Listing the Action on GitHub Marketplace is a one-time manual step and cannot be
+scripted: draft or edit a release in the GitHub UI, tick *Publish this Action to the
+GitHub Marketplace*, and accept the terms. `action.yml` already carries the metadata
+that requires. None of this affects `uses:`, which resolves straight from the repo
+either way.
