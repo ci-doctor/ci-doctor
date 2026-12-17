@@ -322,4 +322,4 @@ The suite blocks real sockets and never calls an LLM, so it runs in seconds.
 
 ## License
 
-[MIT](https://github.com/ci-doctor/ci-doctor/blob/master/LICENSE) © Elad Cohen
+[MIT](https://github.com/ci-doctor/ci-doctor/blob/master/LICENSE) © Elad Cohen, Andrey Fil
