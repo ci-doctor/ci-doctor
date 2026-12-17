@@ -66,3 +66,56 @@ def test_empty_noise_patterns_drop_nothing():
     """A user who empties the shipped noise list gets every non-blank line back."""
     lines = ["", "keep me", "   "]
     assert denoise(lines, DenoiseConfig(noise_patterns=[], dedupe_repeats=False)) == lines
+
+
+def test_maven_reactor_summary_keeps_only_the_module_that_failed():
+    """A failed reactor build lists every module it skipped; only the failed one says anything.
+
+    apache/flink: 95% of one excerpt was `… SKIPPED` lines, ahead of the goal that failed.
+    """
+    from ci_doctor.config.loader import load_config
+
+    summary = [
+        "[INFO] Reactor Summary for Flink : 2.5-SNAPSHOT:",
+        "[INFO] Flink : Core ....................................... SUCCESS [ 12.345 s]",
+        "[INFO] Flink : Runtime web ................................ FAILURE [01:02 min]",
+        "[INFO] Flink : Docs ....................................... SKIPPED",
+        "[INFO] Flink : Walkthrough : Common ....................... SKIPPED",
+        "[INFO] BUILD FAILURE",
+    ]
+    out = denoise(summary, load_config(environ={}).denoise)
+    assert out == [
+        "[INFO] Reactor Summary for Flink : 2.5-SNAPSHOT:",
+        "[INFO] Flink : Runtime web ................................ FAILURE [01:02 min]",
+        "[INFO] BUILD FAILURE",
+    ]
+
+
+def test_shipped_patterns_drop_passing_tests_and_keep_failing_ones():
+    """A suite's one-line-per-passed-test output goes; every line about a failure stays."""
+    from ci_doctor.config.loader import default_config
+
+    passing = [
+        "test icon::tests::cover_center_crops_to_square ... ok",
+        "test helpers::slow_case ... ignored",
+        "test helpers::needs_network ... ignored, requires a network",
+        "[gw0] [ 12%] PASSED tests/test_api.py::test_get",
+        "tests/test_api.py::TestClient::test_get PASSED                 [ 12%]",
+        "    --- PASS: TestScrape (0.53s)",
+        "  ✓ renders the header (12 ms)",
+        "TestSnapshotRef > testTags() PASSED",
+    ]
+    failing = [
+        "test init_non_interactive_works ... FAILED",
+        "tests/test_api.py::TestClient::test_post FAILED                [ 13%]",
+        "[gw1] [ 13%] FAILED tests/test_api.py::test_post",
+        "    --- FAIL: TestScrape (0.53s)",
+        "  ✕ renders the footer (3 ms)",
+        "TestSnapshotRef > testBranches() FAILED",
+        "=== RUN   TestScrape",
+        "  ✓  2 [chromium] › login.spec.ts:3:1 › logs in (retry #1)",
+        "thread 'main' panicked at src/a.rs:1:2: assertion failed: x > y; state PASSED",
+        "AssertionError: expected count > 0 but status PASSED",
+    ]
+    out = denoise(passing + failing, default_config().denoise)
+    assert out == failing

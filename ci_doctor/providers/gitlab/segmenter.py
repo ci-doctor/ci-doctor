@@ -19,11 +19,17 @@ That prefix sits *before* the ``section_start`` markers too, so it is stripped
 first or the segmenter would see no sections at all and leave the timestamps in
 the evidence. Older logs and the tests' synthetic logs carry no such prefix, so the strip is a
 no-op on them.
+
+GitLab never says which section failed: every section closes normally, and the only
+verdict is the runner's ``ERROR: Job failed: ...`` line after the last one. The job
+stops at the failure and then runs only its after-failure hooks (``after_script``,
+cache and artifact uploads, clean-up), so the failed step is the last section that is
+not one of those.
 """
 
 import re
 
-from ci_doctor.core.models import Section, SectionTree
+from ci_doctor.core.models import SYNTHETIC_SECTIONS, Section, SectionTree
 from ci_doctor.core.ports import LogSegmenter
 
 #: One item of the token stream: ``(kind, payload, ts)``. `kind` is "content",
@@ -45,6 +51,23 @@ _MARKER = re.compile(
 )
 
 
+#: Sections the runner opens after the job's script, whatever its outcome: never the failed step.
+_AFTER_JOB = frozenset(
+    {
+        "after_script",
+        "archive_cache",
+        "archive_cache_on_failure",
+        "upload_artifacts_on_success",
+        "upload_artifacts_on_failure",
+        "cleanup_file_variables",
+    }
+)
+
+#: The runner's verdict on a failed job (``ERROR: Job failed: exit code 1``,
+#: ``ERROR: Job failed (system failure): ...``).
+_JOB_FAILED = re.compile(r"^ERROR: Job failed\b")
+
+
 class GitLabSegmenter(LogSegmenter):
     """Segments GitLab job traces on `section_start`/`section_end` markers."""
 
@@ -58,7 +81,50 @@ class GitLabSegmenter(LogSegmenter):
             Top-level sections, plus synthetic `__preamble__`/`__trailer__` for
             content outside any marker.
         """
-        return _assemble(_tokenize(_LOG_META.sub("", raw_log)))
+        tokens = _tokenize(_LOG_META.sub("", raw_log))
+        cut = _open_at_cut(tokens)
+        top = _assemble([("start", name, None) for name in cut] + tokens)
+        _mark_steps(top)
+        return top
+
+
+def _open_at_cut(tokens: list[_Token]) -> list[str]:
+    """The sections already open where the log starts, outermost first.
+
+    A log read from its end starts inside some sections; their `section_end` markers
+    come with no `section_start`, innermost first. Opening them at the top keeps their
+    output theirs instead of preamble or trailer.
+
+    Args:
+        tokens: Output of :func:`_tokenize`.
+
+    Returns:
+        Their names, outermost first; empty for a whole log.
+    """
+    stack: list[str] = []
+    orphans: list[str] = []
+    for kind, name, _ in tokens:
+        if kind == "start":
+            stack.append(name)
+        elif kind == "end" and name in stack:
+            del stack[len(stack) - 1 - stack[::-1].index(name) :]
+        elif kind == "end" and not stack:
+            orphans.append(name)
+    return orphans[::-1]
+
+
+def _mark_steps(top: list[Section]) -> None:
+    """Mark the job's steps, and the one it failed in when the runner says the job failed.
+
+    Args:
+        top: Top-level sections. Mutated.
+    """
+    steps = [s for s in top if s.name not in SYNTHETIC_SECTIONS and s.name not in _AFTER_JOB]
+    for sec in steps:
+        sec.step = True
+    outside = [line for s in top if s.name in SYNTHETIC_SECTIONS for line in s.lines]
+    if steps and any(_JOB_FAILED.match(line.text) for line in outside):
+        steps[-1].failed = True
 
 
 def _tokenize(raw: str) -> list[_Token]:
@@ -121,7 +187,8 @@ def _assemble(tokens: list[_Token]) -> list[Section]:
             _emit(tree, stack[-1] if stack else tree.outside(seen_start), payload)
         elif kind == "start":
             seen_start = True
-            sec = Section(name=payload, start_ts=ts, closed=False)
+            # A section opened at a cut (no timestamp) has lost its header line: its name stands in.
+            sec = Section(name=payload, header=None if ts is not None else payload, start_ts=ts, closed=False)
             (stack[-1].children if stack else tree.top).append(sec)
             stack.append(sec)
         elif kind == "end" and (sec := _pop_matching(stack, payload)) is not None:

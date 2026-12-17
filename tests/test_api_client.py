@@ -46,6 +46,21 @@ def test_a_call_goes_to_the_base_url_with_the_token_and_headers():
     assert sent.headers["user-agent"].startswith("ci-doctor/")
 
 
+def test_a_range_reply_gives_the_bodys_size_and_a_wrong_range_is_an_error():
+    """A 206 is the range asked for, with the full size; one for other bytes would glue a wrong tail."""
+
+    def partial(content_range):
+        return httpx.Response(206, content=b"0123456789", headers={"Content-Range": content_range})
+
+    client, _, _ = _client({("GET", "/api/v4/log"): partial("bytes 90-99/100")})
+    assert client.get_range("/log", 90, 99) == (b"0123456789", 100, True)
+    client, _, _ = _client({("GET", "/api/v4/log"): partial("bytes 0-9/100")})
+    with pytest.raises(ApiError):
+        client.get_range("/log", 90, 99)
+    client, _, _ = _client({("GET", "/api/v4/log"): httpx.Response(200, content=b"whole")})
+    assert client.get_range("/log", 90, 99) == (b"whole", 5, False)
+
+
 def test_an_error_carries_the_status_and_the_apis_own_words():
     """The error carries the status and the API's own message."""
     client, _, _ = _client({("GET", "/api/v4/x"): json_reply({"message": "401 Unauthorized"}, 401)})
@@ -330,3 +345,43 @@ def test_an_unreadable_ca_bundle_fails_naming_it(tmp_path):
     missing = tmp_path / "corp-ca.pem"
     with pytest.raises(ValueError, match="corp-ca.pem cannot be read"):
         tls_verify(str(missing), True, {})
+
+
+# --- binary bodies --------------------------------------------------------------
+
+
+def test_a_binary_body_is_read_from_the_redirect_target_without_the_token():
+    """An archive is followed to its storage like a log, and arrives byte for byte."""
+    client, api, _ = _client(
+        {
+            ("GET", "/api/v4/archive"): httpx.Response(
+                302, headers={"location": "https://blob.example.net/a"}
+            ),
+            ("GET", "/a"): httpx.Response(200, content=b"PK\x03\x04\xff"),
+        }
+    )
+    assert client.get_bytes("/archive", 1024) == b"PK\x03\x04\xff"
+    assert "private-token" not in api.requests[1].headers
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_a_binary_body_over_the_cap_is_given_up(declared):
+    """Past the cap the body is dropped, whether or not the server declared its size up front."""
+
+    def reply(request):
+        body = b"x" * 2048
+        if declared:
+            return httpx.Response(200, content=body)
+        return httpx.Response(200, content=iter([body[:1024], body[1024:]]))  # streamed: no length
+
+    client, _, _ = _client({("GET", "/api/v4/archive"): reply})
+    assert client.get_bytes("/archive", 1024) is None
+    assert client.get_bytes("/archive", 4096) == b"x" * 2048
+
+
+def test_a_binary_body_that_is_refused_is_an_error():
+    """An error status is an ApiError, as for any other call."""
+    client, _, _ = _client({("GET", "/api/v4/archive"): json_reply({"message": "Gone"}, 410)})
+    with pytest.raises(ApiError) as err:
+        client.get_bytes("/archive", 1024)
+    assert err.value.status == 410

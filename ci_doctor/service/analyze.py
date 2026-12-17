@@ -19,7 +19,7 @@ from typing import NamedTuple, TypeVar
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.evidence import EvidenceBundle, build_bundle
-from ci_doctor.core.models import FailureReason, Job, Run
+from ci_doctor.core.models import FailureReason, Job, Run, apply_step_results
 from ci_doctor.core.ports import CIProvider, LLMClient, LogSegmenter
 from ci_doctor.engine import Plan, Spec, compile_plan
 from ci_doctor.errors import LogUnavailable
@@ -27,6 +27,8 @@ from ci_doctor.lib.files import ENCODING
 from ci_doctor.llm.schema import Report
 from ci_doctor.providers.registry import make_ci_provider, make_segmenter, segmenter_for_log
 from ci_doctor.service.brief import Brief, build_brief
+from ci_doctor.service.fit import fit_run
+from ci_doctor.service.logs import WHOLE_LOG_BYTES, read_job_log
 
 log = logging.getLogger("ci_doctor.service.analyze")
 
@@ -88,6 +90,8 @@ def diagnose_job(
     from ci_doctor.core.phases import assign_phases
 
     job.sections = (segmenter or make_segmenter(cfg)).segment(job.log or "")
+    if apply_step_results(job.sections, job.steps, tail=job.log_is_tail):
+        log.debug(f"job {job.name}: step results from the CI system applied")
     log.debug(f"job {job.name}: {len(job.sections)} top-level sections")
     assign_phases(job.sections, cfg.phases)
     attr = attribute(job, job.sections)
@@ -150,7 +154,7 @@ def process_job(
 
 
 def _ordered(jobs: list[Job]) -> list[Job]:
-    """Put failed jobs in the order the pipeline ran them.
+    """Put failed jobs in the order the pipeline ran them, the cancelled ones last.
 
     The provider returns jobs in API order, which is not pipeline order — GitLab
     hands back the newest first, so a report would recap `deploy` before `build`.
@@ -159,13 +163,17 @@ def _ordered(jobs: list[Job]) -> list[Job]:
     it belongs in the lifecycle; the sort is stable, so same-instant ties keep
     API order rather than shuffling.
 
+    Cancelled jobs go after the ones that failed: under fail-fast a failure cancels its
+    matrix siblings, which say nothing of their own, and a reader (and the
+    `max_jobs_analyzed` cap, and the run's excerpt budget) should meet the failure first.
+
     Args:
         jobs: The selected failed jobs.
 
     Returns:
         The same jobs, chronological.
     """
-    return sorted(jobs, key=lambda j: (j.started_at is not None, j.started_at or ""))
+    return sorted(jobs, key=lambda j: (j.status == "cancelled", j.started_at is not None, j.started_at or ""))
 
 
 def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvider, list[Job]]:
@@ -182,26 +190,38 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
     from ci_doctor.core.select import select_failed_jobs
 
     provider = make_ci_provider(cfg)
+    segmenter = make_segmenter(cfg)
     run = provider.fetch_run(run_id)
     jobs = select_failed_jobs(run.jobs, cfg.analysis.include_allowed_failures)
     if job_id is not None:
         jobs = [j for j in jobs if j.id == job_id]
     selected = _ordered(jobs)[: cfg.analysis.max_jobs_analyzed]
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
-    # ponytail: one log at a time, to stay well under rate limits. The client is
-    # thread-safe, so these fetches can run in parallel if this gets slow.
-    for job in selected:
+    # One download for every log the CI system can serve together (optional on the port); worth it
+    # for two jobs or more. A log too big to hold whole is left to `read_job_log`, which reads its tail.
+    together = provider.fetch_run_logs(run, selected, WHOLE_LOG_BYTES) if len(selected) > 1 else {}
+    if together:
+        log.info(f"run {run_id}: {len(together)} of {len(selected)} logs read in one download")
+
+    def read(job: Job) -> None:
+        """Attach one job's log, or why it could not be read."""
+        if job.id in together:
+            job.log = together[job.id]
+            return
         try:
-            job.log = provider.fetch_job_log(job)
+            job.log = read_job_log(provider, job, segmenter)
         except LogUnavailable as exc:
             # Say so on the job: attribution must not read an unreadable log as an empty one.
             log.warning(f"could not read the log of job {job.id}: {exc}")
             job.log_error = str(exc)
+
+    # The rest one per job, `analysis.max_parallel_jobs` at a time: the client is thread-safe.
+    _each(selected, cfg, read)
     return run, provider, selected
 
 
 def diagnose_run(
-    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None
+    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None, run_budget: int | None = None
 ) -> list[Diagnosis]:
     """Fetch a run from the provider and diagnose its failed jobs. No model is called.
 
@@ -210,13 +230,19 @@ def diagnose_run(
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
         job_id: Restrict to a single job id, or None for all failed ones.
+        run_budget: Excerpt tokens for all the jobs together, for a reader that sees every
+            brief at once; matrix duplicates lose their excerpt first (see `fit.fit_run`).
+            None budgets each job on its own.
 
     Returns:
         One diagnosis per failed job, in pipeline order; empty when none failed.
     """
     run, _, jobs = _fetch(run_id, cfg, job_id)
     plan = compile_plan(matchers, cfg.matchers.exclude)
-    return _each(jobs, cfg, lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs))
+    diagnoses = _each(jobs, cfg, lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs))
+    if run_budget is None:
+        return diagnoses
+    return fit_run(diagnoses, cfg, plan, run.jobs, run_budget)
 
 
 def analyze_run(

@@ -320,6 +320,7 @@ def _prompt(brief: "Brief") -> str:
         stage=brief.stage or "?",
         failure_reason=str(brief.reason),
         raw_failure_reason=brief.raw_reason,
+        failed_step=brief.failed_step or "n/a",
         duration=brief.duration,
         needs=", ".join(brief.needs) or "none",
         run_jobs="\n".join(brief.run_jobs) or "n/a",

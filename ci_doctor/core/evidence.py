@@ -13,9 +13,13 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.denoise import denoise
 from ci_doctor.core.models import SYNTHETIC_SECTIONS, Job, Phase, Section, walk_sections
+from ci_doctor.core.redact import redact_text
 from ci_doctor.engine import Output, Plan, estimate_tokens, fired, fit, run, select
 
 log = logging.getLogger("ci_doctor.analyze")
+
+#: Share of `llm.max_input_tokens` given to the blamed phase's excerpt; the rest is the prompt's.
+EXCERPT_SHARE = 0.7
 
 
 @dataclass
@@ -44,21 +48,58 @@ class EvidenceBundle:
 
 
 def _blamed_section(sections: list[Section], phase: Phase) -> Section | None:
-    """Find the section to draw evidence from.
+    """Find the step to draw evidence from.
 
     Args:
         sections: Top-level sections.
         phase: The phase attribution blamed.
 
     Returns:
-        The last real section carrying that phase that the runner reported failed,
-        else the last one at all (later output is closer to the failure), or None
-        when no section matches. A step after the failure (`if: always()`) is in the
-        same phase and later, so "last" alone would pick it.
+        The first real top-level section carrying that phase that the runner reported
+        failed (a later failed step - a notify-on-failure step that fails too - is a
+        symptom), else the last one at all (later output is closer to the failure), or
+        None when no section matches. A step after the failure (`if: always()`) is in
+        the same phase and later, so "last" alone would pick it. A nested section is a
+        candidate only when no top-level one carries the phase: a tool's own group
+        inside a step is part of that step, not a step of its own.
     """
-    match = [s for s in walk_sections(sections) if s.name not in SYNTHETIC_SECTIONS and s.phase == phase]
+    top = [s for s in sections if s.name not in SYNTHETIC_SECTIONS and s.phase == phase]
+    match = top or [
+        s for s in walk_sections(sections) if s.name not in SYNTHETIC_SECTIONS and s.phase == phase
+    ]
     failed = [s for s in match if s.failed]
-    return (failed or match or [None])[-1]
+    return failed[0] if failed else (match or [None])[-1]
+
+
+def failed_step(job: Job, sections: list[Section], phase: Phase) -> str | None:
+    """The name of the step the job failed in, so a reader need not look it up.
+
+    Args:
+        job: The job, with the CI system's step results when it has them.
+        sections: Its top-level sections, phases assigned and step results applied.
+        phase: The phase attribution blamed.
+
+    Returns:
+        The first step the CI system says failed; else the step the evidence comes from,
+        when that is one of the job's own steps; else None.
+    """
+    if name := next((r.name for r in job.steps if r.failed), None):
+        return name
+    blamed = _blamed_section(sections, phase)
+    return (blamed.header or blamed.name) if blamed is not None and blamed.step else None
+
+
+def _section_lines(section: Section) -> list[str]:
+    """A section's lines with its nested sections' lines, in log order.
+
+    Args:
+        section: The section to read.
+
+    Returns:
+        The text of every line inside it.
+    """
+    lines = [line for sec in walk_sections([section]) for line in sec.lines]
+    return [line.text for line in sorted(lines, key=lambda line: line.number)]
 
 
 def evidence_lines(sections: list[Section], phase: Phase) -> list[str]:
@@ -72,13 +113,33 @@ def evidence_lines(sections: list[Section], phase: Phase) -> list[str]:
         phase: The phase attribution blamed.
 
     Returns:
-        The last section carrying `phase`; every line when no section does (e.g.
-        PROVISION with an empty log), so the report still has context.
+        The blamed section's lines, its nested sections' included (a test runner's
+        output often sits in its own groups); every line when no section carries
+        `phase` (e.g. PROVISION with an empty log), so the report still has context.
     """
     blamed = _blamed_section(sections, phase)
     if blamed is not None:
-        return [line.text for line in blamed.lines]
+        return _section_lines(blamed)
     return [line.text for sec in walk_sections(sections) for line in sec.lines]
+
+
+def cut_line(line: str, max_chars: int | None) -> str:
+    """Cut an over-long line in the middle, visibly (invariant #6).
+
+    The head keeps what ran and the start of any message; the tail keeps how the
+    line ended (an exit code, the last file).
+
+    Args:
+        line: One denoised log line.
+        max_chars: The longest line kept whole; None keeps every line whole.
+
+    Returns:
+        The line, or its head and tail around a `… [N chars elided] …` marker.
+    """
+    if max_chars is None or len(line) <= max_chars:
+        return line
+    head, tail = max_chars * 2 // 3, max_chars // 4
+    return f"{line[:head]} … [{len(line) - head - tail} chars elided] … {line[-tail:]}"
 
 
 def build_bundle(
@@ -102,11 +163,18 @@ def build_bundle(
     """
     raw = evidence_lines(sections, attr.phase)
     clean = denoise(raw, cfg.denoise)
-    blamed_budget = int(cfg.llm.max_input_tokens * 0.7)
+    blamed_budget = int(cfg.llm.max_input_tokens * EXCERPT_SHARE)
     # Budget the *selection* by matcher rank first; `fit` is the last resort
     # that cuts inside whatever survives.
     windows = run(plan, clean)
-    excerpt = select(clean, windows, cfg.extraction.tail_lines, blamed_budget)
+    # Matchers ran on whole lines; the excerpt shows over-long ones cut (same indices, so windows still line up).
+    # An over-long line is redacted before the cut: a secret split by the cut no longer matches its rule (invariant #5).
+    limit = cfg.extraction.max_line_chars
+    shown = [
+        cut_line(redact_text(line, cfg.redaction) if limit and len(line) > limit else line, limit)
+        for line in clean
+    ]
+    excerpt = select(shown, windows, cfg.extraction.tail_lines, blamed_budget)
     evidence = fit(excerpt, blamed_budget)
     used = fired(plan, windows, evidence)
     log.debug(

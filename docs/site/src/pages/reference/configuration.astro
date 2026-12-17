@@ -78,7 +78,7 @@ llm:
 analysis:
   include_allowed_failures: false   # allow_failure jobs are noise by default
   max_jobs_analyzed: 10
-  max_parallel_jobs: 4              # jobs analyzed at once; 1 for a strictly sequential run
+  max_parallel_jobs: 4              # jobs (and log downloads) at once; 1 for a sequential run
   skip_llm_for: [no_runner, missing_dependency, cancelled]  # fully-determined -> templated
 
 phases:                          # section/step name -> phase (merged onto the shipped map)
@@ -99,12 +99,16 @@ matchers:
 
 extraction:
   tail_lines: 120                # lines kept from the end of the blamed section
+  max_line_chars: 500           # longer lines are cut in the middle, marked; null = keep whole
 
 denoise:
   collapse_carriage_returns: true   # collapse \\r progress bars to their final state
   dedupe_repeats: true              # repeated lines -> "<line>  (×47)"
-  noise_patterns:
-    - '^\\s*$'
+  noise_patterns:                   # a list here replaces all of these
+    - '^\\s*$'                     # blank lines
+    # and the shipped filters for lines that report success: Maven reactor
+    # SUCCESS/SKIPPED lines, and passing tests (cargo test, pytest -v, go test -v,
+    # jest/vitest/playwright, Gradle); see defaults.yml for the patterns
 
 output:
   terminal: true

@@ -17,7 +17,7 @@ const packages = [
             {
                 path: "service/",
                 entry: "analyze_run()",
-                role: "What each command does, with no terminal in it: `analyze` (over a live run or a log file, in two stages: diagnose is segment → assign phases → attribute → build bundle → brief and calls no model, explain is brief → report; the MCP server runs only the first), `deliver` (artifacts, MR note), `setup` (the dry run).",
+                role: "What each command does, with no terminal in it: `analyze` (over a live run or a log file, in two stages: diagnose is segment → assign phases → attribute → build bundle → brief and calls no model, explain is brief → report; the MCP server runs only the first), `logs` (a job's log, or only its end when that holds the failure), `fit` (a run's briefs in one budget, for the MCP server), `deliver` (artifacts, MR note), `setup` (the dry run).",
             },
             {
                 path: "lib/",
@@ -94,7 +94,7 @@ const packages = [
             {
                 path: "evidence.py",
                 entry: "build_bundle()",
-                role: "The orchestrator for the evidence: picks the last section carrying the blamed phase, then denoise → extract → fit into one `EvidenceBundle`.",
+                role: "The orchestrator for the evidence: picks the first failed step carrying the blamed phase (else the last section carrying it), then denoise → extract → fit into one `EvidenceBundle`.",
             },
             {
                 path: "redact.py",

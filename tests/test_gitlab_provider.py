@@ -193,3 +193,74 @@ def test_blank_base_url_raises_on_connect():
     cfg = load_config(environ={}, overrides={"gitlab": {"base_url": ""}})
     with pytest.raises(ValueError, match="base_url"):
         GitLabProvider(cfg, environ={})
+
+
+def _ranged(body: bytes):
+    """A trace that honours `Range: bytes=a-b` as gitlab.com's does, counting the bytes sent."""
+    sent = []
+
+    def reply(request):
+        rng = request.headers.get("range")
+        if rng is None:
+            sent.append(len(body))
+            return httpx.Response(200, content=body)
+        start, end = (int(x) for x in rng.removeprefix("bytes=").split("-"))
+        sent.append(len(body[start : end + 1]))
+        headers = {"content-range": f"bytes {start}-{end}/{len(body)}"}
+        return httpx.Response(206, content=body[start : end + 1], headers=headers)
+
+    return reply, sent
+
+
+def _big_trace(verdict="ERROR: Job failed: exit code 1"):
+    """A failed job's trace whose script prints 4 MB inside a nested section, then fails."""
+    filler = "".join(
+        f"compiling unit {i:06d} ............................................\n" for i in range(60_000)
+    )
+    return (
+        "section_start:1:get_sources\nFetching changes\nsection_end:2:get_sources\n"
+        "section_start:2:step_script\n$ make test\n"
+        f"section_start:3:build\n{filler}section_end:4:build\n"
+        "FAILED tests/test_ops.py::test_paged_attention - AssertionError\n"
+        "section_end:5:step_script\n"
+        "section_start:5:after_script\nuploading reports\nsection_end:6:after_script\n"
+        f"{verdict}\n"
+    ).encode()
+
+
+def _read(body, monkeypatch):
+    """Read job 7's trace through core's log reader; logs over 256 KiB are big, tails start at 64 KiB."""
+    from ci_doctor.providers.gitlab.segmenter import GitLabSegmenter
+    from ci_doctor.service import logs
+
+    monkeypatch.setattr(logs, "WHOLE_LOG_BYTES", 256 * 1024)
+    monkeypatch.setattr(logs, "TAIL_FIRST_BYTES", 64 * 1024)
+    reply, sent = _ranged(body)
+    provider, _ = _gitlab({("GET", f"{PROJECT}/jobs/7/trace"): reply})
+    return logs.read_job_log(provider, Job(id="7", name="test", status="failed"), GitLabSegmenter()), sent
+
+
+def test_a_large_traces_end_is_enough_when_the_runner_says_the_job_failed_there(monkeypatch):
+    """GitLab has no step results; its own verdict at the end of the trace says where the job stopped."""
+    from ci_doctor.core.evidence import evidence_lines
+    from ci_doctor.core.models import Phase
+    from ci_doctor.core.phases import assign_phases
+    from ci_doctor.providers.gitlab.segmenter import GitLabSegmenter
+
+    body = _big_trace()
+    text, sent = _read(body, monkeypatch)
+
+    assert text.startswith("… [first ") and sum(sent) < len(body) / 10
+    secs = GitLabSegmenter().segment(text)
+    script = next(s for s in secs if s.name == "step_script")
+    assert script.failed and script.header == "step_script"  # opened at the cut, where the job failed
+    assign_phases(secs, load_config(environ={}).phases)
+    assert any("test_paged_attention" in line for line in evidence_lines(secs, Phase.SCRIPT))
+
+
+def test_a_large_trace_without_the_runners_verdict_is_downloaded_whole(monkeypatch):
+    """Without `ERROR: Job failed` nothing proves the end holds the failure."""
+    body = _big_trace(verdict="Job succeeded")
+    text, sent = _read(body, monkeypatch)
+
+    assert text == body.decode() and len(body) in sent

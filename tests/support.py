@@ -29,6 +29,7 @@ from typer.testing import CliRunner, Result
 
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.core.models import Section
+from ci_doctor.core.ports import CIProvider
 from ci_doctor.engine import MatcherV1, Spec
 from ci_doctor.matchers.registry.index import write_index
 from ci_doctor.matchers.registry.resolve import load
@@ -350,3 +351,10 @@ def invoke(*argv: str | Path) -> Result:
     from ci_doctor.cli import app
 
     return CliRunner().invoke(app, [str(a) for a in argv])
+
+
+class ProviderDefaults:
+    """The optional `CIProvider` methods at their port defaults, for a test double that is not a full provider."""
+
+    fetch_job_log_range = CIProvider.fetch_job_log_range
+    fetch_run_logs = CIProvider.fetch_run_logs

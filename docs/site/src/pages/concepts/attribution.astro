@@ -18,7 +18,7 @@ const byProvider = [...new Set(phaseMap.map((p) => p.provider))].map(
 const rules = [
     {
         id: "empty_log_no_runner",
-        when: "The log is empty or absent — the job never really ran.",
+        when: "The log is empty or absent and the job was not cancelled — the job never really ran. A log that could not be read, or a cancelled job's empty log, goes on to the next rule.",
         phase: "provision",
         conf: "high",
     },

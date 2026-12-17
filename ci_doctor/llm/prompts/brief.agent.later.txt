@@ -1,0 +1,1 @@
+Read the first brief's instructions and run_jobs; they apply to this job too. This job failed in $phase (rule "$rule_id", confidence $confidence).

@@ -19,6 +19,7 @@ from ci_doctor.providers.api_client import ApiError
 from ci_doctor.providers.github.provider import GitHubProvider
 from ci_doctor.providers.github.reasons import to_failure_reason
 from ci_doctor.providers.github.segmenter import GitHubSegmenter
+from ci_doctor.service.logs import WHOLE_LOG_BYTES
 from tests.support import FakeApi, json_reply
 
 MARKER = "<!-- ci-doctor:pipeline:999 -->"
@@ -297,3 +298,294 @@ def test_the_pr_comment_is_edited_in_place_wherever_it_is_listed():
     [edited] = api.sent("PATCH", f"{REPO}/issues/comments/2")
     assert json.loads(edited.content)["body"].startswith("new report")
     assert api.sent("POST", comments) == []
+
+
+def test_the_jobs_api_step_results_keep_only_the_steps_the_log_shows():
+    """Set-up, service containers, a container action's image build, pre/post hooks and skipped steps print no step of their own."""
+    from ci_doctor.core.models import StepResult
+    from ci_doctor.providers.github.provider import _steps
+
+    job = {
+        "steps": [
+            {"name": "Set up job", "conclusion": "success"},
+            {"name": "Initialize containers", "conclusion": "success"},
+            {"name": "Build scientific-python/action-towncrier-changelog@v2.0.0", "conclusion": "success"},
+            {"name": "Run actions/checkout@v7.0.1", "conclusion": "success"},
+            {"name": "Check changelog entry", "conclusion": "failure"},
+            {"name": "Upload coverage", "conclusion": "skipped"},
+            {"name": "Post Run actions/checkout@v7.0.1", "conclusion": "success"},
+            {"name": "Stop containers", "conclusion": "success"},
+            {"name": "Complete job", "conclusion": "success"},
+        ]
+    }
+    assert _steps(job) == [
+        StepResult("Run actions/checkout@v7.0.1", False, passed=True),
+        StepResult("Check changelog entry", True),
+    ]
+    assert _steps({}) == []
+
+
+def _ranged(body: bytes):
+    """A log blob that honours `Range: bytes=a-b` the way GitHub's storage does, and counts bytes sent."""
+    sent = []
+
+    def reply(request):
+        rng = request.headers.get("range")
+        if rng is None:
+            sent.append(len(body))
+            return httpx.Response(200, content=body)
+        start, end = (int(x) for x in rng.removeprefix("bytes=").split("-"))
+        chunk = body[start : end + 1]
+        sent.append(len(chunk))
+        return httpx.Response(
+            206, content=chunk, headers={"content-range": f"bytes {start}-{end}/{len(body)}"}
+        )
+
+    return reply, sent
+
+
+def _big_log(*steps):
+    """A GitHub log of `steps`, with 4 MB of output from an early step that passed."""
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    return gh_log([("Run ./build.sh", filler), *steps], exit_code=None).encode()
+
+
+def _fetch(body, steps=(), monkeypatch=None):
+    """Fetch job 11's log from a ranged blob; the tail starts at 64 KiB and logs over 256 KiB are big."""
+    from ci_doctor.core.models import StepResult
+    from ci_doctor.providers.github.segmenter import GitHubSegmenter
+    from ci_doctor.service import logs
+
+    monkeypatch.setattr(logs, "WHOLE_LOG_BYTES", 256 * 1024)
+    monkeypatch.setattr(logs, "TAIL_FIRST_BYTES", 64 * 1024)
+    reply, sent = _ranged(body)
+    provider, _ = _github({("GET", f"{REPO}/actions/jobs/11/logs"): REDIRECT, ("GET", "/log"): reply})
+    job = Job(id="11", name="test", status="failed", steps=[StepResult(n, f) for n, f in steps])
+    return logs.read_job_log(provider, job, GitHubSegmenter()), sent
+
+
+def test_a_large_logs_tail_is_enough_when_it_holds_the_failed_step(monkeypatch):
+    """GitHub serves logs at 0.3-2 MB/s: onnxruntime's 104 MB took 4 minutes for a failure in its last 0.1%."""
+    failure = "FAILED tests/test_ops.py::test_paged_attention - AssertionError"
+    body = _big_log(("Run pytest -q", [failure, "##[error]Process completed with exit code 1."]))
+    text, sent = _fetch(body, [("Build", False), ("Test", True)], monkeypatch)
+
+    assert failure in text
+    assert "… [first " in text and "bytes of the log not fetched] …" in text
+    assert sum(sent) < len(body) / 10
+
+
+def test_a_tail_inside_the_failed_step_reads_as_that_step(monkeypatch):
+    """onnxruntime: the failed test step is 106 of the log's 109 MB, so no tail holds its start.
+
+    The step list says the tail starts inside it; its header is put back, so the cut
+    step is the blamed step and not preamble.
+    """
+    from ci_doctor.core.evidence import evidence_lines
+    from tests.support import gh_log
+
+    failure = "SUBFAILED transformers/test_ubtree_ops.py::test_paged_attention"
+    filler = [
+        f"PASSED tests/test_{i:06d}.py::test_case ................................" for i in range(60_000)
+    ]
+    body = gh_log([("Run nvidia-smi", ["GPU 0: A10"]), ("Run pytest", [*filler, failure])]).encode()
+    text, sent = _fetch(body, [("nvidia-smi", False), ("Run tests", True)], monkeypatch)
+
+    assert sum(sent) < len(body) / 10
+    assert text.splitlines()[0] == "##[group]Run tests"
+    sections = GitHubSegmenter().segment(text)
+    assign_phases(sections, load_config(environ={}).phases)
+    shown = evidence_lines(sections, Phase.SCRIPT)
+    assert failure in shown
+    assert any("bytes of the log not fetched" in line for line in shown)  # the cut is visible (invariant #6)
+
+
+def test_a_tail_past_the_first_failed_step_falls_back_to_the_whole_log(monkeypatch):
+    """The API says a step before the tail failed first: a tail holding only a later failure would blame the wrong one."""
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    body = gh_log(
+        [
+            ("Run ./lint.sh", ["E501 line too long", "##[error]Process completed with exit code 1."]),
+            ("Run ./build.sh", filler),
+            ("Run notify", ["##[error]Slack: invalid_auth"]),
+        ],
+        exit_code=None,
+    ).encode()
+    text, sent = _fetch(body, [("Lint", True), ("Build", False), ("Notify", True)], monkeypatch)
+
+    assert text == body.decode()
+    assert sent[-1] == len(body)
+
+
+def test_a_tail_whose_steps_do_not_line_up_with_the_api_falls_back_to_the_whole_log(monkeypatch):
+    """A user step named `Post …` is in the log but not in the API's list: counting from the end is off by one.
+
+    The count would put the tail's start inside the failed step when it is inside the
+    next one; the log does not mark that step failed, so the whole log is read.
+    """
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    upload = [f"uploading part {i:05d} ......................................" for i in range(2_000)]
+    body = gh_log(
+        [
+            ("Run ./checkout.sh", filler),
+            ("Run ./build.sh", ["BUILD BROKE", "##[error]Process completed with exit code 2."]),
+            ("Run ./upload-logs.sh", upload),
+            ("Run ./post-summary.sh", ["summary posted"]),
+        ],
+        exit_code=None,
+    ).encode()
+    # The API's list leaves the user's `Post summary` step out, as it does runner hooks.
+    text, sent = _fetch(body, [("Checkout", False), ("Build", True), ("Upload logs", False)], monkeypatch)
+
+    assert "BUILD BROKE" in text
+    assert sent[-1] == len(body)
+
+
+def test_tail_rounds_fetch_only_the_bytes_they_do_not_have(monkeypatch):
+    """A tail that never reaches the failure costs the cap once, not the sum of every round."""
+    from tests.support import gh_log
+
+    filler = [f"compiling unit {i:06d} ............................................" for i in range(60_000)]
+    body = gh_log(
+        [
+            ("Run ./lint.sh", ["E501", "##[error]Process completed with exit code 1."]),
+            ("Run ./build.sh", filler),
+        ],
+        exit_code=None,
+    ).encode()
+    text, sent = _fetch(body, [("Lint", True), ("Build", False)], monkeypatch)
+
+    assert text == body.decode()
+    assert sum(sent[1:-1]) < len(body)  # the ranged rounds together, between the probe and the whole read
+
+
+def test_a_small_log_is_downloaded_whole(monkeypatch):
+    """Below the threshold the range probe costs one byte and the log comes whole, unmarked."""
+    from tests.support import gh_log
+
+    body = gh_log([("Run make", ["make: *** Error 1"])]).encode()
+    text, sent = _fetch(body, monkeypatch=monkeypatch)
+    assert text == body.decode() and sent == [1, len(body)]
+
+
+# --- the run's log archive -----------------------------------------------------
+
+
+def _archive(files):
+    """A run log archive holding `files` ({name: text}), as GitHub builds it."""
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+def _archived_run(files, jobs, *, attempt=1, archive_status=200):
+    """A provider whose run 999 has `jobs` and a log archive of `files`; the run already fetched."""
+    routes = _run_routes(jobs, run_attempt=attempt)
+    path = f"{RUN}/attempts/{attempt}/logs"
+    routes[("GET", path)] = REDIRECT
+    routes[("GET", "/log")] = httpx.Response(archive_status, content=_archive(files))
+    provider, api = _github(routes)
+    return provider, api, provider.fetch_run("999")
+
+
+def test_failed_jobs_logs_come_from_the_runs_archive_by_name():
+    """Each job's file is found by its name, however the archive spells a `/` in it, and read whole."""
+    jobs = [
+        _gh_job(id=1, name="lint / ruff", conclusion="failure", run_attempt=1),
+        _gh_job(id=2, name="test (3.12)", conclusion="failure", run_attempt=1),
+        _gh_job(id=3, name="docs", conclusion="success", run_attempt=1),
+    ]
+    files = {
+        "0_docs.txt": "docs ok\n",
+        "docs/system.txt": "runner\n",
+        "2_lint _ ruff.txt": "﻿ruff failed\n",
+        "1_test (312).txt": "test failed\n",
+    }
+    provider, api, run = _archived_run(files, jobs)
+    logs = provider.fetch_run_logs(run, [j for j in run.jobs if j.status == "failed"], WHOLE_LOG_BYTES)
+    assert logs == {"1": "﻿ruff failed\n", "2": "test failed\n"}
+    assert len(api.sent("GET", "/log")) == 1
+
+
+def test_a_job_whose_name_is_not_unique_or_ran_in_an_earlier_attempt_is_left_to_its_own_log():
+    """Two jobs of one name cannot be told apart, and an earlier attempt's job is not in the archive."""
+    jobs = [
+        _gh_job(id=1, name="build", conclusion="failure", run_attempt=2),
+        _gh_job(id=2, name="build", conclusion="failure", run_attempt=2),
+        _gh_job(id=3, name="e2e", conclusion="failure", run_attempt=1),
+        _gh_job(id=4, name="unit", conclusion="failure", run_attempt=2),
+    ]
+    files = {"0_build.txt": "a\n", "1_build.txt": "b\n", "2_e2e.txt": "c\n", "3_unit.txt": "d\n"}
+    provider, _, run = _archived_run(files, jobs, attempt=2)
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {"4": "d\n"}
+
+
+def test_the_archive_is_skipped_when_few_of_the_runs_jobs_are_wanted():
+    """It holds every job's log: for 1 failed job of a large matrix, reading that job alone is faster."""
+    jobs = [_gh_job(id=i, name=f"test {i}", conclusion="success", run_attempt=1) for i in range(8)]
+    files = {f"{i}_test {i}.txt": "x\n" for i in range(8)}
+    provider, api, run = _archived_run(files, jobs)
+    assert provider.fetch_run_logs(run, run.jobs[:1], WHOLE_LOG_BYTES) == {}
+    assert provider.fetch_run_logs(run, run.jobs[:2], WHOLE_LOG_BYTES) == {"0": "x\n", "1": "x\n"}
+    assert len(api.sent("GET", "/log")) == 1
+
+
+def test_a_run_this_provider_did_not_fetch_reads_no_archive():
+    """Without `fetch_run` it cannot tell which attempt each job ran in, so it could read the wrong one."""
+    jobs = [_gh_job(id=1, name="a", conclusion="failure"), _gh_job(id=2, name="b", conclusion="failure")]
+    _, _, run = _archived_run({"0_a.txt": "a\n", "1_b.txt": "b\n"}, jobs)
+    archive = httpx.Response(200, content=_archive({"0_a.txt": "a\n", "1_b.txt": "b\n"}))
+    fresh, api = _github({("GET", f"{RUN}/logs"): REDIRECT, ("GET", "/log"): archive})
+    assert fresh.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
+    assert api.sent("GET", "/log") == []
+
+
+@pytest.mark.parametrize("status", [404, 410, 500])
+def test_a_missing_archive_reads_nothing(status):
+    """Without the archive every log is read one by one, as before."""
+    jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
+    provider, _, run = _archived_run({"0_build.txt": "x\n"}, jobs, archive_status=status)
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
+
+
+def test_an_archive_over_the_cap_or_not_a_zip_reads_nothing(monkeypatch):
+    """A run too big to download whole, or a body that is not an archive, falls back to per-job logs."""
+    jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
+    provider, api, run = _archived_run({"0_build.txt": "x" * 4096}, jobs)
+    monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 16)
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
+    monkeypatch.setattr("ci_doctor.providers.github.provider.RUN_LOGS_MAX_BYTES", 2**20)
+    api.routes[("GET", "/log")] = httpx.Response(200, content=b"<html>not a zip</html>")
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}
+
+
+def test_an_archived_log_too_big_to_hold_whole_is_left_to_its_tail_read():
+    """A log over `max_log_bytes` inflated is left out, whatever size its entry declares."""
+    jobs = [
+        _gh_job(id=1, name="big", conclusion="failure", run_attempt=1),
+        _gh_job(id=2, name="small", conclusion="failure", run_attempt=1),
+    ]
+    provider, _, run = _archived_run({"0_big.txt": "x" * 5000, "1_small.txt": "y\n"}, jobs)
+    assert provider.fetch_run_logs(run, run.jobs, max_log_bytes=4096) == {"2": "y\n"}
+
+
+def test_a_corrupt_archive_entry_reads_nothing():
+    """Data that does not inflate falls back to per-job logs instead of failing the analysis."""
+    jobs = [_gh_job(id=1, name="build", conclusion="failure", run_attempt=1)]
+    provider, api, run = _archived_run({"0_build.txt": "x" * 4096}, jobs)
+    body = bytearray(_archive({"0_build.txt": "x" * 4096}))
+    start = body.index(b"0_build.txt") + len(b"0_build.txt")
+    body[start : start + 20] = b"\xff" * 20  # garble the deflate stream after the local header
+    api.routes[("GET", "/log")] = httpx.Response(200, content=bytes(body))
+    assert provider.fetch_run_logs(run, run.jobs, WHOLE_LOG_BYTES) == {}

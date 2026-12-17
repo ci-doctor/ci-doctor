@@ -124,7 +124,13 @@ def _ladder(job: Job, sections: list[Section]) -> Attribution:
 
     # Rule 1 — no / empty log => the job never really ran. A log that could not be
     # *read* is not an empty one: it says nothing, so the ladder carries on without it.
-    if job.log_error is None and (not job.log or not job.log.strip()):
+    # Nor is a cancelled job's: it was stopped (a sibling failed under fail-fast, a newer
+    # commit), and Rule 2 says so; it may well have had a runner.
+    if (
+        job.log_error is None
+        and job.failure_reason != FailureReason.CANCELLED
+        and (not job.log or not job.log.strip())
+    ):
         return Attribution(Phase.PROVISION, FailureReason.NO_RUNNER, "high", None, "empty_log_no_runner")
 
     reason = job.failure_reason

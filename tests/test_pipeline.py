@@ -39,7 +39,7 @@ def test_ordered_is_stable_on_ties():
     assert [j.name for j in _ordered([b, a])] == ["b", "a"]
 
 
-class _FakeProvider:
+class _FakeProvider(support.ProviderDefaults):
     """A CIProvider that serves one fixture log for every job, counting fetches."""
 
     def __init__(self, jobs, log):
@@ -132,7 +132,7 @@ def test_a_log_with_a_non_utf8_byte_still_loads(tmp_path):
 def test_a_log_that_could_not_be_read_is_reported_as_such_not_as_a_missing_runner(monkeypatch):
     """A refused log fetch used to read as "never got a runner", with high confidence and no excerpt."""
 
-    class Refused:
+    class Refused(support.ProviderDefaults):
         def fetch_run(self, run_ref):
             job = Job(id="1", name="build", status="failed", failure_reason=FailureReason.SCRIPT_FAILURE)
             return Run(id=run_ref, jobs=[job])
@@ -159,3 +159,56 @@ def test_each_brief_says_how_the_rest_of_the_run_went(monkeypatch):
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
     [diagnosis] = diagnose_run("42", load_config(environ={}), [])
     assert diagnosis.brief.run_jobs == ["test (ubuntu-latest): success"]  # not the job itself
+
+
+def test_a_provider_without_ranged_reads_has_its_logs_downloaded_whole():
+    """Reading a log from its end is optional on the port: without it, nothing changes."""
+    from ci_doctor.providers.gitlab.segmenter import GitLabSegmenter
+    from ci_doctor.service.logs import read_job_log
+
+    provider = _FakeProvider([], "x" * (64 * 2**20))
+    assert read_job_log(provider, Job(id="1", name="a", status="failed"), GitLabSegmenter()) == provider.log
+    assert provider.fetched == ["a"]
+
+
+def test_logs_the_ci_system_serves_together_are_not_downloaded_again(monkeypatch):
+    """One bulk download covers the jobs it read; only the rest are fetched one by one."""
+    names = ["job0", "job1", "job2"]
+    provider = _wire_provider(monkeypatch, names)
+    provider.fetch_run_logs = lambda run, jobs, max_log_bytes: {
+        "job0": provider.log,
+        "job2": provider.log,
+    }
+    _run, _provider, results = analyze_run("42", load_config(environ={}), [])
+    assert provider.fetched == ["job1"]
+    assert [r.job.name for r in results] == names and all(r.job.log == provider.log for r in results)
+
+
+def test_jobs_that_failed_come_before_the_ones_cancelled_with_them(monkeypatch):
+    """Fail-fast cancels a failure's siblings: the failure is briefed first and wins the job cap."""
+    jobs = [
+        Job(id="1", name="test (linux)", status="cancelled", started_at="2024-01-01T00:00:00Z"),
+        Job(id="2", name="test (mac)", status="failed", started_at="2024-01-01T00:01:00Z"),
+        Job(id="3", name="test (win)", status="cancelled", started_at="2024-01-01T00:02:00Z"),
+        Job(id="4", name="lint", status="failed", started_at="2024-01-01T00:03:00Z"),
+    ]
+    provider = _FakeProvider(jobs, support.script_log("github", support.FAIL))
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    cfg = load_config(environ={}, overrides={"analysis": {"max_jobs_analyzed": 3}})
+    assert [d.job.name for d in diagnose_run("42", cfg, [])] == ["test (mac)", "lint", "test (linux)"]
+
+
+def test_the_brief_names_the_step_the_job_failed_in(monkeypatch):
+    """From the CI system's step results when it has them, else from the step the log blames."""
+    from ci_doctor.core.models import StepResult
+
+    log = support.script_log("github", support.FAIL)
+    job = Job(id="1", name="test", status="failed", started_at="2024-01-01T00:00:00Z")
+    provider = _FakeProvider([job], log)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    [from_log] = diagnose_run("42", load_config(environ={}), [])
+    assert from_log.brief.failed_step and from_log.brief.failed_step.startswith("Run ")
+
+    job.steps = [StepResult("Checkout", False), StepResult("Unit tests", True)]
+    [from_api] = diagnose_run("42", load_config(environ={}), [])
+    assert from_api.brief.failed_step == "Unit tests"

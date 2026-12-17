@@ -28,7 +28,8 @@ ci_doctor/
     server.py       the MCP server: the same services as tools
     harness/        `ci-doctor agent install`: one module per coding agent in targets/
   service/          what each command or tool does, with no terminal in it: analyze,
-                    brief, deliver, matchers, setup, report
+                    logs (reading a job's log), brief, fit (one run budget), deliver,
+                    matchers, setup, report
   config/           schemas/ (§2.2), defaults.yml, the layered loader, dump, edit,
                     files (which files are read, which one is edited)
   core/             provider-neutral: models, ports, attribution (pure), denoise,
@@ -167,8 +168,11 @@ imports the MCP SDK.
   (`service/brief.py`): the settled phase, the budgeted excerpt, the matchers behind
   it and the analyst instructions, redacted. *Explain* turns a brief into a `Report`.
   `ci-doctor analyze` runs both, `llm/report.py` building its prompt from the brief;
-  the `analyze_run` tool runs only the first and returns the brief, so the agent and
-  the configured LLM are shown the same data. No client is built on this path
+  the `analyze_run` tool runs only the first and returns the briefs, so the agent and
+  the configured LLM are shown the same data, except that the agent sees every brief
+  of a run at once: `service/fit.py` fits them into one budget (matrix duplicates and
+  jobs cancelled after another failed lose their excerpt), and the agent's
+  instructions are `llm/prompts/brief.agent*.txt`. No client is built on this path
   (invariant #12).
 - **A new model step follows the same shape:** an input model in `service/`, built and
   redacted in one place and knowing nothing of prompts; a prompt in `llm/` built from
