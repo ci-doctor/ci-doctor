@@ -70,9 +70,4 @@ fig.text(0.05, 0.855, "74 real failed GitHub Actions runs · Claude Code with an
 fig.text(0.05, 0.012, "Also 3–4× cheaper per run in every size band. Same model, prompt and limits in both arms; "
          "answers judged against hand-reviewed references.", fontsize=10, color=MUTED)
 
-fig.text(0.818, 0.60, "Why it isn't smooth", fontsize=11, color=INK, fontweight="bold")
-fig.text(0.818, 0.585, "Results depend on which\nmatchers fire and on the\nlogs themselves. This is\n74 runs from public\n"
-         "GitHub repos; the ≥ 20 MB\nband has only 7 cases.\nYour logs, your numbers.",
-         fontsize=10, color=MUTED, va="top", linespacing=1.45)
-
 fig.savefig(Path(__file__).with_name("benchmark.png"), facecolor=BG)

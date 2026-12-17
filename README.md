@@ -97,6 +97,11 @@ and about 1 minute.
   <img src="assets/benchmark.png" alt="Minutes of agent time per correct diagnosis by log size: without ci-doctor 1.7–5.4, with it 0.4–1.2; root cause right 71–90% vs 92–100%" width="860">
 </p>
 
+> [!NOTE]
+> Results depend on the matchers that fire and on the logs themselves. This is a sample of 74 failed
+> runs from public GitHub repos, so each log-size band holds only 7–19 cases. That is why the curves
+> are not smooth. Your own logs and matchers will give your own numbers.
+
 **What that means for a team.** At 40 failed pipelines a day, the paired per-run savings
 (−107 s and −$0.028 on average) add up to **about 70 minutes of agent time a day**, with fewer
 dead-end sessions to babysit, and a CI-debugging token bill cut to under a third. With the LLM
