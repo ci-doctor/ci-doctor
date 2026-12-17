@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="ci-doctor turning a 7 MB numpy CI log into the 4 failing assertions in about a second" width="820">
+  <img src="assets/demo.gif" alt="Claude Code with ci-doctor explaining a real failed numpy CI run: root cause, evidence and fix in 27 seconds" width="860">
 </p>
 
 ---
@@ -69,18 +69,6 @@ ci-doctor --write-to .ci-doctor.yml matchers add official/all  # choose what to 
 export CI_DOCTOR_GITHUB_TOKEN=...                              # read-only token, for live runs
 ```
 
-### Or in CI: one step, runs only when the pipeline fails
-
-```yaml
-# GitHub Actions
-permissions: { actions: read, contents: read, pull-requests: write }
-steps:
-  - uses: ci-doctor/ci-doctor@master     # or pin a release tag
-    with:
-      post-pr-note: 'true'               # the diagnosis lands on the PR
-```
-
-GitLab, the Docker image and all the options: [Use it in CI](#use-it-in-ci).
 **No LLM key needed:** the deterministic report works out of the box.
 
 ## What it saves you
@@ -106,8 +94,7 @@ right 71% of the time and needs about 5 minutes per correct answer; with ci-doct
 and about 1 minute.
 
 <p align="center">
-  <img src="assets/benchmark-accuracy.png" alt="Root cause right by log size: with ci-doctor 92–100% in every band, without it drops to 71% above 5 MB" width="49%">
-  <img src="assets/benchmark-time.png" alt="Minutes per correct diagnosis by log size: without ci-doctor 1.7–5.4, with it 0.4–1.2" width="49%">
+  <img src="assets/benchmark.png" alt="Minutes of agent time per correct diagnosis by log size: without ci-doctor 1.7–5.4, with it 0.4–1.2; root cause right 71–90% vs 92–100%" width="860">
 </p>
 
 **What that means for a team.** At 40 failed pipelines a day, the paired per-run savings
@@ -139,8 +126,7 @@ turned off, the deterministic report costs **zero tokens**.
 | **Air-gapped** | Self-contained Docker image or offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
 | **No telemetry** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure. |
 | **Bring your own model, or none** | Self-hosted vLLM / Ollama / any OpenAI-compatible endpoint, Anthropic, Azure, Bedrock, Vertex, Groq, Mistral, Cohere, xAI. Or no LLM at all. |
-| **Read-only** | Never edits code, commits, or opens MRs. The token needs read access only (plus PR write if you want the comment). |
-| **Can't break your pipeline** | Exits 0 once analysis starts, so it never changes a pipeline's status or hides the real failure. |
+| **Read-only** | Never edits code, commits, or opens MRs. The token needs read access only. |
 | **Secrets stay secret** | Redacted from the prompt *and* the report, round-trip tested. |
 | **Enterprise CI** | GitHub Enterprise, self-hosted GitLab, custom CA bundles, `HTTPS_PROXY` / `NO_PROXY`. |
 
@@ -174,7 +160,7 @@ acquire → segment → attribute → denoise → extract → budget → (LLM) �
 5. **LLM (optional)** explains the cause *within* the already-decided phase, returning a
    validated JSON report. Disabled or unreachable → deterministic report instead.
 6. **Render / deliver** to the terminal, `report.md`/`report.json` (with a self-contained
-   `handoff_prompt` for a coding agent), and one idempotent MR/PR note.
+   `handoff_prompt` for a coding agent).
 
 When a pipeline has several failed jobs, the report is framed as a pipeline: a header with a
 code-vs-infra triage count, then each job under its own separator, in the order they ran.
@@ -223,9 +209,6 @@ only the `matchers:` block; the CI system and the repository are never touched.
 # Replay a captured log: no CI, no token, no LLM. The log's own framing says which CI produced it.
 ci-doctor analyze failing-job.log
 
-# Against a live pipeline (reads $CI_PIPELINE_ID etc. inside CI):
-ci-doctor analyze "$CI_PIPELINE_ID"
-
 # From your laptop, in a clone: the repo is taken from `git remote origin`
 # (with a warning) when GITHUB_REPOSITORY / CI_PROJECT_ID isn't set:
 ci-doctor analyze 18234567890
@@ -235,48 +218,6 @@ With no matchers selected a run exits 1: add some first with `ci-doctor matchers
 `ci-doctor config` prints the effective config; `--diff` shows only what your layers changed,
 `--schema` emits the JSON Schema. Full CLI and config reference on the
 [documentation site](https://docs.cidoc.dev).
-
-## Use it in CI
-
-**GitHub Actions**: one step; `run-id` defaults to the run that just failed:
-
-```yaml
-permissions: { actions: read, contents: read, pull-requests: write }
-steps:
-  - id: doctor
-    uses: ci-doctor/ci-doctor@master   # or pin a release tag
-    with:
-      post-pr-note: 'true'
-  - if: steps.doctor.outputs.is-infra-not-code == 'true'
-    run: echo "::notice::Infrastructure, not the change."
-```
-
-Outputs `phase`, `category`, `confidence`, `is-infra-not-code`, and the two report
-paths, so a workflow can branch on the verdict. Inputs, PR comments and GitHub
-Enterprise are on the [action page](https://docs.cidoc.dev/cicd/github/);
-the full workflow is in
-[examples/github-actions.example.yml](https://github.com/ci-doctor/ci-doctor/blob/master/examples/github-actions.example.yml).
-
-**GitLab** (`.gitlab-ci.yml`): runs only on failure, exits 0 once analysis starts:
-
-```yaml
-ci-doctor:
-  stage: .post
-  image: registry.internal.example.com/ci-doctor:latest
-  rules:
-    - when: on_failure
-  allow_failure: true
-  variables:
-    CI_DOCTOR_CI: "gitlab"          # the default is github
-    CI_DOCTOR_GITLAB_TOKEN: "$CI_DOCTOR_TOKEN"
-  script:
-    - ci-doctor analyze "$CI_PIPELINE_ID"
-  artifacts:
-    when: always
-    paths: [report.md, report.json]
-```
-
-Both providers have a complete, commented workflow in [`examples/`](https://github.com/ci-doctor/ci-doctor/tree/master/examples/).
 
 ## Air-gapped / offline
 
@@ -356,8 +297,7 @@ deterministic report instead of failing.
 
 ## Documentation
 
-**[docs.cidoc.dev](https://docs.cidoc.dev)**: overview, requirements, configuration, usage, the
-GitHub Action, and CI/CD examples. Source in
+**[docs.cidoc.dev](https://docs.cidoc.dev)**: overview, requirements, configuration and usage. Source in
 [`docs/site/`](https://github.com/ci-doctor/ci-doctor/tree/master/docs/site) (Astro); `mise run docs` previews it locally.
 
 Start with **[Concepts](https://docs.cidoc.dev/concepts/)**: the pipeline end to end, what each

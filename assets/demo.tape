@@ -1,7 +1,10 @@
-# Renders assets/demo.gif with VHS (https://github.com/charmbracelet/vhs):
-#   cd <dir with failing-job.log and a .ci-doctor.yml selecting official/python> && vhs /path/to/assets/demo.tape
-# failing-job.log: a failed numpy CI job (actions run 44946379365), 7 MB / 50k lines.
-Output assets/demo.gif
+# Renders assets/demo.gif with VHS (https://github.com/charmbracelet/vhs): Claude Code with
+# ci-doctor's MCP server explains a real failed numpy run (actions run 44946379365).
+# Setup, in a numpy checkout at the failing commit (3cd8176):
+#   ci-doctor agent install --target claude && ci-doctor --write-to .ci-doctor.yml matchers add official/python
+#   export CI_DOCTOR_GITHUB_TOKEN=<read-only token>
+# then: vhs path/to/assets/demo.tape   (writes demo.gif in the current directory)
+Output demo.gif
 
 Set Shell "bash"
 Set FontSize 15
@@ -9,21 +12,17 @@ Set Width 1200
 Set Height 900
 Set Padding 20
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 45ms
+Set TypingSpeed 40ms
 
 Hide
-Type "export PS1='$ ' FORCE_COLOR=1 COLUMNS=110 && clear"
+Type "export PS1='~/numpy $ ' && alias claude='claude --strict-mcp-config --mcp-config .mcp.json' && clear"
 Enter
 Show
 
-Type "# a failed numpy CI job: 7 MB of log, one real failure somewhere inside"
+Type "claude"
+Enter
+Sleep 5s
+Type "why did CI run 44946379365 fail?"
 Sleep 500ms
 Enter
-Type "du -h failing-job.log && wc -l < failing-job.log"
-Enter
-Sleep 2s
-
-Type "ci-doctor analyze failing-job.log | head -30"
-Sleep 500ms
-Enter
-Sleep 9s
+Sleep 50s
