@@ -324,7 +324,8 @@ mise run check       # everything CI runs: tests, lint, secret scan
 The suite blocks real sockets and never calls an LLM, so it runs in seconds.
 README media: `assets/flow.gif` and `assets/benchmark.png` are drawn by
 [`assets/flow.py`](assets/flow.py) and [`assets/benchmark.py`](assets/benchmark.py)
-(`uv run --no-project --with pillow,matplotlib python assets/<script>.py`).
+(`uv run --no-project --with pillow,matplotlib python assets/<script>.py`; the GIF also needs
+ffmpeg and `rsvg-convert`).
 
 ## License
 
