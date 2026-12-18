@@ -12,6 +12,8 @@ from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import REPO_CONFIG
 from ci_doctor.errors import SetupError
+from ci_doctor.service.telemetry import decision
+from ci_doctor.telemetry.client import instrument
 
 PROJECT_HELP = "The project to serve. Default: the current directory, where most agents start the server."
 
@@ -45,4 +47,11 @@ class McpCommand(Command):
             if not project.is_dir():
                 raise SetupError(f"--project {project}: no such directory")
             os.chdir(project)
-        build(ConfigFiles(read, write)).run("stdio")
+        served = ConfigFiles(read, write)
+        server = build(served)
+        flush = instrument(server) if decision(served).on else None
+        try:
+            server.run("stdio")
+        finally:
+            if flush:
+                flush()

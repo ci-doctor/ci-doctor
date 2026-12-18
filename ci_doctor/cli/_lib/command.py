@@ -52,6 +52,9 @@ def _exit_one_on_failure(run: Callable[..., None]) -> Callable[..., None]:
         except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
             log.error(f"internal error: {type(exc).__name__}: {exc}")
             raise typer.Exit(1) from None
+        from ci_doctor.cli.telemetry.on import offer  # here, not at the top: it imports this module
+
+        offer()
 
     return guarded
 

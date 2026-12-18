@@ -15,7 +15,7 @@
   <img alt="PyPI: ci-doctorr" src="https://img.shields.io/pypi/v/ci-doctorr?label=pypi%20%C2%B7%20ci-doctorr&color=3776AB">
   <img alt="Works with 9 coding agents" src="https://img.shields.io/badge/agents-Claude%20Code%20·%20Cursor%20·%20Codex%20·%20+6-8b5cf6">
   <img alt="GitHub & GitLab" src="https://img.shields.io/badge/CI-GitHub%20·%20GitLab-fc6d26">
-  <img alt="Air-gapped" src="https://img.shields.io/badge/air--gapped-no%20telemetry-2dd4bf">
+  <img alt="Air-gapped, telemetry opt-in" src="https://img.shields.io/badge/air--gapped-telemetry%20opt--in-2dd4bf">
   <img alt="Read-only" src="https://img.shields.io/badge/read--only-never%20edits%20code-1f6feb">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
@@ -129,7 +129,7 @@ turned off, the deterministic report costs **zero tokens**.
 | | |
 |---|---|
 | **Air-gapped** | Offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
-| **No telemetry** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure. |
+| **Telemetry only if you opt in** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure, plus [anonymous MCP usage events](#telemetry) once you say yes. |
 | **Bring your own model, or none** | Self-hosted vLLM / Ollama / any OpenAI-compatible endpoint, Anthropic, Azure, Bedrock, Vertex, Groq, Mistral, Cohere, xAI. Or no LLM at all. |
 | **Read-only** | Never edits code, commits, or opens MRs. The token needs read access only. |
 | **Secrets stay secret** | Redacted from the prompt *and* the report, round-trip tested. |
@@ -234,8 +234,8 @@ are on the docs site for [GitHub Actions](https://docs.cidoc.dev/cicd/github/) a
 ## Air-gapped / offline
 
 ci-doctor makes no network calls except to the GitLab/GitHub and LLM endpoints you
-configure and the matcher registries you declare: no telemetry, no update checks, no
-model or schema downloads. Registries are read on every run, with no cache: clone one
+configure and the matcher registries you declare: no update checks, no model or schema
+downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). Registries are read on every run, with no cache: clone one
 inside the network and point `matchers.registries` at the local path. Build once where
 there is internet, then ship inside:
 
@@ -297,6 +297,20 @@ optional throughout: disabled, unconfigured or unreachable, ci-doctor emits the
 deterministic report instead of failing.
 
 </details>
+
+## Telemetry
+
+Off until you say yes. With your consent, the MCP server sends anonymous usage events:
+which tool ran, how long it took and whether it failed, and your coding agent's name,
+version and model. Never arguments, results, logs, code, names, or anything about you. It
+never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
+`.ci-doctor.yml` can say no for everyone, but only you can say yes:
+
+```sh
+ci-doctor telemetry on | off     # your answer; `telemetry schema` lists every field
+```
+
+What is sent, an example event and where it goes: [docs.cidoc.dev/reference/telemetry](https://docs.cidoc.dev/reference/telemetry/).
 
 ## Documentation
 

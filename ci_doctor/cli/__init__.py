@@ -18,6 +18,7 @@ from ci_doctor.cli.matchers import app as matchers_app
 from ci_doctor.cli.mcp import McpCommand
 from ci_doctor.cli.registry import app as registry_app
 from ci_doctor.cli.report import ReportCommand
+from ci_doctor.cli.telemetry import app as telemetry_app
 
 COMMANDS: Sequence[Command] = [AnalyzeCommand(), ConfigCommand(), ReportCommand(), McpCommand()]
 
@@ -27,6 +28,7 @@ app.add_typer(matchers_app, name="matchers")
 app.add_typer(registry_app, name="registry")
 app.add_typer(cache_app, name="cache")
 app.add_typer(agent_app, name="agent")
+app.add_typer(telemetry_app, name="telemetry")
 
 
 def _version_callback(value: bool) -> None:

@@ -73,6 +73,7 @@ export const nav: NavSection[] = [
       { href: '/reference/configuration/', label: 'Configuration', blurb: 'How the five layers combine, the env-var form, LLM backends, and every key.' },
       { href: '/reference/matcher-format/', label: 'Matcher format v1', blurb: 'Every key of a schema 1 matcher file: outputs, variants, match nodes, templates, windows, limits.' },
       { href: '/reference/registry/', label: 'Hosting a registry', blurb: 'The registry layout, fixtures, verify and index, and where to host it.' },
+      { href: '/reference/telemetry/', label: 'Telemetry', blurb: 'Opt-in, anonymous MCP usage events: what is sent, an example, and how to turn it off.' },
     ],
   },
 ];

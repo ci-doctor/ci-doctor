@@ -118,7 +118,11 @@ output:
 
 redaction:
   enabled: true
-  extra_patterns: []             # additional regexes to scrub`;
+  extra_patterns: []             # additional regexes to scrub
+
+telemetry:                       # anonymous MCP usage events; see Telemetry
+  enabled: null                  # true (only in your user config or env), false, or unset: nothing sent
+  contract: 1                    # the event list version a yes covers; telemetry on writes it`;
 ---
 
 <Base title="Configuration">
