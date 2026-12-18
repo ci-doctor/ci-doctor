@@ -75,7 +75,7 @@ examples/           .gitlab-ci.yml + GitHub Actions workflows
 | A matcher / language pack | a matchers registry, not this repo | **Data, not code.** See §5.1. |
 | A way to fetch a registry | `matchers/registry/transports/<name>.py` | One line in `TRANSPORTS`; bounded and contained. |
 | A tunable value | `config/schemas/<key>.py` (scalar) or `defaults.yml` (data) | Prefer a config knob over a hardcoded pattern. |
-| A telemetry field | `telemetry/events.py`, the Worker's list in `telemetry/worker/worker.ts`, and the docs field list | Closed vocabulary only. A new *kind* of data bumps `CONTRACT`, which asks everyone again. |
+| A telemetry field | `telemetry/events.py`, the docs field list, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A new *kind* of data bumps `CONTRACT`, which asks everyone again. |
 
 `core/` imports only `core.ports` abstractions. Adapters implement them.
 

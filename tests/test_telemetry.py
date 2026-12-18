@@ -2,13 +2,11 @@
 
 import json
 import platform
-import re
 import subprocess
 import sys
 import types
 import typing
 from enum import Enum
-from pathlib import Path
 
 import pytest
 import yaml
@@ -21,8 +19,6 @@ from ci_doctor.service import telemetry as service
 from ci_doctor.telemetry import events
 from ci_doctor.telemetry.consent import Answer, State, decide
 from tests.support import invoke
-
-WORKER = Path(__file__).parents[1] / "telemetry" / "worker" / "worker.ts"
 
 
 @pytest.fixture(autouse=True)
@@ -151,18 +147,6 @@ def test_no_event_field_is_free_text():
             ):
                 free.append(f"{where}: {kind}")
     assert free == []
-
-
-def _worker_set(name):
-    source = WORKER.read_text(encoding=ENCODING)
-    body = re.search(rf"const {name} = new Set\(\[(.*?)\]\);", source, re.S).group(1)
-    return set(re.findall(r'"([^"]+)"', body))
-
-
-def test_the_worker_accepts_exactly_the_contract():
-    """Client and Worker change in one PR: a field one side lacks is lost data or a leak."""
-    assert _worker_set("EVENTS") == events.EVENTS
-    assert _worker_set("PROPERTIES") == events.PROPERTIES
 
 
 @pytest.mark.parametrize(
@@ -337,11 +321,12 @@ def test_show_prints_only_what_the_contract_allows():
 
 
 def test_schema_covers_every_event():
-    """`telemetry schema` documents each of our events and PostHog's fields we keep."""
+    """`telemetry schema` documents each event, and lists every name the endpoint lets through."""
     doc = json.loads(invoke("telemetry", "schema").stdout)
     assert doc["contract"] == events.CONTRACT
     assert set(doc["events"]) == {m.name for m in events.OURS}
     assert set(doc["posthog"]) == events.POSTHOG
+    assert doc["accepts"] == {"events": sorted(events.EVENTS), "properties": sorted(events.PROPERTIES)}
 
 
 @pytest.fixture

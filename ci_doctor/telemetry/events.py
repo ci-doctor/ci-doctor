@@ -1,8 +1,9 @@
 """The telemetry contract: every event and field ci-doctor may send, and nothing else (invariant #13).
 
 Every value is closed: a literal, an enum, a bool, a rounded count, or a short word that
-matches a pattern, never free text. `tests/test_telemetry.py` fails on a free-text field
-and on any difference from the Worker's lists in `telemetry/worker/worker.ts`.
+matches a pattern, never free text; `tests/test_telemetry.py` fails on a free-text field.
+The endpoint (ci-doctor/infra, `cloudflare/workers/telemetry`) accepts exactly the names
+`schema()` lists, from a copy of `ci-doctor telemetry schema`.
 """
 
 import re
@@ -248,10 +249,11 @@ def schema() -> dict:
     """The contract as JSON Schema: our events, the fields on every event, and PostHog's we keep.
 
     Returns:
-        The document `telemetry schema` prints.
+        The document `telemetry schema` prints. `accepts` is what the endpoint lets through.
     """
     return {
         "contract": CONTRACT,
+        "accepts": {"events": sorted(EVENTS), "properties": sorted(PROPERTIES)},
         "common": Common.model_json_schema(),
         "events": {model.name: model.model_json_schema() for model in OURS},
         "posthog": sorted(POSTHOG),
