@@ -2,7 +2,7 @@
 
 import fnmatch
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -36,6 +36,18 @@ def suggest(rules: Detect, paths: Iterable[str]) -> list[Suggestion]:
     Returns:
         One suggestion per bundle, in `detect.yaml` order.
     """
+    markers, counts = _scan(rules, paths)
+    detected = [b for b in rules.bundles if b in markers or b in counts]
+    found = {b: _why(markers.get(b), counts.get(b, Counter())) for b in detected}
+    for bundle in detected:
+        for implied in rules.bundles[bundle].implies:
+            found.setdefault(implied, f"implied by {bundle}")
+    found.setdefault(ALWAYS, "always")
+    return [Suggestion(b, why) for b, why in found.items()]
+
+
+def _scan(rules: Detect, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, Counter[str]]]:
+    """Each bundle's first marker file, and its files counted by suffix."""
     by_suffix: dict[str, list[str]] = {}
     for bundle, rule in rules.bundles.items():
         for ext in rule.extensions:
@@ -44,29 +56,19 @@ def suggest(rules: Detect, paths: Iterable[str]) -> list[Suggestion]:
         b: re.compile("|".join(map(fnmatch.translate, r.files))) for b, r in rules.bundles.items() if r.files
     }
     markers: dict[str, str] = {}
-    counts: Counter[tuple[str, str]] = Counter()
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
     for path in paths:
         name = PurePosixPath(path).name
         suffix = PurePosixPath(name).suffix.lower()
         for bundle in by_suffix.get(suffix, ()):
-            counts[bundle, suffix] += 1
+            counts[bundle][suffix] += 1
         for bundle, glob in globs.items():
             if bundle not in markers and glob.match(name):
                 markers[bundle] = name
-    found = {b: _why(markers.get(b), counts, b) for b in rules.bundles if b in markers or _has(counts, b)}
-    for bundle in list(found):
-        for implied in rules.bundles[bundle].implies:
-            found.setdefault(implied, f"implied by {bundle}")
-    found.setdefault(ALWAYS, "always")
-    return [Suggestion(b, why) for b, why in found.items()]
+    return markers, counts
 
 
-def _has(counts: Counter[tuple[str, str]], bundle: str) -> bool:
-    return any(b == bundle for b, _ in counts)
-
-
-def _why(marker: str | None, counts: Counter[tuple[str, str]], bundle: str) -> str:
+def _why(marker: str | None, counts: Counter[str]) -> str:
     """Evidence like `go.mod, 214 .go files`: the first marker file found, then the files by suffix."""
-    exts = sorted(ext for b, ext in counts if b == bundle)
-    files = f"{sum(counts[bundle, e] for e in exts)} {'/'.join(exts)} files" if exts else ""
+    files = f"{counts.total()} {'/'.join(sorted(counts))} files" if counts else ""
     return ", ".join(part for part in (marker, files) if part)
