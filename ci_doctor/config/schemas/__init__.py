@@ -15,6 +15,7 @@ from ci_doctor.config.schemas.llm import LLMConfig
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.config.schemas.output import OutputConfig
 from ci_doctor.config.schemas.redaction import RedactionConfig
+from ci_doctor.config.schemas.telemetry import TelemetryConfig
 
 #: Canonical URL of the published schema. A `.ci-doctor.yml` points its
 #: `# yaml-language-server: $schema=` comment here to get editor completion.
@@ -61,6 +62,9 @@ class Config(Strict):
     denoise: DenoiseConfig = Field(default_factory=DenoiseConfig, description="Log cleanup.")
     output: OutputConfig = Field(default_factory=OutputConfig, description="Report destinations.")
     redaction: RedactionConfig = Field(default_factory=RedactionConfig, description="Secret scrubbing.")
+    telemetry: TelemetryConfig = Field(
+        default_factory=TelemetryConfig, description="Anonymous usage events, sent only with your consent."
+    )
 
     @property
     def scm_vendor(self) -> str:

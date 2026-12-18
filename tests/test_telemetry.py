@@ -1,0 +1,197 @@
+"""Telemetry (invariant #13): consent decides, the contract is closed, and the Worker agrees with it."""
+
+import re
+import types
+import typing
+from enum import Enum
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import BaseModel
+
+from ci_doctor.config.files import ConfigFiles
+from ci_doctor.errors import SetupError
+from ci_doctor.lib.files import ENCODING
+from ci_doctor.service import telemetry as service
+from ci_doctor.telemetry import events
+from ci_doctor.telemetry.consent import Answer, State, decide
+
+WORKER = Path(__file__).parents[1] / "telemetry" / "worker" / "worker.ts"
+
+
+@pytest.fixture(autouse=True)
+def _not_in_ci(monkeypatch):
+    """CI runners set `CI`, which turns telemetry off before anything else is read."""
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+
+
+YES = Answer("user", enabled=True, personal=True)
+
+
+@pytest.mark.parametrize(
+    ("answers", "environ", "state", "ask"),
+    [
+        ([], {}, State.OFF, True),
+        ([YES], {}, State.ON, False),
+        ([YES], {"DO_NOT_TRACK": "1"}, State.OFF, False),
+        ([YES], {"DO_NOT_TRACK": "0"}, State.ON, False),
+        ([YES], {"CI": "true"}, State.OFF, False),
+        ([YES, Answer("repo", enabled=False)], {}, State.OFF, False),
+        ([Answer("--no-telemetry", enabled=False), YES], {}, State.OFF, False),
+        ([Answer("repo", enabled=True)], {}, State.OFF, True),
+        ([Answer("repo", log=True)], {}, State.LOG, False),
+        ([YES, Answer("repo", log=True)], {}, State.LOG, False),
+        ([Answer("user", enabled=True, contract=events.CONTRACT - 1, personal=True)], {}, State.OFF, True),
+    ],
+    ids=[
+        "never-asked",
+        "personal-yes",
+        "do-not-track",
+        "do-not-track-0",
+        "ci-beats-yes",
+        "a-repo-no-beats-a-yes",
+        "flag-beats-yes",
+        "a-repo-yes-is-ignored",
+        "log-needs-no-consent",
+        "log-sends-nothing",
+        "an-old-contract-asks-again",
+    ],
+)
+def test_the_decision(answers, environ, state, ask):
+    """Every rule of `decide`, in order: every no beats every yes, and only a personal yes counts."""
+    decision = decide(answers, environ)
+    assert (decision.state, decision.ask) == (state, ask), decision.reason
+
+
+def _write(path, block):
+    path.write_text(yaml.safe_dump({"telemetry": block}), encoding=ENCODING)
+
+
+def test_only_the_user_config_and_env_can_say_yes(tmp_path, _user_config_dir):
+    """A repo's yes is ignored; the user config's or the environment's turns it on."""
+    repo = tmp_path / ".ci-doctor.yml"
+    _write(repo, {"enabled": True})
+    assert service.decision(ConfigFiles([repo]), {}).state is State.OFF
+    _write(_user_config_dir / "config.yml", {"enabled": True})
+    assert service.decision(ConfigFiles([repo]), {}).state is State.ON
+    assert service.decision(ConfigFiles([]), {"CI_DOCTOR_TELEMETRY__ENABLED": "true"}).state is State.ON
+    assert service.decision(ConfigFiles([]), {"CI_DOCTOR_TELEMETRY__ENABLED": "false"}).state is State.OFF
+
+
+def test_a_repo_no_holds_for_everyone(tmp_path, _user_config_dir):
+    """A repo can say no for everyone working in it, and status names it."""
+    repo = tmp_path / ".ci-doctor.yml"
+    _write(repo, {"enabled": False})
+    _write(_user_config_dir / "config.yml", {"enabled": True})
+    decision = service.decision(ConfigFiles([repo]), {})
+    assert decision.state is State.OFF
+    assert str(repo) in decision.reason
+
+
+def test_an_invalid_block_is_a_setup_error(_user_config_dir):
+    """A typo in `telemetry:` is reported, not read as an answer."""
+    _write(_user_config_dir / "config.yml", {"enabled": "maybe"})
+    with pytest.raises(SetupError, match="invalid telemetry config"):
+        service.decision(ConfigFiles([]), {})
+
+
+def test_a_yes_goes_to_the_user_config_whatever_write_to_says(tmp_path, _user_config_dir):
+    """A yes written anywhere else would not count, so it always lands in the user config."""
+    repo = tmp_path / ".ci-doctor.yml"
+    assert service.save(True, ConfigFiles([], repo)) == _user_config_dir / "config.yml"
+    assert not repo.exists()
+    saved = yaml.safe_load((_user_config_dir / "config.yml").read_text(encoding=ENCODING))
+    assert saved == {"telemetry": {"enabled": True, "contract": events.CONTRACT}}
+
+
+def test_a_no_goes_where_edits_go(tmp_path):
+    """`--write-to .ci-doctor.yml telemetry off` says no for the whole repo."""
+    repo = tmp_path / ".ci-doctor.yml"
+    assert service.save(False, ConfigFiles([], repo)) == repo
+    assert yaml.safe_load(repo.read_text(encoding=ENCODING)) == {"telemetry": {"enabled": False}}
+
+
+def _str_fields(model):
+    for name, field in model.model_fields.items():
+        for leaf in _leaves(field.annotation, field.metadata):
+            yield f"{model.__name__}.{name}", leaf
+
+
+def _leaves(annotation, metadata):
+    """Each scalar type inside an annotation, with the constraints on it."""
+    origin = typing.get_origin(annotation)
+    if origin is typing.Annotated:
+        inner, *extra = typing.get_args(annotation)
+        yield from _leaves(inner, [*metadata, *extra])
+    elif origin in (typing.Union, types.UnionType, list):
+        for arg in typing.get_args(annotation):
+            yield from _leaves(arg, metadata)
+    else:
+        yield annotation, metadata
+
+
+def test_no_event_field_is_free_text():
+    """A `str` must carry a pattern; anything else is a literal, an enum, a bool or a number."""
+    free = []
+    for model in (events.Common, *events.OURS):
+        for where, (kind, metadata) in _str_fields(model):
+            if kind is str and not any(getattr(m, "pattern", None) for m in metadata):
+                free.append(where)
+            elif not (
+                kind in (str, int, bool, type(None))
+                or typing.get_origin(kind) is typing.Literal
+                or (isinstance(kind, type) and issubclass(kind, Enum))
+            ):
+                free.append(f"{where}: {kind}")
+    assert free == []
+
+
+def _worker_set(name):
+    source = WORKER.read_text(encoding=ENCODING)
+    body = re.search(rf"const {name} = new Set\(\[(.*?)\]\);", source, re.S).group(1)
+    return set(re.findall(r'"([^"]+)"', body))
+
+
+def test_the_worker_accepts_exactly_the_contract():
+    """Client and Worker change in one PR: a field one side lacks is lost data or a leak."""
+    assert _worker_set("EVENTS") == events.EVENTS
+    assert _worker_set("PROPERTIES") == events.PROPERTIES
+
+
+@pytest.mark.parametrize(
+    ("n", "rounded"), [(0, 0), (7, 7), (99, 99), (6843, 6800), (155, 160), (1_234_567, 1_200_000)]
+)
+def test_counts_keep_two_significant_figures(n, rounded):
+    """Counts are rounded so exact sizes don't leave, small ones kept as they are."""
+    assert events.two_figures(n) == rounded
+
+
+@pytest.mark.parametrize(
+    ("value", "known"),
+    [
+        ("claude-opus-5-5", "claude-opus-5-5"),
+        ("anthropic/Claude-Sonnet-5-5", "claude-sonnet-5-5"),
+        ("qwen2.5-coder:32b", "qwen2.5-coder"),
+        ("acme-internal-v2", "other"),
+        ("/home/me/model.gguf", "other"),
+        (None, "other"),
+    ],
+)
+def test_an_unknown_model_is_other(value, known):
+    """A model is named only when it is a known family, without provider or tag."""
+    assert events.known_model(value) == known
+
+
+def test_versions_and_clients_are_kept_only_when_known():
+    """Anything that is not a version number, or a harness we know, is `other`."""
+    assert events.known_version("2.1.0") == "2.1.0"
+    assert events.known_version("2.1.0 (Claude Code)") == "other"
+    assert events.known_client("claude-code", {"claude-code"}) == "claude-code"
+    assert events.known_client("my-laptop-agent", {"claude-code"}) == "other"
+
+
+def test_every_model_in_the_contract_is_an_event():
+    """Each of our models names an event the Worker accepts."""
+    assert all(issubclass(m, BaseModel) and m.name in events.EVENTS for m in events.OURS)
