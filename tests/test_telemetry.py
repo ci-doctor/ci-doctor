@@ -25,6 +25,7 @@ def _not_in_ci(monkeypatch):
     """CI runners set `CI`, which turns telemetry off before anything else is read."""
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    monkeypatch.setattr(client, "_analytics", None)  # `instrument` sets it; no test leaks it
 
 
 def _write(path, block):
@@ -163,6 +164,69 @@ def test_sigterm_still_sends_what_is_queued(monkeypatch, _user_config_dir):
     assert invoke("mcp").exit_code == 0
     assert flushed == [True]
     assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_each_failed_job_sends_a_brief_in_the_tool_calls_session(sent, tmp_path, monkeypatch, fx_registry):
+    """`analyze_run` sends one `brief` per job: enums, counts and official ids, never the excerpt."""
+    from tests.test_mcp import _wire
+
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / ".ci-doctor.yml"
+    config.write_text(
+        yaml.safe_dump({"matchers": {"registries": {"fx": str(fx_registry)}, "include": ["fx/pytest"]}})
+    )
+    _wire(monkeypatch, config, names="ab")
+    server = build(ConfigFiles([], config))
+    flush = client.instrument(server)
+
+    async def call():
+        async with Client(server) as mcp:
+            return await mcp.call_tool("analyze_run", {"run_id": "42"})
+
+    result = anyio.run(call)
+    flush()
+    events = [event for batch in sent for event in batch["batch"]]
+    briefs = [e for e in events if e["event"] == "brief"]
+    [call_event] = [e for e in events if e["event"] == "$mcp_tool_call"]
+    assert [b["properties"]["evidence"] for b in briefs] == ["full", "duplicate"]  # b is a's matrix twin
+    assert {b["distinct_id"] for b in briefs} == {call_event["distinct_id"]}
+    props = briefs[0]["properties"]
+    assert set(props) <= client.PROPERTIES
+    expected = {
+        "ci": "github",
+        "phase": "script",
+        "reason": "script_failure",
+        "coverage": "specific",
+        "fired": [],  # fx is not the official registry: counted, never named
+        "custom_fired": 1,
+        "evidence": "full",
+    }
+    assert {k: props[k] for k in expected} == expected
+    assert props["evidence_tokens"] > 0
+    assert "assert 1 == 2" not in json.dumps(events)
+    assert not result.is_error
+
+
+def test_report_does_nothing_while_telemetry_is_off():
+    """No instrumented server: the properties aren't even built."""
+    client.report("brief", lambda: pytest.fail("built while off"))
+
+
+@pytest.mark.parametrize(
+    ("roles", "expected"),
+    [(["tool", "wrapper"], "specific"), (["wrapper", "fallback"], "generic"), ([], "none")],
+)
+def test_coverage(roles, expected):
+    """The best role that fired decides."""
+    from ci_doctor.engine import Output
+
+    assert service.coverage([Output(f"x/{r}", r) for r in roles]) == expected
+
+
+@pytest.mark.parametrize(("n", "rounded"), [(0, 0), (7, 7), (42, 42), (6843, 6800), (155, 160)])
+def test_two_figures(n, rounded):
+    """Two significant figures: enough for percentiles, too coarse to pick out one log."""
+    assert service.two_figures(n) == rounded
 
 
 @pytest.mark.parametrize(
