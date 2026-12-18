@@ -138,7 +138,8 @@ const section = nav.find((s) => s.href === "/concepts/")!;
             a broken setup, caught before analysis, exits 1.
         </li>
         <li>
-            No telemetry, no update checks. The only hosts it reaches are your CI
+            No update checks, and no <a href={url("/reference/telemetry/")}>telemetry</a>
+            unless you say yes. Otherwise the only hosts it reaches are your CI
             provider, your LLM, and the matcher registries you declare.
         </li>
         <li>

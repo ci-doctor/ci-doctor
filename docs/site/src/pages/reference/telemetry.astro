@@ -1,0 +1,145 @@
+---
+import { Code } from "astro:components";
+import Base from "../../layouts/Base.astro";
+import { url } from "../../lib/url";
+
+const commands = `ci-doctor telemetry on       # say yes: saved in your user config
+ci-doctor telemetry off      # say no
+ci-doctor --write-to .ci-doctor.yml telemetry off   # no, for everyone working on this repo
+ci-doctor telemetry schema   # every event and field that can be sent, as JSON
+DO_NOT_TRACK=1 ci-doctor ...  # off for this shell, whatever any config says`;
+
+const example = `{
+  "event": "$mcp_tool_call",
+  "distinct_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
+  "options": { "process_person_profile": false },
+  "properties": {
+    "$mcp_tool_name": "analyze_run",
+    "$mcp_duration_ms": 1843.2,
+    "$mcp_is_error": false,
+    "$mcp_client_name": "claude-code",
+    "$mcp_client_version": "2.1.0",
+    "$mcp_llm_model": "claude-opus-5-5",
+    "$mcp_llm_model_source": "self_reported",
+    "$mcp_server_name": "ci-doctor",
+    "$mcp_server_version": "0.4.0",
+    "$mcp_protocol_version": "2026-07-28",
+    "$mcp_source": "posthog_mcp_analytics",
+    "$lib": "posthog-python-mcp",
+    "$lib_version": "8.18.0",
+    "$python_version": "3.13.5",
+    "$os": "Linux",
+    "$geoip_disable": true,
+    "contract": 1
+  }
+}`;
+
+const config = `telemetry:
+  enabled: true      # true, false, or unset (never asked: nothing is sent)
+  contract: 1        # the event list version the yes was for; telemetry on writes it`;
+---
+
+<Base
+    title="Telemetry"
+    description="What ci-doctor's MCP server can send with your consent, how you are asked, how to turn it off, and an example event."
+>
+    <h1>Telemetry</h1>
+    <p class="lead">
+        ci-doctor can send anonymous usage events from its MCP server, to learn how coding
+        agents use it. It is off until you say yes, never runs in CI, and never sends
+        logs, code, names, arguments or results.
+    </p>
+
+    <h2>What is sent</h2>
+    <p>
+        Only the MCP server (<code>ci-doctor mcp</code>) sends events, one per protocol
+        call: <code>$mcp_initialize</code>, <code>$mcp_tools_list</code> and
+        <code>$mcp_tool_call</code>. A tool call carries:
+    </p>
+    <ul>
+        <li>which tool ran, how long it took, and whether it failed;</li>
+        <li>your coding agent's name and version, and the model it reports;</li>
+        <li>the ci-doctor, Python, OS and MCP protocol versions.</li>
+    </ul>
+    <p>
+        A model is kept only when it belongs to a known family (Claude, GPT, Gemini, Qwen,
+        Llama, ...); any other name, a fine-tune's say, is sent as <code>other</code>. The
+        same goes for an agent name or version that isn't one short word.
+    </p>
+
+    <h2>What is never sent</h2>
+    <ul>
+        <li>Tool arguments and results: no run IDs, branches, commits or users, no evidence.</li>
+        <li>Error messages: only whether a call failed.</li>
+        <li>Logs, code, file, repo or project names.</li>
+        <li>Anything about you: no account, no lasting ID, no IP address, no location.</li>
+        <li>Anything from the CLI: <code>analyze</code>, <code>report</code> and the rest send nothing.</li>
+    </ul>
+
+    <h2>An example event</h2>
+    <p>
+        A <code>$mcp_tool_call</code> as it leaves your machine. <code>distinct_id</code> is
+        random for each server session and never stored, so two sessions can't be linked
+        to each other or to you.
+    </p>
+    <Code code={example} lang="json" theme="github-dark" />
+    <p>
+        <code>ci-doctor telemetry schema</code> prints every event and field name that can
+        be sent. Anything else is dropped twice: by ci-doctor before sending, and by the
+        endpoint on arrival.
+    </p>
+
+    <h2>How you are asked</h2>
+    <p>
+        After a command you run in a terminal succeeds, ci-doctor explains what is sent and
+        asks once: <em>Send anonymous usage events?</em> Enter means no, and Ctrl-C writes
+        nothing. You are not asked in CI, from a script, from the MCP server, after a
+        failed command, or once you have answered. <code>ci-doctor telemetry on</code>
+        says yes without the question.
+    </p>
+    <Code code={commands} lang="sh" theme="github-dark" />
+    <p>
+        A restart of your agents applies a change: the server reads it when it starts.
+    </p>
+
+    <h2>Who can say yes or no</h2>
+    <ul>
+        <li>
+            <strong>Any no wins.</strong> <code>DO_NOT_TRACK</code>, <code>CI</code>, or
+            <code>enabled: false</code> in any config file turns it off.
+        </li>
+        <li>
+            <strong>Only you can say yes</strong>, in your user config or with
+            <code>CI_DOCTOR_TELEMETRY__ENABLED=true</code>. A repo's
+            <code>.ci-doctor.yml</code> is shared, so it can say no for everyone working on
+            the repo, but never yes.
+        </li>
+        <li>
+            <strong>A yes covers one event list.</strong> When a new kind of data is added,
+            the list's version goes up, and a yes saved by <code>telemetry on</code> lapses:
+            you are asked again.
+        </li>
+    </ul>
+    <Code code={config} lang="yaml" theme="github-dark" />
+    <p>
+        The keys are in the <a href={url("/reference/configuration/")}>configuration</a>
+        reference.
+    </p>
+
+    <h2>Where it goes</h2>
+    <p>
+        Events go to <code>telemetry.cidoc.dev</code>, a Cloudflare Worker that forwards
+        them to PostHog's EU cloud. The Worker drops the sender's IP address and anything
+        not on the list, and it holds the only project token. Its source is public:
+        <a href="https://github.com/ci-doctor/infra/tree/master/cloudflare/workers/telemetry"
+            >ci-doctor/infra</a
+        >. A send gives up after 2 seconds and never retries, so an unreachable endpoint
+        never slows your agent down or changes a result.
+    </p>
+
+    <div class="note">
+        <strong>Air-gapped?</strong> With no yes, ci-doctor makes no connection for
+        telemetry at all: there is nothing to block. To be sure on a shared machine, set
+        <code>enabled: false</code> in your config or <code>DO_NOT_TRACK=1</code>.
+    </div>
+</Base>

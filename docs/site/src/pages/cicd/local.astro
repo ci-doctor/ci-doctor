@@ -78,7 +78,9 @@ ci-doctor config --validate`;
         </li>
     </ul>
     <p>
-        Nothing else. No telemetry, no update checks, no model downloads. The
+        Nothing else: no update checks, no model downloads, and no
+        <a href={url("/reference/telemetry/")}>telemetry</a> unless you say yes (never
+        in CI). The
         <code>official</code> registry's address,
         <code>https://matchers.cidoc.dev/</code>, is the one shipped default host,
         and you replace it as above.

@@ -90,13 +90,14 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
 
 <Base
     title="CLI"
-    description="The ci-doctor command line: analyze, config, matchers, registry, cache and mcp, their flags, exit codes, and what each log level prints."
+    description="The ci-doctor command line: analyze, config, matchers, registry, cache, mcp and telemetry, their flags, exit codes, and what each log level prints."
 >
     <h1>CLI</h1>
     <p class="lead">
         The commands: <code>analyze</code>, <code>config</code> and <code>report</code>, and
         four groups: <code>matchers</code> (what runs), <code>registry</code> (where matchers come
-        from), <code>cache</code> (the local copy) and <code>mcp</code> (coding agents). Every
+        from), <code>cache</code> (the local copy), <code>mcp</code> (coding agents) and
+        <code>telemetry</code> (opt-in usage events). Every
         command's <code>--help</code> ends with examples, and every listing takes
         <code>--json</code> for scripts. A broken setup exits 1; once analysis starts,
         the exit code is always 0.
@@ -293,6 +294,15 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         The two edit tools write only the <code>matchers:</code> block, to
         <code>./.ci-doctor.yml</code> unless <code>--write-to</code> names another file.
         Nothing else is written: no report files, no MR/PR note.
+    </p>
+
+    <h2><code>telemetry</code></h2>
+    <p>
+        <code>telemetry on</code> and <code>telemetry off</code> save your answer about
+        anonymous usage events from the MCP server; a yes always goes to your user config,
+        and <code>--write-to .ci-doctor.yml telemetry off</code> says no for a whole repo.
+        <code>telemetry schema</code> prints every event and field that can be sent. What is
+        sent, and who can say yes, is on <a href={url("/reference/telemetry/")}>Telemetry</a>.
     </p>
 
     <h2>Reporting a bug</h2>
