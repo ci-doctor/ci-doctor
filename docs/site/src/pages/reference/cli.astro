@@ -129,6 +129,25 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         </tbody>
     </table>
 
+    <h2><code>init</code></h2>
+    <p>
+        <code>ci-doctor init</code> sets ci-doctor up in a repo, one question at a time:
+    </p>
+    <ul>
+        <li>the questions of <code>agent install</code>;</li>
+        <li>whether the CI system's API token is set;</li>
+        <li>
+            whether to keep every official matcher or run only the bundles
+            <code>matchers suggest</code> finds. They are written to
+            <code>./.ci-doctor.yml</code>, or to the <code>--write-to</code> file.
+        </li>
+    </ul>
+    <p>
+        It's not asked when the repo already picked its matchers. Then comes the
+        telemetry question, if you haven't answered it yet. <code>init</code> needs a
+        terminal; a script runs the commands it's made of.
+    </p>
+
     <h2><code>analyze</code></h2>
     <Code code={cli} lang="text" theme="github-dark" />
     <p>
