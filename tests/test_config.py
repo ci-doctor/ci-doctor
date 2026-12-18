@@ -23,11 +23,11 @@ def test_defaults_load_and_validate():
     assert cfg.gitlab.base_url == "https://gitlab.com"
 
 
-def test_defaults_name_the_official_registry_and_select_nothing():
-    """ci-doctor ships no matchers: only where the official ones live."""
+def test_defaults_select_every_official_matcher():
+    """With no `include` anywhere, every official matcher runs."""
     cfg = load_config(environ={})
     assert cfg.matchers.registries == {"official": "https://matchers.cidoc.dev/"}
-    assert cfg.matchers.include == []
+    assert cfg.matchers.include == ["official/all"]
 
 
 def test_scm_defaults_to_the_ci_system(tmp_path):

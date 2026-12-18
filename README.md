@@ -47,14 +47,14 @@ diagnose failed CI runs with it.
    two r's, the command is `ci-doctor`). Reuse an existing install if `ci-doctor --version` works.
 2. Connect yourself: run `ci-doctor agent install --target auto` here. It writes the MCP server
    entry and a short instructions block for the agents it finds; it changes nothing else.
-3. Pick matchers for this project: look at the languages, test runners and build tools in
-   this repo, run `ci-doctor matchers search <term>` for each, and add what fits with
-   `ci-doctor --write-to .ci-doctor.yml matchers add <name>...` (`official/all` if unsure).
+3. Every official matcher runs by default. Only if I ask to trim them: look at the languages,
+   test runners and build tools in this repo, run `ci-doctor matchers search <term>` for each,
+   and add what fits with `ci-doctor --write-to .ci-doctor.yml matchers add <name>...`.
    Set `ci: gitlab` in .ci-doctor.yml if this project uses GitLab CI.
 4. Ask me which environment variable holds a read-only GitHub or GitLab token, and tell me to
    export it as CI_DOCTOR_GITHUB_TOKEN or CI_DOCTOR_GITLAB_TOKEN. Never print or store the token.
 5. Verify: run `ci-doctor config` and, if I have a failed run, `ci-doctor analyze <run-id>`.
-6. Finish with: what you installed, the files you wrote, the matchers you chose, the result of
+6. Finish with: what you installed, the files you wrote, the matchers that run, the result of
    the check, and that I need to restart you so the ci-doctor MCP tools load.
 ```
 
@@ -65,7 +65,6 @@ After the restart, ask it *"why did my last CI run fail?"*
 ```sh
 uv tool install ci-doctorr                                     # or: pipx install ci-doctorr
 ci-doctor agent install                                        # connect your coding agents (MCP)
-ci-doctor --write-to .ci-doctor.yml matchers add official/all  # choose what to look for
 export CI_DOCTOR_GITHUB_TOKEN=...                              # read-only token, for live runs
 ```
 
@@ -219,7 +218,7 @@ ci-doctor analyze failing-job.log
 ci-doctor analyze 18234567890
 ```
 
-With no matchers selected a run exits 1: add some first with `ci-doctor matchers add`.
+Every official matcher runs by default; `ci-doctor matchers add` narrows it to your stack.
 `ci-doctor config` prints the effective config; `--diff` shows only what your layers changed,
 `--schema` emits the JSON Schema. Full CLI and config reference on the
 [documentation site](https://docs.cidoc.dev).

@@ -3,7 +3,7 @@ import { Code } from "astro:components";
 import Base from "../../layouts/Base.astro";
 import { url } from "../../lib/url";
 
-const select = `# Pick matchers for your stack (writes .ci-doctor.yml), then check the setup:
+const select = `# Optional: run only your stack's matchers (writes .ci-doctor.yml), then check the setup:
 ci-doctor matchers add official/python
 ci-doctor config --validate`;
 
@@ -44,10 +44,10 @@ Remediation
 
     <h2>Select matchers</h2>
     <p>
-        ci-doctor ships no matchers, and a run with none selected exits 1. Add the
-        ones for the tools your jobs run from the official registry — browse them
-        at <a href="https://matchers.cidoc.dev">matchers.cidoc.dev</a>, or with
-        <code>ci-doctor matchers search</code>:
+        Every official matcher runs by default (<code>official/all</code>). To run
+        only the ones for the tools your jobs use, pick them from the official
+        registry — browse them at <a href="https://matchers.cidoc.dev">matchers.cidoc.dev</a>,
+        or with <code>ci-doctor matchers search</code>. Your list replaces the default:
     </p>
     <Code code={select} lang="bash" theme="github-dark" />
     <p>

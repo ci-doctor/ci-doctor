@@ -27,7 +27,7 @@ export CI_DOCTOR_GITHUB_TOKEN="ghp_xxxxxxxxxxxxxxxxxxxx"
         <li>
             Runs on your machine, where your coding agent calls it, or in a CI job
             that starts when a pipeline fails. It is read-only and exits 0 once analysis starts; only a broken setup (a bad
-            config, no matchers selected, an unreachable registry) exits 1.
+            config, an empty matchers list, an unreachable registry) exits 1.
         </li>
     </ul>
 

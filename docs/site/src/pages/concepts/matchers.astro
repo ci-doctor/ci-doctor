@@ -161,7 +161,8 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
         ref to a matcher or a bundle. Including a matcher includes all its outputs;
         <code>matchers.exclude</code> drops one by its dotted id. One registry is
         declared for you: <code>official</code>, at
-        <code>https://matchers.cidoc.dev/</code>. Nothing is included for you.
+        <code>https://matchers.cidoc.dev/</code>. By default <code>include</code> is
+        <code>[official/all]</code>, every official matcher; a list you set replaces it.
     </p>
     <Code code={config} lang="yaml" theme="github-dark" />
     <p>

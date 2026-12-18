@@ -31,11 +31,11 @@ const section = nav.find((s) => s.href === "/cicd/")!;
             so a typo in its config is seen.
         </li>
         <li>
-            <strong>Needs matchers selected.</strong> Commit a
+            <strong>Runs every official matcher by default.</strong> To run fewer, commit a
             <code>.ci-doctor.yml</code> with <code>matchers.include</code> (<code
                 >ci-doctor matchers add official/python</code
-            >), or set <code>CI_DOCTOR_MATCHERS__INCLUDE</code>. With none selected
-            the job exits 1 — see <a href={url("/concepts/matchers/")}>Matchers</a>.
+            >), or set <code>CI_DOCTOR_MATCHERS__INCLUDE</code>. An empty list
+            exits 1 — see <a href={url("/concepts/matchers/")}>Matchers</a>.
         </li>
         <li>
             <strong>Needs one read-scoped token</strong> to fetch the failed run's

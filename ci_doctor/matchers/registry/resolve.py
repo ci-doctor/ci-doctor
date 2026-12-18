@@ -38,8 +38,8 @@ log = logging.getLogger("ci_doctor.matchers.registry")
 INDEX_CAP = 1024 * 1024
 FILE_CAP = 64 * 1024
 EMPTY_INCLUDE = (
-    "no matchers or bundles selected. Run `ci-doctor matchers add official/<name>` "
-    "or browse https://matchers.cidoc.dev"
+    "no matchers or bundles selected: `matchers.include` is empty. Remove it to run every "
+    "official matcher, or run `ci-doctor matchers add official/<name>`"
 )
 
 

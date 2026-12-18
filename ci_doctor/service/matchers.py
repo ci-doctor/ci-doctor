@@ -46,6 +46,12 @@ class Included:
     tags: list[str]
 
 
+REPLACES_DEFAULT = (
+    "include now replaces the default official/all: only what it lists runs. "
+    "Add official/all to keep every official matcher."
+)
+
+
 @dataclass(frozen=True)
 class Skipped:
     """A ref `add` left out, and why.
@@ -66,10 +72,12 @@ class AddResult:
     Attributes:
         added: The refs written to `matchers.include`, in the order given.
         skipped: The refs that were already selected.
+        note: Set when the file's first `include` now replaces the default `official/all`.
     """
 
     added: list[str]
     skipped: list[Skipped]
+    note: str | None = None
 
 
 def search(cfg: MatchersConfig, term: str, registry: str | None = None) -> list[Hit]:
@@ -136,7 +144,8 @@ def add(files: ConfigFiles, refs: list[str]) -> AddResult:
         SetupError: On a ref no configured registry serves; nothing is then written.
     """
     cfg = files.editable().matchers
-    current = list(files.read("matchers").get("include", []))
+    own = files.read("matchers")
+    current = list(own.get("include", []))
     seen = Resolved(cache=Cache.open(cfg))
     with session(cfg) as http:
         parsed = [str(check_ref(r, cfg, http, seen)) for r in refs]
@@ -150,9 +159,10 @@ def add(files: ConfigFiles, refs: list[str]) -> AddResult:
             skipped.append(Skipped(ref, f"already included via {bundle}"))
         else:
             new.append(ref)
-    if new:
-        files.edit("matchers", lambda m: m.__setitem__("include", [*current, *new]))
-    return AddResult(new, skipped)
+    if not new:
+        return AddResult(new, skipped)
+    files.edit("matchers", lambda m: m.__setitem__("include", [*current, *new]))
+    return AddResult(new, skipped, None if "include" in own else REPLACES_DEFAULT)
 
 
 def remove(files: ConfigFiles, refs: list[str]) -> list[str]:
