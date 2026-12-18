@@ -1,7 +1,7 @@
 name: release
 
-# Every push to master with a feat/fix/BREAKING commit publishes the next beta (0.0.1bN).
-# The base version never moves; bumping it is a decision. See GUIDELINES.md §8.
+# Every push to master with a feat/fix/BREAKING commit publishes the next release candidate
+# for 1.0.0 (1.0.0rcN). The base version never moves; GA is a decision. See GUIDELINES.md §8.
 on:
   push:
     branches: [master]
@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0               # the gate reads every commit since the last tag
           persist-credentials: false   # the push authenticates as the release App
 
-      # Docs, chores and refactors ride along in the next beta instead of cutting one.
+      # Docs, chores and refactors ride along in the next rc instead of cutting one.
       - name: Is there anything to release?
         id: gate
         run: |
@@ -44,11 +44,15 @@ jobs:
           enable-cache: false
 
       # Working tree only: nothing is committed until everything below has built.
-      - name: Bump to the next beta
+      # The first run after the last beta opens the 1.0.0 cycle; every run after only counts.
+      - name: Bump to the next release candidate
         id: bump
         if: steps.gate.outputs.release == 'true'
         run: |
-          uv version --bump beta --no-sync
+          case "$(uv version --short)" in
+            *b*) uv version --bump major --bump rc --no-sync ;;  # 0.0.1b3 -> 1.0.0rc1
+            *) uv version --bump rc --no-sync ;;                 # 1.0.0rc1 -> 1.0.0rc2
+          esac
           echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
 
       - name: Build the distributions

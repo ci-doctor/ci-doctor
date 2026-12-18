@@ -239,7 +239,7 @@ invariants go on the end. The first three, and #10, are load-bearing:
     version. Pinned by the frozen Plan snapshots in `tests/engine/v1/cases/`, and by the
     `contract` CI job, which verifies the official registry at HEAD. A snapshot diff
     means a new schema version, not a new snapshot. **From the first stable release:**
-    until then (alpha and beta), format changes go into schema 1 and the snapshots are
+    until then (alpha, beta and the 1.0.0 release candidates), format changes go into schema 1 and the snapshots are
     regenerated.
 12. **The MCP server calls no model, and writes one thing.** The agent on the other
     end is the model, so `llm:` is ignored there. Stdout carries only the protocol.
@@ -608,68 +608,72 @@ spec, and the one PyPI normalises against. Not SemVer: `0.0.1a2`, never `0.0.1-a
 re-locks `uv.lock` in one step, so the two can never disagree. Never hand-edit either,
 and never create a release tag by hand — the pipeline owns both.
 
-### 8.1 Today — master ships betas, the base version stays put
+### 8.1 Today — master ships release candidates for 1.0.0
 
 Every push to `master` that carries a `feat:`, `fix:` or `BREAKING CHANGE:` commit
-publishes the next beta. Only the beta counter moves:
+publishes the next release candidate. Only the rc counter moves:
 
 ```
-0.0.1b1 → 0.0.1b2 → 0.0.1b3 → …
+1.0.0rc1 → 1.0.0rc2 → 1.0.0rc3 → …
 ```
 
-The alphas ran `0.0.1a1` to `0.0.1a21`; beta started on 2026-11-20. Until the first
-stable release the alpha-era rules still hold: no back-compat or aliases for breaking
-changes, and matcher format changes go into schema 1 (invariant #11).
+The stages so far: alphas `0.0.1a1` to `0.0.1a21`, betas from 2026-11-20 to `0.0.1b3`
+(E16, the last one), then release candidates. The first release after the last beta
+opens the cycle with `uv version --bump major --bump rc` (`0.0.1b3` → `1.0.0rc1`); every
+one after runs `uv version --bump rc`. Until 1.0.0 the alpha-era rules still hold: no
+back-compat or aliases for breaking changes, and matcher format changes go into schema 1
+(invariant #11).
 
 `.github/workflows/release.yml` does the whole thing, ordered so that a failure before
-the push leaves nothing public: `uv version --bump beta` in the working tree, `uv build`,
+the push leaves nothing public: the bump in the working tree, `uv build`,
 the config JSON Schema and the SBOM — and only then the
 `chore(release): <version> [skip ci]` commit and the `v<version>` tag, pushed to `master`
 by the `ci-doctor-release` GitHub App (the one actor the branch and tag rulesets let
 through). After that: a GitHub Release with the config JSON Schema and the SBOM
 attached, then PyPI. A push with only
-`docs:`/`chore:`/`refactor:` commits ships nothing and rides along in the next beta. The
+`docs:`/`chore:`/`refactor:` commits ships nothing and rides along in the next rc. The
 full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 
 Note what is *missing*: nothing decides how big the next version is. A commit message
-cannot move the base version, only the counter. That is deliberate — while the shape of
-the tool is still moving, `0.0.1bN` means exactly one thing ("the Nth beta"), and
-promoting it is a decision a person makes, not a side effect of typing `feat:`.
+cannot move the base version, only the counter. That is deliberate — `1.0.0rcN` means
+exactly one thing ("the Nth candidate for 1.0.0"), and declaring it GA is a decision a
+person makes after testing, not a side effect of typing `feat:`.
 
 Two consequences worth knowing:
 
 - **`pip install ci-doctorr` works anyway.** pip installs a pre-release when a project
-  has no stable release. Once a final version exists, betas need `--pre`.
+  has no stable release. Once 1.0.0 exists, release candidates need `--pre`.
 - **The GitHub Releases are not flagged as pre-releases.** `/releases/latest` resolves to
   the newest *non*-prerelease, and the config schema `$id` points through it
   (`releases/latest/download/ci-doctor.schema.json`). Flagging them would break every
   editor resolving that URL.
 
-### 8.2 Next — release candidates on master, the final release by hand
+### 8.2 Next — GA by hand, then SemVer
 
-Not built yet. Written down so the beta flow above doesn't have to be unpicked to get
-here. Two pipelines:
+Not built yet: it comes when testing says an rc is ready. Two pipelines:
 
-1. **`master`, automatic.** Bumps the base version and publishes a **release
-   candidate** — never a final version.
-2. **release, manual** (`workflow_dispatch`). Drops the pre-release suffix, tags the
-   version itself, publishes it. This is the approval gate.
+1. **`master`, automatic.** Publishes a **release candidate** — never a final version.
+2. **release, manual** (`workflow_dispatch`). Drops the pre-release suffix
+   (`uv version --bump stable`: `1.0.0rc3` → `1.0.0`), tags the version itself, publishes
+   it. This is the approval gate, and its first run is GA.
 
-One cycle, end to end:
+From 1.0.0 on, versions follow SemVer (PEP 440 versions that are also valid SemVer).
+Each cycle, end to end:
 
 | When | Command | Version |
 |---|---|---|
-| First feature after a release | `uv version --bump minor --bump rc` | `0.1.0` → `0.2.0rc1` |
-| Every push after that | `uv version --bump rc` | `0.2.0rc1` → `0.2.0rc2` → `rc3` |
-| Approved — manual run | `uv version --bump stable` | `0.2.0rc3` → `0.2.0` |
-| Next feature | `uv version --bump minor --bump rc` | `0.2.0` → `0.3.0rc1` |
+| First fix after a release | `uv version --bump patch --bump rc` | `1.0.0` → `1.0.1rc1` |
+| First feature after a release | `uv version --bump minor --bump rc` | `1.0.0` → `1.1.0rc1` |
+| First breaking change after a release | `uv version --bump major --bump rc` | `1.0.0` → `2.0.0rc1` |
+| Every push after that | `uv version --bump rc` | `1.1.0rc1` → `1.1.0rc2` → `rc3` |
+| Approved — manual run | `uv version --bump stable` | `1.1.0rc3` → `1.1.0` |
 
 The rule that makes it a cycle: **the base version moves once, when the cycle opens.**
 From then on master only increments the rc counter, however many pushes land, until the
-manual pipeline tags the final version. That tag closes the cycle; the next feature opens
-the next one.
+manual pipeline tags the final version. That tag closes the cycle; the next change opens
+the next one. From 1.0.0 the alpha-era rules end: a breaking change needs a major bump,
+and matcher format changes need a new schema version (invariant #11).
 
 Open question for whoever builds this: a `feat:` landing mid-cycle in a `fix:`-sized
-cycle (base at `0.1.1rc2`, a feature arrives). Either re-pick the base and restart at
-`rc1`, or hold the feature's bump for the next cycle. Decide it then; both are defensible,
-and the beta flow above never has to face it.
+cycle (base at `1.0.1rc2`, a feature arrives). Either re-pick the base and restart at
+`rc1`, or hold the feature's bump for the next cycle. Decide it then; both are defensible.

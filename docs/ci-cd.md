@@ -104,10 +104,10 @@ These three stay on PRs because they are cheap and name the PR that broke packag
 
 Runs on every push to `master`, but publishes only when there is something to
 publish: the `gate` step looks for a `feat`/`fix`/`BREAKING CHANGE` commit since
-the last tag. Docs and chores ride along in the next beta rather than cutting one
+the last tag. Docs and chores ride along in the next release candidate rather than cutting one
 of their own.
 
-In order, so that a failure before the push leaves nothing public: bump to the next beta
+In order, so that a failure before the push leaves nothing public: bump to the next rc
 in the working tree → build sdist and wheel → generate the config and matcher schemas →
 generate the SBOM → **commit the bump and push it with an annotated tag** (`--atomic`) →
 attest the distributions → create the GitHub Release with all assets → publish to PyPI via
@@ -116,7 +116,7 @@ Trusted Publishing.
 **A failure after the tag push** leaves the tag and bump commit public. "Re-run failed
 jobs" does not recover it — the re-run checks out the original commit and bumps again —
 so finish the remaining steps by hand from the tag (`gh release create`, `uv publish` from
-a checkout of the tag), or let the next feat/fix ship the next beta.
+a checkout of the tag), or let the next feat/fix ship the next rc.
 
 **The release App.** The push lands on a protected `master` and creates a protected `v*`
 tag, so it authenticates as the `ci-doctor-release` GitHub App, the one actor both
