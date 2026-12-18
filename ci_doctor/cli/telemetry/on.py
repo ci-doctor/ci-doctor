@@ -6,58 +6,36 @@ from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done, say
 from ci_doctor.cli._console.tui import Cancelled, interactive, yes_no
-from ci_doctor.cli._lib.command import Command, succeeded
-from ci_doctor.cli._lib.context import files, no_telemetry
+from ci_doctor.cli._lib.command import Command
+from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.service.telemetry import decision, save
-from ci_doctor.telemetry.consent import EXPLAINED, QUESTION, State
 
 log = logging.getLogger(__name__)
 
+#: What a person reads before answering; the question itself defaults to no.
+EXPLAINED = """\
+ci-doctor's MCP server can send anonymous usage events, to learn how agents use it.
+  Sent: which tool ran, how long it took and whether it failed, your coding agent's name,
+  version and model, and the ci-doctor, Python and OS versions.
+  Never sent: arguments, results, logs, code, file or repo names, or anything about you.
+  Change it any time: `ci-doctor telemetry off`. Every field: `ci-doctor telemetry schema`."""
+
 
 class OnCommand(Command):
-    """Send anonymous usage events: which tools and matchers ran, sizes and timings; never logs or code.
+    """Send anonymous usage events from the MCP server: which tools ran and how long; never logs or code.
 
-    Running it is your yes to the event list it prints. It is saved in your user config,
-    the only file where a yes counts; `ci-doctor telemetry off` takes it back.
+    Running it is your yes, saved in your user config, the only file where a yes counts.
+    `ci-doctor telemetry off` takes it back.
     """
 
     name = "on"
-    examples = (
-        "ci-doctor telemetry show   # first, to see what is sent",
-        "ci-doctor telemetry on",
-    )
+    examples = ("ci-doctor telemetry on",)
 
     @override
     def run(self) -> None:
         say(EXPLAINED)
-        self.apply(True)
-
-    @staticmethod
-    def ask() -> bool:
-        """Explain, then ask; Enter is no. Writes nothing.
-
-        Returns:
-            The answer.
-
-        Raises:
-            Cancelled: On Ctrl-C or end of input.
-        """
-        say(EXPLAINED)
-        return yes_no(QUESTION, default=False)
-
-    @staticmethod
-    def apply(yes: bool) -> None:
-        """Save the answer in the user config, and say whether it holds here.
-
-        Args:
-            yes: The answer.
-        """
-        path = save(yes, ConfigFiles([]))
-        done(f"Telemetry {'on' if yes else 'off'}, saved in {path}. Restart your agents to apply it.")
-        verdict = decision(files(), flag_off=no_telemetry())
-        if yes and verdict.state is not State.ON:
-            say(f"It stays off here: {verdict.reason}.", "yellow")
+        _apply(True)
 
 
 def offer() -> None:
@@ -65,13 +43,20 @@ def offer() -> None:
 
     Never raises, so it never changes the command's exit code; Ctrl-C writes nothing.
     """
-    if not (succeeded() and interactive()):
-        return
     try:
-        if decision(files(), flag_off=no_telemetry()).ask:
+        if interactive() and decision(files()).ask:
             say("")
-            OnCommand.apply(OnCommand.ask())
+            say(EXPLAINED)
+            _apply(yes_no("Send anonymous usage events?", default=False))
     except Cancelled:
         say("Not answered; nothing written.", "dim")
     except Exception as err:  # noqa: BLE001 - telemetry never changes a command's outcome
         log.debug(f"telemetry question skipped: {err}")
+
+
+def _apply(yes: bool) -> None:
+    """Save the answer in the user config, and say if something else keeps it off here."""
+    path = save(yes, ConfigFiles([]))
+    done(f"Telemetry {'on' if yes else 'off'}, saved in {path}. Restart your agents to apply it.")
+    if yes and not decision(files()).on:
+        say("It stays off here: DO_NOT_TRACK, CI or a config file says no.", "yellow")

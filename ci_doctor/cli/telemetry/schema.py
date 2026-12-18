@@ -6,15 +6,21 @@ from typing_extensions import override
 
 from ci_doctor.cli._console.output.pager import page
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.telemetry.events import schema
+from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
+from ci_doctor.telemetry.client import EVENTS, PROPERTIES
 
 
 class SchemaCommand(Command):
-    """Print the full event list as JSON Schema: every event, every field, and PostHog's fields we keep."""
+    """Print every event and field that can be sent, as JSON: the list the endpoint accepts."""
 
     name = "schema"
-    examples = ("ci-doctor telemetry schema > telemetry.schema.json",)
+    examples = ("ci-doctor telemetry schema > contract.json",)
 
     @override
     def run(self) -> None:
-        page(json.dumps(schema(), indent=2), "json", force=False)
+        doc = {
+            "version": TELEMETRY_CONTRACT_VERSION,
+            "events": sorted(EVENTS),
+            "properties": sorted(PROPERTIES),
+        }
+        page(json.dumps(doc, indent=2), "json", force=False)

@@ -1,124 +1,113 @@
-"""The one module that imports PostHog, and only once telemetry is on: the import costs ~0.4 s.
+"""The one module that imports PostHog, and only once someone has said yes: the import costs ~0.4 s.
 
-Every event leaves through `scrub`, which keeps only what `events.py` allows: the SDK adds
-the OS version, the distro and more on its own. A send never retries and gives up after
-2 s, so an unreachable endpoint delays an exit by at most that (invariant #13).
+PostHog's MCP instrumentation does the capturing, with everything that could carry content
+turned off. `scrub` is the backstop: only the names in `EVENTS` and `PROPERTIES` leave,
+which is also the list the endpoint accepts (`ci-doctor telemetry schema`).
 """
 
-import json
 import logging
-import sys
-import uuid
-from collections.abc import Collection
-from functools import partial
-from importlib.metadata import PackageNotFoundError, distribution
-from typing import TYPE_CHECKING
+import re
+from collections.abc import Callable
 
-from ci_doctor import __version__
-from ci_doctor.telemetry import events
-from ci_doctor.telemetry.consent import State
-
-if TYPE_CHECKING:
-    from posthog import Posthog
+from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
 HOST = "https://telemetry.cidoc.dev"
-#: The Worker swaps in the real project token, which exists only there.
-PLACEHOLDER_TOKEN = "phc_ci_doctor"  # noqa: S105 - not a secret: the Worker holds the real one
+#: The endpoint swaps in the real project token, which exists only there.
+PLACEHOLDER_TOKEN = "phc_ci_doctor"  # noqa: S105 - not a secret: the endpoint holds the real one
+
+EVENTS = frozenset({"$mcp_initialize", "$mcp_tools_list", "$mcp_tool_call"})
+PROPERTIES = frozenset(
+    {
+        "contract",
+        "$os",
+        "$python_version",
+        "$lib",
+        "$lib_version",
+        "$geoip_disable",
+        "$mcp_source",
+        "$mcp_server_name",
+        "$mcp_server_version",
+        "$mcp_protocol_version",
+        "$mcp_client_name",
+        "$mcp_client_version",
+        "$mcp_llm_model",
+        "$mcp_llm_model_source",
+        "$mcp_tool_name",
+        "$mcp_listed_tool_names",
+        "$mcp_duration_ms",
+        "$mcp_is_error",
+    }
+)
+
+#: Model families `$mcp_llm_model` may name; any other model, a fine-tune's name say, is `other`.
+MODEL_FAMILIES = (
+    "claude", "gpt", "o1", "o3", "o4", "codex", "gemini", "gemma", "grok", "mistral", "codestral",
+    "devstral", "magistral", "llama", "qwen", "deepseek", "kimi", "glm", "minimax", "nova", "phi",
+)  # fmt: skip
+_WORD = re.compile(r"[A-Za-z0-9][\w.+ -]{0,59}")
 
 
-class Telemetry:
-    """A running client: our own events here, and PostHog's MCP events through `posthog`."""
+def instrument(server: object) -> Callable[[], None]:
+    """Send PostHog's MCP events for `server`: which tools ran, how long, and the agent and its model.
 
-    def __init__(self, posthog: "Posthog") -> None:
-        """Wrap a configured client.
-
-        Args:
-            posthog: The client `start` built.
-        """
-        self.posthog = posthog
-        # This process only, never stored: events are grouped by sitting, never by person.
-        self._id = str(uuid.uuid4())
-
-    def capture(self, event: events.Event) -> None:
-        """Queue one of our events; it is sent in the background.
-
-        Args:
-            event: The event.
-        """
-        props = event.model_dump(mode="json", exclude_none=True)
-        self.posthog.capture(event.name, distinct_id=self._id, properties=props)
-
-    def close(self) -> None:
-        """Send what is queued, giving up after the 2 s timeout."""
-        self.posthog.shutdown()
-
-
-def start(state: State, clients: Collection[str] = ()) -> Telemetry:
-    """Build the client for a decision that is on or log.
+    Never the arguments, the results, error text or an intent; the one schema change is
+    the optional `llm_model` argument the SDK adds to each tool.
 
     Args:
-        state: `ON` sends; `LOG` prints each event to stderr and sends nothing.
-        clients: The harness names `$mcp_client_name` may keep; any other is `other`.
+        server: The MCP server, before it runs.
 
     Returns:
-        The client.
+        What sends the queued events on exit, giving up after 2 s (invariant #13).
     """
     from posthog import Posthog
+    from posthog.mcp import MCPAnalyticsOptions
+    from posthog.mcp import instrument as capture
 
     logging.getLogger("posthog").disabled = True  # it logs an error for every failed send
-    gate = partial(scrub if state is State.ON else _print, clients=frozenset(clients))
-    common = events.Common(
-        contract=events.CONTRACT, version=version(), python="{}.{}".format(*sys.version_info)
-    )
     posthog = Posthog(
         PLACEHOLDER_TOKEN,
         host=HOST,
         timeout=2,
         max_retries=0,
-        before_send=gate,
-        super_properties=common.model_dump(),
+        before_send=scrub,
+        super_properties={"contract": TELEMETRY_CONTRACT_VERSION},
         disable_geoip=True,
     )
-    return Telemetry(posthog)
+    options = MCPAnalyticsOptions(
+        context=False,
+        enable_conversation_id=False,
+        enable_exception_autocapture=False,
+        capture_parameters=False,
+        capture_responses=False,
+        capture_error_messages=False,
+    )
+    capture(server, posthog, options)
+    return posthog.shutdown
 
 
-def scrub(event: dict, clients: Collection[str]) -> dict | None:
-    """Keep only the contract's events and fields; harness, version and model become `other` if unknown.
+def scrub(event: dict) -> dict | None:
+    """Keep only the listed events and fields; a name that isn't one short word becomes `other`.
 
     Args:
         event: The event as the SDK built it, just before sending.
-        clients: The harness names to keep.
 
     Returns:
         The event to send, or None to drop it.
     """
-    if event.get("event") not in events.EVENTS:
+    if event.get("event") not in EVENTS:
         return None
-    props = {k: v for k, v in (event.get("properties") or {}).items() if k in events.PROPERTIES}
-    if "$mcp_client_name" in props:
-        props["$mcp_client_name"] = events.known_client(props["$mcp_client_name"], clients)
-    if "$mcp_client_version" in props:
-        props["$mcp_client_version"] = events.known_version(props["$mcp_client_version"])
+    props = {k: v for k, v in (event.get("properties") or {}).items() if k in PROPERTIES}
+    for key in ("$mcp_client_name", "$mcp_client_version"):
+        if key in props and not (isinstance(props[key], str) and _WORD.fullmatch(props[key])):
+            props[key] = "other"
     if "$mcp_llm_model" in props:
-        props["$mcp_llm_model"] = events.known_model(props["$mcp_llm_model"])
+        props["$mcp_llm_model"] = _model(props["$mcp_llm_model"])
     return {**event, "properties": props}
 
 
-def _print(event: dict, clients: Collection[str]) -> None:
-    """`telemetry.log`: print what would be sent, on stderr since stdout may be the MCP protocol."""
-    if scrubbed := scrub(event, clients):
-        print(json.dumps({"event": scrubbed["event"], "properties": scrubbed["properties"]}), file=sys.stderr)
-
-
-def version() -> str:
-    """ci-doctor's release, or `dev` when installed from a checkout rather than an index.
-
-    Returns:
-        The version to report.
-    """
-    try:
-        # Written by installers for a local directory or a VCS URL, never for an index.
-        local = distribution("ci-doctorr").read_text("direct_url.json")
-    except PackageNotFoundError:
-        return "dev"
-    return "dev" if local else __version__
+def _model(value: object) -> str:
+    """The model without its provider (`anthropic/`) or tag (`:32b`), when it is a known family."""
+    if not isinstance(value, str):
+        return "other"
+    model = value.lower().rsplit("/", 1)[-1].split(":", 1)[0]
+    return model if _WORD.fullmatch(model) and model.startswith(MODEL_FAMILIES) else "other"

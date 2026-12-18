@@ -3,6 +3,7 @@
 from pydantic import Field
 
 from ci_doctor.config.schemas._base import Strict
+from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
 
 class TelemetryConfig(Strict):
@@ -16,14 +17,8 @@ class TelemetryConfig(Strict):
             "Set it with `ci-doctor telemetry on|off`."
         ),
     )
-    # A hand-written yes without a contract is taken as the first one, so it lapses (and is asked
-    # again) when the contract grows.
     contract: int = Field(
-        default=1,
+        default=TELEMETRY_CONTRACT_VERSION,
         ge=1,
-        description="The version of the event list the yes was given for. A newer list asks again.",
-    )
-    log: bool = Field(
-        default=False,
-        description="Print every event to stderr instead of sending it. Needs no consent; sends nothing.",
+        description="The event list version the yes was given for; `telemetry on` writes it. A newer list asks again.",
     )

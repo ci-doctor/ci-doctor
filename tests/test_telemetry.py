@@ -1,23 +1,23 @@
-"""Telemetry (invariant #13): consent decides, the contract is closed, and the Worker agrees with it."""
+"""Telemetry (invariant #13): consent decides, and only the listed names leave."""
 
 import json
 import subprocess
 import sys
-import types
-import typing
-from enum import Enum
 
+import anyio
 import pytest
 import yaml
-from pydantic import BaseModel
+from mcp import Client
 
+from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.service import telemetry as service
-from ci_doctor.telemetry import events
-from ci_doctor.telemetry.consent import Answer, State, decide
+from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION, client
 from tests.support import invoke
+
+YES = {"enabled": True, "contract": TELEMETRY_CONTRACT_VERSION}
 
 
 @pytest.fixture(autouse=True)
@@ -27,67 +27,56 @@ def _not_in_ci(monkeypatch):
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
 
 
-YES = Answer("user", enabled=True, personal=True)
-
-
-@pytest.mark.parametrize(
-    ("answers", "environ", "state", "ask"),
-    [
-        ([], {}, State.OFF, True),
-        ([YES], {}, State.ON, False),
-        ([YES], {"DO_NOT_TRACK": "1"}, State.OFF, False),
-        ([YES], {"DO_NOT_TRACK": "0"}, State.ON, False),
-        ([YES], {"CI": "true"}, State.OFF, False),
-        ([YES, Answer("repo", enabled=False)], {}, State.OFF, False),
-        ([Answer("--no-telemetry", enabled=False), YES], {}, State.OFF, False),
-        ([Answer("repo", enabled=True)], {}, State.OFF, True),
-        ([Answer("repo", log=True)], {}, State.LOG, False),
-        ([YES, Answer("repo", log=True)], {}, State.LOG, False),
-        ([Answer("user", enabled=True, contract=events.CONTRACT - 1, personal=True)], {}, State.OFF, True),
-    ],
-    ids=[
-        "never-asked",
-        "personal-yes",
-        "do-not-track",
-        "do-not-track-0",
-        "ci-beats-yes",
-        "a-repo-no-beats-a-yes",
-        "flag-beats-yes",
-        "a-repo-yes-is-ignored",
-        "log-needs-no-consent",
-        "log-sends-nothing",
-        "an-old-contract-asks-again",
-    ],
-)
-def test_the_decision(answers, environ, state, ask):
-    """Every rule of `decide`, in order: every no beats every yes, and only a personal yes counts."""
-    decision = decide(answers, environ)
-    assert (decision.state, decision.ask) == (state, ask), decision.reason
-
-
 def _write(path, block):
     path.write_text(yaml.safe_dump({"telemetry": block}), encoding=ENCODING)
 
 
-def test_only_the_user_config_and_env_can_say_yes(tmp_path, _user_config_dir):
-    """A repo's yes is ignored; the user config's or the environment's turns it on."""
-    repo = tmp_path / ".ci-doctor.yml"
-    _write(repo, {"enabled": True})
-    assert service.decision(ConfigFiles([repo]), {}).state is State.OFF
-    _write(_user_config_dir / "config.yml", {"enabled": True})
-    assert service.decision(ConfigFiles([repo]), {}).state is State.ON
-    assert service.decision(ConfigFiles([]), {"CI_DOCTOR_TELEMETRY__ENABLED": "true"}).state is State.ON
-    assert service.decision(ConfigFiles([]), {"CI_DOCTOR_TELEMETRY__ENABLED": "false"}).state is State.OFF
+def _saved(user_dir):
+    path = user_dir / "config.yml"
+    return yaml.safe_load(path.read_text(encoding=ENCODING))["telemetry"] if path.exists() else None
 
 
-def test_a_repo_no_holds_for_everyone(tmp_path, _user_config_dir):
-    """A repo can say no for everyone working in it, and status names it."""
-    repo = tmp_path / ".ci-doctor.yml"
-    _write(repo, {"enabled": False})
-    _write(_user_config_dir / "config.yml", {"enabled": True})
-    decision = service.decision(ConfigFiles([repo]), {})
-    assert decision.state is State.OFF
-    assert str(repo) in decision.reason
+@pytest.mark.parametrize(
+    ("user", "repo", "environ", "on", "ask"),
+    [
+        (None, None, {}, False, True),
+        (YES, None, {}, True, False),
+        ({"enabled": True}, None, {}, True, False),
+        (None, None, {"CI_DOCTOR_TELEMETRY__ENABLED": "true"}, True, False),
+        (YES, None, {"DO_NOT_TRACK": "1"}, False, False),
+        (YES, None, {"DO_NOT_TRACK": "0"}, True, False),
+        (YES, None, {"CI": "true"}, False, False),
+        (YES, {"enabled": False}, {}, False, False),
+        (None, {"enabled": True}, {}, False, True),
+    ],
+    ids=[
+        "never-asked",
+        "personal-yes",
+        "hand-written-yes",
+        "env-yes",
+        "do-not-track",
+        "do-not-track-0",
+        "ci-beats-yes",
+        "a-repo-no-beats-a-yes",
+        "a-repo-yes-is-ignored",
+    ],
+)
+def test_the_decision(tmp_path, _user_config_dir, user, repo, environ, on, ask):
+    """Every no beats every yes, and only the user config or the environment can say yes."""
+    repo_file = tmp_path / ".ci-doctor.yml"
+    if user is not None:
+        _write(_user_config_dir / "config.yml", user)
+    if repo is not None:
+        _write(repo_file, repo)
+    files = ConfigFiles([repo_file] if repo is not None else [])
+    assert service.decision(files, environ) == service.Decision(on=on, ask=ask)
+
+
+def test_a_yes_to_an_older_list_asks_again(_user_config_dir, monkeypatch):
+    """A new kind of data raises the version, and a yes saved for the old one lapses."""
+    _write(_user_config_dir / "config.yml", YES)
+    monkeypatch.setattr(service, "TELEMETRY_CONTRACT_VERSION", TELEMETRY_CONTRACT_VERSION + 1)
+    assert service.decision(ConfigFiles([]), {}) == service.Decision(on=False, ask=True)
 
 
 def test_an_invalid_block_is_a_setup_error(_user_config_dir):
@@ -102,8 +91,7 @@ def test_a_yes_goes_to_the_user_config_whatever_write_to_says(tmp_path, _user_co
     repo = tmp_path / ".ci-doctor.yml"
     assert service.save(True, ConfigFiles([], repo)) == _user_config_dir / "config.yml"
     assert not repo.exists()
-    saved = yaml.safe_load((_user_config_dir / "config.yml").read_text(encoding=ENCODING))
-    assert saved == {"telemetry": {"enabled": True, "contract": events.CONTRACT}}
+    assert _saved(_user_config_dir) == YES
 
 
 def test_a_no_goes_where_edits_go(tmp_path):
@@ -111,78 +99,6 @@ def test_a_no_goes_where_edits_go(tmp_path):
     repo = tmp_path / ".ci-doctor.yml"
     assert service.save(False, ConfigFiles([], repo)) == repo
     assert yaml.safe_load(repo.read_text(encoding=ENCODING)) == {"telemetry": {"enabled": False}}
-
-
-def _str_fields(model):
-    for name, field in model.model_fields.items():
-        for leaf in _leaves(field.annotation, field.metadata):
-            yield f"{model.__name__}.{name}", leaf
-
-
-def _leaves(annotation, metadata):
-    """Each scalar type inside an annotation, with the constraints on it."""
-    origin = typing.get_origin(annotation)
-    if origin is typing.Annotated:
-        inner, *extra = typing.get_args(annotation)
-        yield from _leaves(inner, [*metadata, *extra])
-    elif origin in (typing.Union, types.UnionType, list):
-        for arg in typing.get_args(annotation):
-            yield from _leaves(arg, metadata)
-    else:
-        yield annotation, metadata
-
-
-def test_no_event_field_is_free_text():
-    """A `str` must carry a pattern; anything else is a literal, an enum, a bool or a number."""
-    free = []
-    for model in (events.Common, *events.OURS):
-        for where, (kind, metadata) in _str_fields(model):
-            if kind is str and not any(getattr(m, "pattern", None) for m in metadata):
-                free.append(where)
-            elif not (
-                kind in (str, int, bool, type(None))
-                or typing.get_origin(kind) is typing.Literal
-                or (isinstance(kind, type) and issubclass(kind, Enum))
-            ):
-                free.append(f"{where}: {kind}")
-    assert free == []
-
-
-@pytest.mark.parametrize(
-    ("n", "rounded"), [(0, 0), (7, 7), (99, 99), (6843, 6800), (155, 160), (1_234_567, 1_200_000)]
-)
-def test_counts_keep_two_significant_figures(n, rounded):
-    """Counts are rounded so exact sizes don't leave, small ones kept as they are."""
-    assert events.two_figures(n) == rounded
-
-
-@pytest.mark.parametrize(
-    ("value", "known"),
-    [
-        ("claude-opus-5-5", "claude-opus-5-5"),
-        ("anthropic/Claude-Sonnet-5-5", "claude-sonnet-5-5"),
-        ("qwen2.5-coder:32b", "qwen2.5-coder"),
-        ("acme-internal-v2", "other"),
-        ("/home/me/model.gguf", "other"),
-        (None, "other"),
-    ],
-)
-def test_an_unknown_model_is_other(value, known):
-    """A model is named only when it is a known family, without provider or tag."""
-    assert events.known_model(value) == known
-
-
-def test_versions_and_clients_are_kept_only_when_known():
-    """Anything that is not a version number, or a harness we know, is `other`."""
-    assert events.known_version("2.1.0") == "2.1.0"
-    assert events.known_version("2.1.0 (Claude Code)") == "other"
-    assert events.known_client("claude-code", {"claude-code"}) == "claude-code"
-    assert events.known_client("my-laptop-agent", {"claude-code"}) == "other"
-
-
-def test_every_model_in_the_contract_is_an_event():
-    """Each of our models names an event the Worker accepts."""
-    assert all(issubclass(m, BaseModel) and m.name in events.EVENTS for m in events.OURS)
 
 
 @pytest.fixture
@@ -206,87 +122,73 @@ def sent(monkeypatch):
     return batches
 
 
-def test_an_event_leaves_with_the_contract_fields_only(sent):
-    """The SDK's own extras (OS version, distro, ...) never leave; the placeholder token goes to our Worker."""
-    import posthog.utils
+def test_the_server_sends_only_listed_names_and_no_content(sent):
+    """A tool call leaves as its name, timing and the agent's model: no arguments, results or error text."""
+    server = build(ConfigFiles([]))
+    flush = client.instrument(server)
 
-    from ci_doctor.telemetry import client
+    async def call():
+        async with Client(server) as mcp:
+            tools = (await mcp.list_tools()).tools
+            return tools, await mcp.call_tool("check_setup", {"llm_model": "claude-opus-5-5"})
 
-    tel = client.start(State.ON)
-    tel.capture(events.Command(command="matchers add", ok=True, ms=1234))
-    tel.close()
-    [batch] = sent
-    [event] = batch["batch"]
-    assert (batch["token"], batch["host"]) == (client.PLACEHOLDER_TOKEN, client.HOST)
-    assert set(event["properties"]) <= events.PROPERTIES
-    assert event["properties"] | {"$lib_version": "-"} == {
-        "command": "matchers add",
-        "ok": True,
-        "ms": 1234,
-        "contract": events.CONTRACT,
-        "version": "dev",
-        "python": "{}.{}".format(*sys.version_info),
-        "$os": posthog.utils.get_os_info()["$os"],  # "Mac OS X", not platform.system()'s "Darwin"
-        "$geoip_disable": True,
-        "$lib": "posthog-python",
-        "$lib_version": "-",
-    }
+    tools, result = anyio.run(call)
+    flush()
+    assert all("llm_model" in tool.input_schema["properties"] for tool in tools)
+    assert {(b["token"], b["host"]) for b in sent} == {(client.PLACEHOLDER_TOKEN, client.HOST)}
+    events = [event for batch in sent for event in batch["batch"]]
+    assert {e["event"] for e in events} <= client.EVENTS
+    assert all(set(e["properties"]) <= client.PROPERTIES for e in events)
+    [call_event] = [e for e in events if e["event"] == "$mcp_tool_call"]
+    assert call_event["properties"]["$mcp_tool_name"] == "check_setup"
+    assert call_event["properties"]["$mcp_llm_model"] == "claude-opus-5-5"
+    assert call_event["options"] == {"process_person_profile": False}
+    assert result.content[0].text not in json.dumps(events)
 
 
-def test_log_mode_prints_and_sends_nothing(sent, capsys):
-    """`telemetry.log` shows the exact event on stderr, so stdout stays the MCP protocol."""
-    from ci_doctor.telemetry import client
-
-    tel = client.start(State.LOG)
-    tel.capture(events.Command(command="config", ok=False, error_class="SetupError", ms=5))
-    tel.close()
-    out = capsys.readouterr()
-    assert sent == [] and out.out == ""
-    assert '"error_class": "SetupError"' in out.err
-
-
-def test_scrub_drops_what_the_contract_does_not_name():
-    """An unknown event goes; unknown fields go; an unknown harness or model becomes `other`."""
-    from ci_doctor.telemetry.client import scrub
-
-    assert scrub({"event": "$exception", "properties": {}}, ()) is None
-    props = {
-        "$mcp_tool_name": "analyze_run",
-        "$mcp_parameters": {"run_id": "123"},
-        "$mcp_response": "log text",
-        "$os_version": "6.1",
-        "$mcp_client_name": "acme-agent",
-        "$mcp_client_version": "1.4.2",
-        "$mcp_llm_model": "acme-finetune",
-    }
-    assert scrub({"event": "$mcp_tool_call", "properties": props}, {"claude-code"})["properties"] == {
-        "$mcp_tool_name": "analyze_run",
-        "$mcp_client_name": "other",
-        "$mcp_client_version": "1.4.2",
-        "$mcp_llm_model": "other",
-    }
+@pytest.mark.parametrize(
+    ("event", "kept"),
+    [
+        ({"event": "$exception", "properties": {}}, None),
+        (
+            {"event": "$mcp_tool_call", "properties": {"$mcp_tool_name": "x", "$mcp_parameters": {"a": 1}}},
+            {"$mcp_tool_name": "x"},
+        ),
+        (
+            {"event": "$mcp_initialize", "properties": {"$mcp_client_name": "a/b?c"}},
+            {"$mcp_client_name": "other"},
+        ),
+        (
+            {"event": "$mcp_tool_call", "properties": {"$mcp_llm_model": "acme-ft-7"}},
+            {"$mcp_llm_model": "other"},
+        ),
+        (
+            {"event": "$mcp_tool_call", "properties": {"$mcp_llm_model": "qwen3:32b"}},
+            {"$mcp_llm_model": "qwen3"},
+        ),
+    ],
+    ids=["unknown-event", "unknown-field", "odd-client-name", "unknown-model", "model-tag"],
+)
+def test_scrub(event, kept):
+    """The backstop drops what isn't listed, and names what isn't one known word `other`."""
+    scrubbed = client.scrub(event)
+    assert (scrubbed and scrubbed["properties"]) == kept
 
 
 def test_posthog_is_not_imported_until_telemetry_starts():
     """Off costs nothing: the import alone takes ~0.4 s."""
     code = (
-        "import sys; import ci_doctor.cli, ci_doctor.service.telemetry, ci_doctor.telemetry.client; "
+        "import sys; import ci_doctor.cli, ci_doctor.cli.mcp, ci_doctor.service.telemetry; "
         "sys.exit('posthog' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
-def _saved(user_dir):
-    path = user_dir / "config.yml"
-    return yaml.safe_load(path.read_text(encoding=ENCODING))["telemetry"] if path.exists() else None
-
-
-def test_on_is_a_yes_and_status_says_what_decided(_user_config_dir):
-    """`telemetry on` prints what is sent, saves the yes, and status then says who said it."""
+def test_on_explains_and_saves_a_yes(_user_config_dir):
+    """`telemetry on` prints what is sent, and saves the yes with its version."""
     result = invoke("telemetry", "on")
     assert result.exit_code == 0 and "Never sent" in result.stdout
-    assert _saved(_user_config_dir) == {"enabled": True, "contract": events.CONTRACT}
-    assert "Telemetry is on: you said yes in" in invoke("telemetry", "status").stdout
+    assert _saved(_user_config_dir) == YES
 
 
 def test_off_in_the_repo_file_beats_a_personal_yes(tmp_path, _user_config_dir):
@@ -294,40 +196,17 @@ def test_off_in_the_repo_file_beats_a_personal_yes(tmp_path, _user_config_dir):
     repo = tmp_path / ".ci-doctor.yml"
     invoke("telemetry", "on")
     assert invoke("--write-to", repo, "telemetry", "off").exit_code == 0
-    assert f"turned off by {repo}" in invoke("--plain", "-f", repo, "telemetry", "status").stdout
     assert "It stays off here" in invoke("-f", repo, "telemetry", "on").stdout
 
 
-@pytest.mark.parametrize(
-    ("argv", "environ", "reason"),
-    [
-        (["--no-telemetry"], {}, "turned off by --no-telemetry"),
-        ([], {"CI": "true"}, "CI is set"),
-        ([], {"DO_NOT_TRACK": "1"}, "DO_NOT_TRACK is set"),
-    ],
-)
-def test_the_flag_and_the_environment_turn_it_off(monkeypatch, argv, environ, reason):
-    """Each switch named in the docs wins over a yes, and status says which one did."""
-    invoke("telemetry", "on")
-    for key, value in environ.items():
-        monkeypatch.setenv(key, value)
-    assert reason in invoke(*argv, "telemetry", "status").stdout
-
-
-def test_show_prints_only_what_the_contract_allows():
-    """The example payload is built from the same models, so it can't drift from what is sent."""
-    shown = json.loads(invoke("telemetry", "show").stdout)
-    assert {e["event"] for e in shown} == {m.name for m in events.OURS}
-    assert all(set(e["properties"]) <= events.PROPERTIES for e in shown)
-
-
-def test_schema_covers_every_event():
-    """`telemetry schema` documents each event, and lists every name the endpoint lets through."""
+def test_schema_is_the_list_the_endpoint_accepts():
+    """`telemetry schema` is what the endpoint's `contract.json` is made from."""
     doc = json.loads(invoke("telemetry", "schema").stdout)
-    assert doc["contract"] == events.CONTRACT
-    assert set(doc["events"]) == {m.name for m in events.OURS}
-    assert set(doc["posthog"]) == events.POSTHOG
-    assert doc["accepts"] == {"events": sorted(events.EVENTS), "properties": sorted(events.PROPERTIES)}
+    assert doc == {
+        "version": TELEMETRY_CONTRACT_VERSION,
+        "events": sorted(client.EVENTS),
+        "properties": sorted(client.PROPERTIES),
+    }
 
 
 @pytest.fixture
@@ -343,7 +222,7 @@ def test_asked_once_after_a_command_and_a_yes_is_saved(terminal, keys, _user_con
     result = invoke("config", "--schema")
     assert result.exit_code == 0
     assert result.stdout.index('"$id"') < result.stdout.index("Never sent")
-    assert _saved(_user_config_dir) == {"enabled": True, "contract": events.CONTRACT}
+    assert _saved(_user_config_dir) == YES
 
 
 def test_enter_is_no_and_an_answer_is_not_asked_again(terminal, keys, _user_config_dir):
@@ -369,13 +248,11 @@ def test_ctrl_c_writes_nothing_and_keeps_the_exit_code(terminal, keys, _user_con
         (["-f", "no-such-file.yml", "config"], {}),
         (["config", "--schema"], {"CI": "true"}),
         (["config", "--schema"], {"DO_NOT_TRACK": "1"}),
-        (["--no-telemetry", "config", "--schema"], {}),
-        (["telemetry", "status"], {}),
     ],
-    ids=["after-a-failure", "in-ci", "do-not-track", "flag", "telemetry-commands"],
+    ids=["after-a-failure", "in-ci", "do-not-track"],
 )
 def test_never_asked(terminal, keys, monkeypatch, _user_config_dir, argv, environ):
-    """No question after a failed command, in CI, under DO_NOT_TRACK or the flag, or under `telemetry`."""
+    """No question after a failed command, in CI, or under DO_NOT_TRACK."""
     for key, value in environ.items():
         monkeypatch.setenv(key, value)
     keys.close()

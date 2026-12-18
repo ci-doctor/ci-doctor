@@ -36,8 +36,8 @@ ci_doctor/
                     redact, evidence
   engine/           the matching engine, pure (§2.3): spec/ (matcher files), compile/
                     (spec → Plan), run/ (Plan × lines → windows), select/ (evidence)
-  telemetry/        anonymous usage events, only with consent (invariant #13): events
-                    (the contract), consent (the decision), client (the only PostHog import)
+  telemetry/        anonymous MCP usage events, only with consent (invariant #13): client
+                    (PostHog's MCP instrumentation, the allowlist, the only PostHog import)
   lib/              shared low-level helpers, a leaf: regex.py (RE2 for every user-
                     or matcher-supplied regex), files.py (ENCODING, atomic writes), edit/ (change
                     one entry of a JSON, Markdown, TOML or YAML file, keep the rest)
@@ -75,7 +75,7 @@ examples/           .gitlab-ci.yml + GitHub Actions workflows
 | A matcher / language pack | a matchers registry, not this repo | **Data, not code.** See §5.1. |
 | A way to fetch a registry | `matchers/registry/transports/<name>.py` | One line in `TRANSPORTS`; bounded and contained. |
 | A tunable value | `config/schemas/<key>.py` (scalar) or `defaults.yml` (data) | Prefer a config knob over a hardcoded pattern. |
-| A telemetry field | `telemetry/events.py`, the docs field list, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A new *kind* of data bumps `CONTRACT`, which asks everyone again. |
+| A telemetry field | `EVENTS`/`PROPERTIES` in `telemetry/client.py`, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A new *kind* of data bumps `TELEMETRY_CONTRACT_VERSION`, which asks everyone again. |
 
 `core/` imports only `core.ports` abstractions. Adapters implement them.
 
@@ -221,7 +221,7 @@ invariants go on the end. The first three, and #10, are load-bearing:
    failure, a crash included, so a broken registry check never goes green.
 4. **Nothing reaches the public internet unless you point it there, or consent to
    telemetry.** No update checks, and telemetry is off until someone says yes (#13), with
-   only the fields in `ci_doctor/telemetry/events.py`. Otherwise the network calls
+   only the fields in `ci_doctor/telemetry/client.py`. Otherwise the network calls
    ci-doctor makes go to your CI provider, your LLM, and the matcher registries you
    configure. Each can be hosted inside your network, so an air-gapped install works by
    cloning the registry and pointing `matchers.registries` at the copy.

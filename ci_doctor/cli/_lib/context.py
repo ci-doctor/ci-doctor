@@ -10,27 +10,20 @@ from ci_doctor.config.schemas import Config
 # Ours, not click's context: typer 0.26+ runs on its own copy of click, whose context
 # `click.get_current_context()` cannot see.
 _FILES: ContextVar[ConfigFiles | None] = ContextVar("ci_doctor_config_files", default=None)
-_NO_TELEMETRY: ContextVar[bool] = ContextVar("ci_doctor_no_telemetry", default=False)
 
 
-def use(paths: list[Path], write_to: Path | None, *, no_telemetry: bool = False) -> Callable[[], None]:
-    """Record the global `-f`, `--write-to` and `--no-telemetry` for one invocation; the root callback calls it.
+def use(paths: list[Path], write_to: Path | None) -> Callable[[], None]:
+    """Record the global `-f` and `--write-to` for one invocation; the root callback calls it.
 
     Args:
         paths: The `-f` files, in order.
         write_to: The `--write-to` file, or None.
-        no_telemetry: `--no-telemetry`.
 
     Returns:
         What undoes it, for when the invocation ends.
     """
-    tokens = _FILES.set(ConfigFiles(paths, write_to)), _NO_TELEMETRY.set(no_telemetry)
-
-    def undo() -> None:
-        _FILES.reset(tokens[0])
-        _NO_TELEMETRY.reset(tokens[1])
-
-    return undo
+    token = _FILES.set(ConfigFiles(paths, write_to))
+    return lambda: _FILES.reset(token)
 
 
 def files() -> ConfigFiles:
@@ -40,15 +33,6 @@ def files() -> ConfigFiles:
         The files this invocation reads and the one it edits; none outside a command.
     """
     return _FILES.get() or ConfigFiles([], None)
-
-
-def no_telemetry() -> bool:
-    """Whether `--no-telemetry` was passed.
-
-    Returns:
-        True when it was.
-    """
-    return _NO_TELEMETRY.get()
 
 
 def config_files() -> list[Path]:
