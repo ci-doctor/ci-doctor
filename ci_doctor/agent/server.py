@@ -26,6 +26,8 @@ from ci_doctor.service.analyze import diagnose_run
 from ci_doctor.service.brief import Brief
 from ci_doctor.service.runs import MAX_LIMIT, list_runs
 from ci_doctor.service.setup import validate
+from ci_doctor.service.telemetry import brief_event
+from ci_doctor.telemetry import client as telemetry
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -143,6 +145,7 @@ def build(files: ConfigFiles) -> MCPServer:
         diagnoses = diagnose_run(
             run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
         )
+        telemetry.report("brief", lambda: [brief_event(d, cfg) for d in diagnoses])
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
         # once per result: repeated on every brief they were most of a many-job result. The run's job
         # list is the same for every brief, so it too comes once (a 48-job matrix: 2k characters a brief).

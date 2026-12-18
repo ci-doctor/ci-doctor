@@ -17,7 +17,9 @@ log = logging.getLogger(__name__)
 EXPLAINED = """\
 ci-doctor's MCP server can send anonymous usage events, to learn how agents use it.
   Sent: which tool ran, how long it took and whether it failed, your coding agent's name,
-  version and model, and the ci-doctor, Python and OS versions.
+  version and model, and the ci-doctor, Python and OS versions. For each failed job
+  analyzed: its CI system, the failure's category, which official matchers recognised it,
+  and the excerpt's size.
   Never sent: arguments, results, logs, code, file or repo names, or anything about you.
   Change it any time: `ci-doctor telemetry off`. Every field: `ci-doctor telemetry schema`."""
 

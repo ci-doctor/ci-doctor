@@ -1,7 +1,7 @@
 """The one module that imports PostHog, and only once someone has said yes: the import costs ~0.4 s.
 
 PostHog's MCP instrumentation does the capturing, with everything that could carry content
-turned off. `scrub` is the backstop: only the names in `EVENTS` and `PROPERTIES` leave,
+turned off, and sends our one event, `brief`, in the same session. `scrub` is the backstop: only the names in `EVENTS` and `PROPERTIES` leave,
 which is also the list the endpoint accepts (`ci-doctor telemetry schema`).
 """
 
@@ -9,6 +9,7 @@ import logging
 import re
 import sys
 from collections.abc import Callable
+from typing import Any
 
 from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
@@ -16,7 +17,7 @@ HOST = "https://telemetry.cidoc.dev"
 #: The endpoint swaps in the real project token, which exists only there.
 PLACEHOLDER_TOKEN = "phc_ci_doctor"  # noqa: S105 - not a secret: the endpoint holds the real one
 
-EVENTS = frozenset({"$mcp_initialize", "$mcp_tools_list", "$mcp_tool_call"})
+EVENTS = frozenset({"$mcp_initialize", "$mcp_tools_list", "$mcp_tool_call", "brief"})
 PROPERTIES = frozenset(
     {
         "contract",
@@ -37,6 +38,17 @@ PROPERTIES = frozenset(
         "$mcp_listed_tool_names",
         "$mcp_duration_ms",
         "$mcp_is_error",
+        # brief: one per failed job analyze_run returns (`service.telemetry.brief_event`)
+        "ci",
+        "phase",
+        "reason",
+        "rule",
+        "confidence",
+        "coverage",
+        "fired",
+        "custom_fired",
+        "evidence",
+        "evidence_tokens",
     }
 )
 
@@ -47,6 +59,8 @@ MODEL_FAMILIES = (
 )  # fmt: skip
 PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 _WORD = re.compile(r"[A-Za-z0-9][\w.+ -]{0,59}")
+#: The SDK's handle for our own events; set while an instrumented server runs.
+_analytics: Any = None
 
 
 def instrument(server: object) -> Callable[[], None]:
@@ -84,8 +98,30 @@ def instrument(server: object) -> Callable[[], None]:
         capture_responses=False,
         capture_error_messages=False,
     )
-    capture(server, posthog, options)
+    global _analytics  # noqa: PLW0603 - one server per process, and `report` needs its handle
+    _analytics = capture(server, posthog, options)
     return posthog.shutdown
+
+
+def report(event: str, build: Callable[[], list[dict]]) -> None:
+    """Send one event per property set `build` makes, in the running tool call's session.
+
+    Call it from a sync tool, which the MCP SDK runs in a worker thread. Does nothing while
+    telemetry is off, and never raises (invariant #13).
+
+    Args:
+        event: A name in `EVENTS`.
+        build: Makes the properties; only called when telemetry is on.
+    """
+    if _analytics is None:
+        return
+    import anyio.from_thread
+
+    try:
+        for properties in build():
+            anyio.from_thread.run(_analytics.capture, event, properties)
+    except Exception:  # noqa: BLE001 - telemetry never changes a run
+        logging.getLogger(__name__).debug("telemetry: %s not sent", event, exc_info=True)
 
 
 def scrub(event: dict) -> dict | None:

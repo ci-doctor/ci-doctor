@@ -34,6 +34,25 @@ const example = `{
   }
 }`;
 
+const brief = `{
+  "event": "brief",
+  "distinct_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
+  "options": { "process_person_profile": false },
+  "properties": {
+    "ci": "github",
+    "phase": "script",
+    "reason": "script_failure",
+    "rule": "step_script",
+    "confidence": "high",
+    "coverage": "specific",
+    "fired": ["pytest.summary"],
+    "custom_fired": 0,
+    "evidence": "full",
+    "evidence_tokens": 1200,
+    "contract": 1
+  }
+}`;
+
 const config = `telemetry:
   enabled: true      # true, false, or unset (never asked: nothing is sent)
   contract: 1        # the event list version the yes was for; telemetry on writes it`;
@@ -54,7 +73,8 @@ const config = `telemetry:
     <p>
         Only the MCP server (<code>ci-doctor mcp</code>) sends events, one per protocol
         call: <code>$mcp_initialize</code>, <code>$mcp_tools_list</code> and
-        <code>$mcp_tool_call</code>. A tool call carries:
+        <code>$mcp_tool_call</code>, plus a <code>brief</code> for each failed job that
+        <code>analyze_run</code> returns. A tool call carries:
     </p>
     <ul>
         <li>which tool ran, how long it took, and whether it failed;</li>
@@ -66,6 +86,27 @@ const config = `telemetry:
         Llama, ...); any other name, a fine-tune's say, is sent as <code>other</code>. The
         same goes for an agent name or version that isn't one short word.
     </p>
+    <p>A <code>brief</code> says how well ci-doctor recognised one failure:</p>
+    <ul>
+        <li>the CI system (<code>github</code>, <code>gitlab</code>);</li>
+        <li>
+            the verdict's categories: phase, failure reason, which attribution rule decided
+            and its confidence;
+        </li>
+        <li>
+            coverage: <code>specific</code> when an issue, tool or gate matcher fired,
+            <code>generic</code> for only wrappers and fallbacks, <code>none</code> when
+            nothing did;
+        </li>
+        <li>
+            which official matchers fired, by name (at most 20); matchers from any other
+            registry only as a count;
+        </li>
+        <li>
+            whether the excerpt was whole, cut by the budget, left out as a matrix
+            duplicate, or empty, and its size in tokens, rounded to two figures.
+        </li>
+    </ul>
 
     <h2>What is never sent</h2>
     <ul>
@@ -83,6 +124,8 @@ const config = `telemetry:
         to each other or to you.
     </p>
     <Code code={example} lang="json" theme="github-dark" />
+    <p>A <code>brief</code> from the same session, with the same fields as above:</p>
+    <Code code={brief} lang="json" theme="github-dark" />
     <p>
         <code>ci-doctor telemetry schema</code> prints every event and field name that can
         be sent. Anything else is dropped twice: by ci-doctor before sending, and by the
