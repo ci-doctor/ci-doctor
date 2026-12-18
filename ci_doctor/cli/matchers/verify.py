@@ -48,12 +48,6 @@ class VerifyCommand(Command):
         min_negative: Annotated[
             int, typer.Option("--min-negative", min=0, help="Fixtures each output must stay silent on.")
         ] = _DEFAULT.min_negative,
-        exempt: Annotated[
-            str,
-            typer.Option(
-                "--exempt", help="File in the registry naming matchers held to one positive fixture instead."
-            ),
-        ] = _DEFAULT.exempt,
         cross_fire: Annotated[
             bool, typer.Option("--cross-fire", help="Fail when an output fires on another matcher's fixture.")
         ] = False,
@@ -70,6 +64,6 @@ class VerifyCommand(Command):
             ),
         ] = None,
     ) -> None:
-        policy = Policy(min_positive, min_negative, exempt, cross_fire)
+        policy = Policy(min_positive, min_negative, cross_fire)
         n = verify(root, update=update, policy=policy, json_out=json_out, only=only or None)
         done(f"{n} matchers verified" + (" (.expected files written; review the diff)" if update else ""))

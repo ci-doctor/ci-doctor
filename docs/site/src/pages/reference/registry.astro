@@ -22,7 +22,6 @@ ci-doctor registry index . --check       # in CI: fail when either is stale`;
 
 const flags = `ci-doctor matchers verify . \\
   --min-positive 3 --min-negative 2 \\
-  --exempt verify-exempt.txt \\
   --cross-fire \\
   --json report.json`;
 
