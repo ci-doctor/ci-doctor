@@ -4,6 +4,7 @@ import Base from "../../layouts/Base.astro";
 import { url } from "../../lib/url";
 
 const select = `# Optional: run only your stack's matchers (writes .ci-doctor.yml), then check the setup:
+ci-doctor matchers suggest              # the bundles this repo's files call for
 ci-doctor matchers add official/python
 ci-doctor config --validate`;
 

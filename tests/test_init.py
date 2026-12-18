@@ -1,0 +1,77 @@
+"""`ci-doctor init`: the agent, token and matcher steps in one terminal session."""
+
+import json
+
+import pytest
+import yaml
+
+from tests.support import invoke, py_registry
+
+DOWN, ENTER = "\x1b[B", "\r"
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A Python repo as the cwd, with `official` served from a local registry that publishes `detect.yaml`."""
+    for var, value in (("HOME", tmp_path / "home"), ("USERPROFILE", tmp_path / "home"), ("PATH", "")):
+        monkeypatch.setenv(var, str(value))
+    for var in (
+        "XDG_CONFIG_HOME",
+        "HERMES_HOME",
+        "CODEX_HOME",
+        "PI_CODING_AGENT_DIR",
+        "CI_DOCTOR_GITHUB_TOKEN",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    registry = py_registry(tmp_path / "registry")
+    (registry / "detect.yaml").write_text(
+        yaml.safe_dump({"schema": 1, "bundles": {"python": {"extensions": [".py"]}}})
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "main.py").write_text("")
+    config = repo / ".ci-doctor.yml"
+    config.write_text(yaml.safe_dump({"matchers": {"registries": {"official": str(registry)}}}))
+    monkeypatch.chdir(repo)
+    return repo
+
+
+def _init(monkeypatch, keys, typed):
+    monkeypatch.setattr("ci_doctor.cli.init.interactive", lambda: True)
+    keys.send_text(typed)
+    keys.close()
+    return invoke("--no-color", "init")
+
+
+def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project, monkeypatch, keys):
+    """Enter through `agent install`, then pick the suggested bundles: both land in this project."""
+    result = _init(monkeypatch, keys, ENTER * 4 + DOWN + ENTER)
+    assert result.exit_code == 0, result.output
+    assert "ci-doctor" in json.loads((project / ".mcp.json").read_text())["mcpServers"]
+    assert "CI: github. No API token: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
+    assert yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]["include"] == [
+        "official/python"
+    ]
+
+
+def test_enter_keeps_every_official_matcher(project, monkeypatch, keys):
+    """The default answer writes no `include`, so official/all keeps running."""
+    result = _init(monkeypatch, keys, ENTER * 5)
+    assert result.exit_code == 0, result.output
+    assert "include" not in yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]
+    assert "Matchers: every official matcher runs" in result.stdout
+
+
+def test_an_include_already_chosen_is_kept_without_asking(project, monkeypatch, keys):
+    """A repo that picked its matchers isn't asked again."""
+    config = project / ".ci-doctor.yml"
+    config.write_text(config.read_text() + "  include: [official/pytest]\n")
+    result = _init(monkeypatch, keys, ENTER * 4)
+    assert "keeping your include list (official/pytest)" in result.stdout
+
+
+def test_without_a_terminal_it_names_the_commands_to_script():
+    """`init` only asks; a script runs the steps it is made of."""
+    result = invoke("init")
+    assert result.exit_code == 1
+    assert "ci-doctor agent install" in result.output
