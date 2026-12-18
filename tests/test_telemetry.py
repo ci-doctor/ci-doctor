@@ -1,7 +1,6 @@
 """Telemetry (invariant #13): consent decides, the contract is closed, and the Worker agrees with it."""
 
 import json
-import platform
 import subprocess
 import sys
 import types
@@ -209,6 +208,8 @@ def sent(monkeypatch):
 
 def test_an_event_leaves_with_the_contract_fields_only(sent):
     """The SDK's own extras (OS version, distro, ...) never leave; the placeholder token goes to our Worker."""
+    import posthog.utils
+
     from ci_doctor.telemetry import client
 
     tel = client.start(State.ON)
@@ -225,7 +226,7 @@ def test_an_event_leaves_with_the_contract_fields_only(sent):
         "contract": events.CONTRACT,
         "version": "dev",
         "python": "{}.{}".format(*sys.version_info),
-        "$os": platform.system(),
+        "$os": posthog.utils.get_os_info()["$os"],  # "Mac OS X", not platform.system()'s "Darwin"
         "$geoip_disable": True,
         "$lib": "posthog-python",
         "$lib_version": "-",
