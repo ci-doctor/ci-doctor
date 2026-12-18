@@ -1,6 +1,9 @@
 """Telemetry (invariant #13): consent decides, the contract is closed, and the Worker agrees with it."""
 
+import platform
 import re
+import subprocess
+import sys
 import types
 import typing
 from enum import Enum
@@ -195,3 +198,92 @@ def test_versions_and_clients_are_kept_only_when_known():
 def test_every_model_in_the_contract_is_an_event():
     """Each of our models names an event the Worker accepts."""
     assert all(issubclass(m, BaseModel) and m.name in events.EVENTS for m in events.OURS)
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """The batches the SDK posts, recorded instead of sent."""
+    import posthog.capture_send
+
+    batches = []
+
+    class Ok:
+        status_code, text, headers = 200, "{}", {}
+
+        def json(self):
+            return {}
+
+    def post(api_key, host, body, **kwargs):
+        batches.append({"token": api_key, "host": host, **body})
+        return Ok()
+
+    monkeypatch.setattr(posthog.capture_send, "_post_v1", post)
+    return batches
+
+
+def test_an_event_leaves_with_the_contract_fields_only(sent):
+    """The SDK's own extras (OS version, distro, ...) never leave; the placeholder token goes to our Worker."""
+    from ci_doctor.telemetry import client
+
+    tel = client.start(State.ON)
+    tel.capture(events.Command(command="matchers add", ok=True, ms=1234))
+    tel.close()
+    [batch] = sent
+    [event] = batch["batch"]
+    assert (batch["token"], batch["host"]) == (client.PLACEHOLDER_TOKEN, client.HOST)
+    assert set(event["properties"]) <= events.PROPERTIES
+    assert event["properties"] | {"$lib_version": "-"} == {
+        "command": "matchers add",
+        "ok": True,
+        "ms": 1234,
+        "contract": events.CONTRACT,
+        "version": "dev",
+        "python": "{}.{}".format(*sys.version_info),
+        "$os": platform.system(),
+        "$geoip_disable": True,
+        "$lib": "posthog-python",
+        "$lib_version": "-",
+    }
+
+
+def test_log_mode_prints_and_sends_nothing(sent, capsys):
+    """`telemetry.log` shows the exact event on stderr, so stdout stays the MCP protocol."""
+    from ci_doctor.telemetry import client
+
+    tel = client.start(State.LOG)
+    tel.capture(events.Command(command="config", ok=False, error_class="SetupError", ms=5))
+    tel.close()
+    out = capsys.readouterr()
+    assert sent == [] and out.out == ""
+    assert '"error_class": "SetupError"' in out.err
+
+
+def test_scrub_drops_what_the_contract_does_not_name():
+    """An unknown event goes; unknown fields go; an unknown harness or model becomes `other`."""
+    from ci_doctor.telemetry.client import scrub
+
+    assert scrub({"event": "$exception", "properties": {}}, ()) is None
+    props = {
+        "$mcp_tool_name": "analyze_run",
+        "$mcp_parameters": {"run_id": "123"},
+        "$mcp_response": "log text",
+        "$os_version": "6.1",
+        "$mcp_client_name": "acme-agent",
+        "$mcp_client_version": "1.4.2",
+        "$mcp_llm_model": "acme-finetune",
+    }
+    assert scrub({"event": "$mcp_tool_call", "properties": props}, {"claude-code"})["properties"] == {
+        "$mcp_tool_name": "analyze_run",
+        "$mcp_client_name": "other",
+        "$mcp_client_version": "1.4.2",
+        "$mcp_llm_model": "other",
+    }
+
+
+def test_posthog_is_not_imported_until_telemetry_starts():
+    """Off costs nothing: the import alone takes ~0.4 s."""
+    code = (
+        "import sys; import ci_doctor.cli, ci_doctor.service.telemetry, ci_doctor.telemetry.client; "
+        "sys.exit('posthog' in sys.modules)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

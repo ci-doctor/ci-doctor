@@ -20,6 +20,7 @@ dependencies = [
     "mcp>=2.3,<3",  # `ci-doctor mcp`; 2.x renamed the server class, so the major is pinned
     "questionary>=2.1",  # `agent install`'s inline prompts; imported only when a command asks
     "rich>=13",  # every terminal print; typer brings it too, but cli/ uses it directly
+    "posthog>=8.17,<9",  # telemetry/client.py, imported only once someone has said yes
 ]
 classifiers = [
     "License :: OSI Approved :: MIT License",

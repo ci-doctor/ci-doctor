@@ -172,3 +172,11 @@ def test_lib_is_a_leaf():
         )
     }
     assert bad == {}
+
+
+def test_only_the_telemetry_client_imports_posthog_and_the_engine_and_core_know_no_telemetry():
+    """PostHog is imported in one place, once someone said yes; `core/` and `engine/` stay pure."""
+    client = PACKAGE / "telemetry" / "client.py"
+    assert _offenders([p for p in PACKAGE.rglob("*.py") if p != client], ("posthog",)) == {}
+    pure = [*(PACKAGE / "core").rglob("*.py"), *(PACKAGE / "engine").rglob("*.py")]
+    assert _offenders(pure, ("ci_doctor.telemetry",)) == {}
