@@ -52,7 +52,7 @@ ci-doctor matchers examine MATCHER LOG [--framing github|gitlab|plain]  # what e
 # Output is a table by default; ci-doctor --plain matchers ... prints one bare line per row.`;
 
 const matchersAuthor = `ci-doctor matchers verify [ROOT] [--only NAME[.OUTPUT]]... [--update]
-                          [--min-positive N] [--min-negative N] [--exempt FILE] [--cross-fire] [--json FILE]
+                          [--min-positive N] [--min-negative N] [--cross-fire] [--json FILE]
 ci-doctor matchers schema [--version N | --out DIR]  # a matcher file's JSON Schema; --out writes every version`;
 
 const registryUse = `ci-doctor registry add NAME=LOCATION...  # add or override, after fetching its index.yaml
@@ -227,7 +227,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         <code>.expected</code> file, a variant is proven by no fixture, an output
         fires on a runner's own "job failed" line, or an output has fewer fixtures
         than <code>--min-positive</code> / <code>--min-negative</code> (3 and 2 by
-        default; <code>--exempt</code> names a file of matchers held to one).
+        default).
         <code>--cross-fire</code> also fails on an output firing on another
         matcher's fixture, and <code>--json</code> writes the whole report to a file.
         <code>--update</code> rewrites the <code>.expected</code> files for review.
