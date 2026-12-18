@@ -1,6 +1,6 @@
 name: release gate
 
-# Every PR: the packaging release.yml will do, minus publishing and Docker. release.yml
+# Every PR: the packaging release.yml will do, minus publishing. release.yml
 # builds everything before it pushes the tag; this finds the break on the PR that caused it.
 on:
   pull_request:

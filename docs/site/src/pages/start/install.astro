@@ -7,13 +7,7 @@ const install = `# uv (recommended)
 uv tool install ci-doctorr
 
 # pip
-pip install ci-doctorr
-
-# or the self-contained image (linux/amd64 and linux/arm64)
-docker run --rm docker.io/fennet/ci-doctor:latest --version`;
-
-const action = `# GitHub Actions — nothing to install at all
-- uses: ci-doctor/ci-doctor@master`;
+pip install ci-doctorr`;
 
 const extras = `# openai backend (Ollama, vLLM, llama.cpp, most gateways, OpenAI itself)
 pip install "ci-doctorr[openai]"
@@ -30,11 +24,11 @@ pip install "ci-doctorr[google]"`;
 
 <Base
     title="Install"
-    description="Install ci-doctor with uv, pip, or the self-contained Docker image."
+    description="Install ci-doctor from PyPI with uv or pip."
 >
     <h1>Install</h1>
     <p class="lead">
-        Python 3.11+, or the image. One dependency set. At runtime it reads only
+        Python 3.11+. One dependency set. At runtime it reads only
         your CI provider, your LLM if you set one, and the matcher registries you
         declare — keep those local and nothing is downloaded.
     </p>
@@ -45,18 +39,6 @@ pip install "ci-doctorr[google]"`;
         <code>uv tool install</code> gives you an isolated <code>ci-doctor</code
         > on your PATH without touching a project environment, which is what you usually
         want for a CLI.
-    </p>
-
-    <h2>On GitHub Actions</h2>
-    <p>
-        Don't. The action installs the analyzer itself, pinned to the ref you
-        chose:
-    </p>
-    <Code code={action} lang="yaml" theme="github-dark" />
-    <p>
-        It is a <strong>composite</strong> action rather than a Docker one, so the
-        action version and the analyzer version cannot drift. Full reference on
-        <a href={url("/cicd/github/")}>GitHub Actions</a>.
     </p>
 
     <h2>Optional extras</h2>
@@ -71,7 +53,7 @@ pip install "ci-doctorr[google]"`;
     </p>
 
     <div class="note">
-        <strong>Air-gapped?</strong> Build an image or a wheel bundle where there
+        <strong>Air-gapped?</strong> Build a wheel bundle where there
         <em>is</em>
         internet and carry it in — see <a href={url("/cicd/local/")}
             >Local &amp; air-gapped</a

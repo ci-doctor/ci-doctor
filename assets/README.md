@@ -15,7 +15,7 @@ there. The README links to these files directly.
 | `ci-doctor-icon.svg`, `ci-doctor-icon-dark.svg` | The mark on its own, where the name is already nearby |
 | `ci-doctor-logo-animated.svg`, `ci-doctor-logo-animated-dark.svg` | The logo with the name, animated once on load: the lines print in, the failing line blinks, then it holds still. Used by the README and the docs home page. |
 | `ci-doctor-icon-animated.svg`, `ci-doctor-icon-animated-dark.svg` | The mark on a loop, for loading and waiting states. The docs site draws the same animation inline (`docs/site/src/components/LogCross.astro`) so it follows the theme. |
-| `ci-doctor-avatar.svg`, `ci-doctor-avatar.png` | The organization picture on GitHub, Docker Hub and social profiles (1024 px PNG). Blue fills the whole square, so a rounded-square or circle crop both look right. |
+| `ci-doctor-avatar.svg`, `ci-doctor-avatar.png` | The organization picture on GitHub and social profiles (1024 px PNG). Blue fills the whole square, so a rounded-square or circle crop both look right. |
 | `favicon.svg`, `favicon.ico` | Browser tabs. `favicon.svg` switches to dark colours on its own. |
 | `apple-touch-icon.png` (from `apple-touch-icon.svg`) | The icon iPhones and iPads use when the site is saved to the home screen, and in Safari's favourites. iOS ignores SVG favicons. |
 | `ci-doctor-card.svg`, `ci-doctor-card.png` | The docs sites' link preview (`og:image`, 1200 × 630) |

@@ -128,7 +128,7 @@ turned off, the deterministic report costs **zero tokens**.
 
 | | |
 |---|---|
-| **Air-gapped** | Self-contained Docker image or offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
+| **Air-gapped** | Offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
 | **No telemetry** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure. |
 | **Bring your own model, or none** | Self-hosted vLLM / Ollama / any OpenAI-compatible endpoint, Anthropic, Azure, Bedrock, Vertex, Groq, Mistral, Cohere, xAI. Or no LLM at all. |
 | **Read-only** | Never edits code, commits, or opens MRs. The token needs read access only. |
@@ -224,6 +224,13 @@ With no matchers selected a run exits 1: add some first with `ci-doctor matchers
 `--schema` emits the JSON Schema. Full CLI and config reference on the
 [documentation site](https://docs.cidoc.dev).
 
+## Run it in CI
+
+It is an ordinary command, so a CI job can run it too: install it from PyPI in a job that
+runs when the pipeline fails, and it writes `report.md` and `report.json`. Copy-paste setups
+are on the docs site for [GitHub Actions](https://docs.cidoc.dev/cicd/github/) and
+[GitLab CI](https://docs.cidoc.dev/cicd/gitlab/), and in [`examples/`](examples/).
+
 ## Air-gapped / offline
 
 ci-doctor makes no network calls except to the GitLab/GitHub and LLM endpoints you
@@ -233,8 +240,7 @@ inside the network and point `matchers.registries` at the local path. Build once
 there is internet, then ship inside:
 
 ```sh
-docker build -t ci-doctor .                              # a self-contained image
-pip wheel . -w ./wheels                                  # ...or a wheel bundle
+pip wheel ci-doctorr -w ./wheels                         # a wheel bundle
 pip install --no-index --find-links ./wheels ci-doctorr  # on the air-gapped host
 ```
 
@@ -242,7 +248,7 @@ Custom CA bundles (`gitlab.ca_bundle`, `github.ca_bundle`, `llm.ca_bundle`) and 
 standard `HTTPS_PROXY` / `NO_PROXY` / `REQUESTS_CA_BUNDLE` variables are honoured.
 
 <details>
-<summary><b>Install options</b>: from source, LLM extras, Docker</summary>
+<summary><b>Install options</b>: from source, LLM extras</summary>
 
 > On PyPI the distribution is **`ci-doctorr`** (the `ci-doctor` name was taken); the import
 > package is `ci_doctor` and the command stays `ci-doctor`.
@@ -257,14 +263,6 @@ uv sync --extra openai        # or: pip install '.[openai]'      — Ollama/vLLM
 uv sync --extra anthropic     # or: pip install '.[anthropic]'   — Anthropic direct
 uv sync --extra bedrock       # or: pip install '.[bedrock]'     — Amazon Bedrock, AWS IAM auth
 uv sync --extra google        # or: pip install '.[google]'      — Gemini / Vertex AI (also: groq, mistral, cohere, xai)
-```
-
-The self-contained image has no LLM SDK; bake some in with
-`--build-arg EXTRAS=openai,anthropic`, or add one in the job with `pip install "ci-doctorr[openai]"`
-(pinned to the lock):
-
-```sh
-docker build -t ci-doctor .
 ```
 
 </details>

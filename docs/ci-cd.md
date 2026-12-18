@@ -14,7 +14,7 @@ catch it.** Fast feedback on every pull request, publishing only from `master`.
 flowchart TD
     F["feat/… · fix/… · docs/…"] -->|PR, squash-merged| M[master]
     M -->|push| REL[release.yml]
-    REL --> PUB["PyPI · Docker Hub · GitHub Release"]
+    REL --> PUB["PyPI · GitHub Release"]
     REL -->|on success| DOC["docs.yml → GitHub Pages"]
 ```
 
@@ -88,7 +88,7 @@ were the day they were added.
 
 ## `release-gate.yml`
 
-Every PR: the packaging `release.yml` will do, minus publishing and Docker.
+Every PR: the packaging `release.yml` will do, minus publishing.
 
 | Job | Does |
 |---|---|
@@ -96,10 +96,9 @@ Every PR: the packaging `release.yml` will do, minus publishing and Docker.
 | `schema` | `ci-doctor config --schema` still generates valid JSON |
 | `sbom` | The CycloneDX SBOM generates and parses |
 
-The image is built only by `release.yml`. That is safe because `release.yml` builds
-everything before it pushes the tag, so a broken Dockerfile fails the release with nothing
-published — the first alpha failed the other way round, tag first. These three stay on PRs
-because they are cheap and name the PR that broke packaging.
+`release.yml` builds everything before it pushes the tag, so a packaging error fails the
+release with nothing published — the first alpha failed the other way round, tag first.
+These three stay on PRs because they are cheap and name the PR that broke packaging.
 
 ## `release.yml`
 
@@ -109,17 +108,15 @@ the last tag. Docs and chores ride along in the next beta rather than cutting on
 of their own.
 
 In order, so that a failure before the push leaves nothing public: bump to the next beta
-in the working tree → build sdist and wheel → log in to Docker Hub → build the image for
-linux/amd64 and linux/arm64 (arm64 under QEMU; built, not pushed) → load and run each
-platform's image (`--version`) → generate the config schema → generate the SBOM → **commit the bump and push it with an annotated tag** (`--atomic`) → attest the
-distributions → create the GitHub Release with all assets → publish to PyPI via Trusted
-Publishing → push the image to Docker Hub and attest it. Docker Hub is last because it is
-optional: an outage there must not hold up PyPI.
+in the working tree → build sdist and wheel → generate the config and matcher schemas →
+generate the SBOM → **commit the bump and push it with an annotated tag** (`--atomic`) →
+attest the distributions → create the GitHub Release with all assets → publish to PyPI via
+Trusted Publishing.
 
 **A failure after the tag push** leaves the tag and bump commit public. "Re-run failed
 jobs" does not recover it — the re-run checks out the original commit and bumps again —
 so finish the remaining steps by hand from the tag (`gh release create`, `uv publish` from
-a checkout of the tag, `docker push`), or let the next feat/fix ship the next beta.
+a checkout of the tag), or let the next feat/fix ship the next beta.
 
 **The release App.** The push lands on a protected `master` and creates a protected `v*`
 tag, so it authenticates as the `ci-doctor-release` GitHub App, the one actor both
@@ -127,18 +124,8 @@ rulesets let through. `actions/create-github-app-token` mints a token scoped to 
 that expires within the hour. The bump commit ends in `[skip ci]`, which stops it from
 re-triggering the pipeline.
 
-**Docker Hub.** Images go to [`fennet/ci-doctor`](https://hub.docker.com/r/fennet/ci-doctor)
-as `:<version>` and `:latest`, one multi-platform image for linux/amd64 and linux/arm64;
-the attestation covers its index digest. Note the name differs from the PyPI distribution,
-which is `ci-doctorr` — the `ci-doctor` name was already taken on PyPI. The import
-package and the command are `ci_doctor` / `ci-doctor` everywhere.
-
-The gzipped tar asset stays on the Release regardless. That is the air-gap path,
-and pushing to a registry does not replace it.
-
-**Provenance.** `actions/attest-build-provenance` signs the distributions and the
-image digest, so a user can verify what built them. The image attestation is
-pushed to the registry alongside the image.
+**Provenance.** `actions/attest-build-provenance` signs the distributions, so a user can
+verify what built them.
 
 **Caching is off in this job.** A restored cache is writable by any branch's
 workflow; in a job that publishes, that trades a few seconds for a wider supply
@@ -184,7 +171,7 @@ Set in the repository settings, not in a file.
   (on pull requests only — merging a red PR in an emergency, never a direct push).
 
 **`release tags`** (`refs/tags/v*`): only the release App can create, move or delete a
-release tag. A tag is what PyPI, Docker Hub and every `uses: …@v…` pin points at.
+release tag. A tag is what every PyPI release points at.
 
 Renaming a required job means editing the ruleset in the same change, or every PR waits
 on a check that never reports.
@@ -197,8 +184,6 @@ on a check that never reports.
 | `RELEASE_APP_PRIVATE_KEY` | org | `release.yml` | As above. |
 | `SONAR_TOKEN` | repo, and a repo Dependabot secret (the free plan has no org tokens) | `ci.yml` `sonar` | The scan fails. Fork PRs never reach it: the job skips. |
 | `GITLEAKS_LICENSE` | org, and an org Dependabot secret (Dependabot PRs read only those) | `ci.yml` `leaks` | gitleaks-action refuses to scan an organisation's repo. PRs from forks never get it, so their `leaks` fails and an admin merges them. |
-| `DOCKERHUB_USERNAME` | repo | `release.yml` | The push steps skip; the release still completes and the tarball is still attached. |
-| `DOCKERHUB_TOKEN` | repo | `release.yml` | As above. Use a Docker Hub access token, not the account password. |
 
 `GITHUB_TOKEN` is provided automatically. PyPI needs no secret — Trusted Publishing
 authenticates over OIDC against a publisher configured for this repo and workflow.

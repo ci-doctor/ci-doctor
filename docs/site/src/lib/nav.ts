@@ -37,9 +37,9 @@ export const nav: NavSection[] = [
     label: 'Get started',
     blurb: 'Install it, run it on a real failure, and check what it needs.',
     pages: [
-      { href: '/start/install/', label: 'Install', blurb: 'uv, pip, the Docker image, or no install at all on GitHub Actions.' },
+      { href: '/start/install/', label: 'Install', blurb: 'From PyPI with uv or pip, and the LLM extras.' },
       { href: '/start/first-run/', label: 'First run', blurb: 'Replay a saved log offline, then point it at a live pipeline. What the report looks like.' },
-      { href: '/start/requirements/', label: 'Requirements', blurb: 'Python or the image, a read-scoped token, and what it does on an air-gapped network.' },
+      { href: '/start/requirements/', label: 'Requirements', blurb: 'Python, a read-scoped token, and what it does on an air-gapped network.' },
     ],
   },
   {
@@ -60,8 +60,8 @@ export const nav: NavSection[] = [
     blurb: 'Drop-in configuration for the pipeline you actually run.',
     pages: [
       { href: '/cicd/gitlab/', label: 'GitLab CI', blurb: 'The .gitlab-ci.yml job, MR notes, an LLM endpoint, and self-hosted instances.' },
-      { href: '/cicd/github/', label: 'GitHub Actions', blurb: 'The workflow, plus the full action reference: inputs, outputs, PR comments, Enterprise.' },
-      { href: '/cicd/local/', label: 'Local & air-gapped', blurb: 'Run it from your laptop, ship it as an image, or install from an offline wheel bundle.' },
+      { href: '/cicd/github/', label: 'GitHub Actions', blurb: 'The workflow, PR comments, an LLM endpoint, acting on the verdict, and Enterprise.' },
+      { href: '/cicd/local/', label: 'Local & air-gapped', blurb: 'Run it from your laptop, or install it from an offline wheel bundle.' },
     ],
   },
   {

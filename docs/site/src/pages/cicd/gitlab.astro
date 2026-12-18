@@ -6,12 +6,15 @@ import { url } from "../../lib/url";
 const gitlab = `# runs only on failure; exits 0 once analysis starts, 1 on a broken setup.
 ci-doctor:
   stage: .post
-  image: registry.internal.example.com/ci-doctor:latest
+  image: python:3.14-slim
   rules:
     - when: on_failure
   allow_failure: true
   variables:
+    CI_DOCTOR_CI: "gitlab"                          # the default is github
     CI_DOCTOR_GITLAB_TOKEN: "$CI_DOCTOR_TOKEN"      # a read-scoped API token
+  before_script:
+    - pip install --quiet ci-doctorr
   script:
     - ci-doctor analyze "$CI_PIPELINE_ID"
   artifacts:

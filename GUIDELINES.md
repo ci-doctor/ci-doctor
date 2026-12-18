@@ -612,11 +612,11 @@ changes, and matcher format changes go into schema 1 (invariant #11).
 
 `.github/workflows/release.yml` does the whole thing, ordered so that a failure before
 the push leaves nothing public: `uv version --bump beta` in the working tree, `uv build`,
-the image built locally, the config JSON Schema and the SBOM — and only then the
+the config JSON Schema and the SBOM — and only then the
 `chore(release): <version> [skip ci]` commit and the `v<version>` tag, pushed to `master`
 by the `ci-doctor-release` GitHub App (the one actor the branch and tag rulesets let
-through). After that: a GitHub Release with the image tarball, the config JSON Schema and
-the SBOM attached, then PyPI, then the image pushed to Docker Hub. A push with only
+through). After that: a GitHub Release with the config JSON Schema and the SBOM
+attached, then PyPI. A push with only
 `docs:`/`chore:`/`refactor:` commits ships nothing and rides along in the next beta. The
 full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 
