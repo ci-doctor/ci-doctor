@@ -19,17 +19,10 @@ const section = nav.find((s) => s.href === "/start/")!;
 
     <PageCards pages={section.pages} />
 
-    <div class="note">
-        <strong>On GitHub Actions there is nothing to install.</strong> One step,
-        and it defaults to the run that triggered it — skip straight to
-        <a href={url("/cicd/github/")}>GitHub Actions</a>.
-    </div>
-
     <h2>What "getting started" actually involves</h2>
     <ol class="tight">
         <li>
-            <a href={url("/start/install/")}>Install it</a> — or don't, on GitHub
-            Actions.
+            <a href={url("/start/install/")}>Install it</a>.
         </li>
         <li>
             <a href={url("/start/first-run/")}>Replay a saved log</a> offline

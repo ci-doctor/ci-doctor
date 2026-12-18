@@ -10,16 +10,8 @@ ci-doctor analyze ~/Downloads/failing-job.log
 # set, the repo is read from your git origin (and it says so in a warning):
 ci-doctor analyze 123456`;
 
-const docker = `# Build once where there is internet, push to your internal registry:
-docker build -t ci-doctor:latest .
-docker tag  ci-doctor:latest registry.internal.example.com/ci-doctor:latest
-docker push registry.internal.example.com/ci-doctor:latest
-
-# At job runtime the image reaches only your GitLab/LLM endpoints and the
-# matcher registries you declare.`;
-
 const offline = `# Where there IS internet — build a wheel bundle:
-pip wheel . -w ./wheels
+pip wheel ci-doctorr -w ./wheels
 
 # Copy ./wheels inside the air-gapped network, then:
 pip install --no-index --find-links ./wheels ci-doctorr`;
@@ -56,12 +48,8 @@ ci-doctor config --validate`;
         still read from their registries.
     </p>
 
-    <h2>Ship it as an image</h2>
-    <p>Build a self-contained image and push it to an internal registry:</p>
-    <Code code={docker} lang="bash" theme="github-dark" />
-
-    <h2 id="offline">…or as an offline wheel bundle</h2>
-    <p>Where Docker isn't an option:</p>
+    <h2 id="offline">As an offline wheel bundle</h2>
+    <p>Build the wheels where there is internet and carry them in:</p>
     <Code code={offline} lang="bash" theme="github-dark" />
 
     <h2>A local matcher registry</h2>

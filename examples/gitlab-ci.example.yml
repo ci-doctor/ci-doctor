@@ -3,7 +3,7 @@
 # and allow_failure keeps even that from changing the pipeline's outcome.
 ci-doctor:
   stage: .post
-  image: registry.internal.example.com/ci-doctor:latest
+  image: python:3.14-slim
   rules:
     - when: on_failure
   allow_failure: true
@@ -13,6 +13,8 @@ ci-doctor:
     # Optional LLM (omit for the deterministic report):
     # CI_DOCTOR_LLM__MODEL: "qwen2.5-coder:32b"
     # CI_DOCTOR_LLM__API_BASE: "http://vllm.internal:8000/v1"
+  before_script:
+    - pip install --quiet ci-doctorr                # pin a version for reproducible runs
   script:
     - ci-doctor analyze "$CI_PIPELINE_ID"
   artifacts:

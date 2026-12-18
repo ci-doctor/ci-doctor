@@ -241,8 +241,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
     </p>
     <Code code={cacheUse} lang="text" theme="github-dark" />
     <p>
-        <code>pull</code> warms the cache ahead of a run (a Docker build, a CI setup
-        step); it exits 1 when <code>matchers.cache</code> is <code>false</code>.
+        <code>pull</code> warms the cache ahead of a run (a CI setup step, or a machine about to go
+        offline); it exits 1 when <code>matchers.cache</code> is <code>false</code>.
     </p>
 
     <h2><code>mcp</code></h2>
