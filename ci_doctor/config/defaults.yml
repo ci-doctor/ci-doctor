@@ -38,7 +38,8 @@ phases:
 matchers:
   registries:
     official: https://matchers.cidoc.dev/
-  include: []
+  # Every official matcher. Setting `include` anywhere replaces this list.
+  include: [official/all]
 
 denoise:
   noise_patterns:

@@ -192,6 +192,7 @@ def test_an_agent_can_find_add_list_and_remove_matchers(project):
     added = _result(project, "add_matchers", refs=["fx/python_traceback", "fx/pytest"])
     assert added["file"] == str(project) and added["changed"] == ["fx/python_traceback"]
     assert added["skipped"] == [{"ref": "fx/pytest", "why": "already in include"}]
+    assert added["note"] is None  # the file already had an include
     listed = _result(project, "list_matchers")
     assert [m["matcher"] for m in listed["included"]] == ["fx/pytest", "fx/python_traceback"]
 

@@ -87,8 +87,8 @@ const cache = `      # Keep ci-doctor's registry cache between runs: the next ru
     <h2>Minimal setup</h2>
     <p>
         Wire it to <code>workflow_run</code> on the workflow you want explained. The
-        checkout gives it your <code>.ci-doctor.yml</code>, where
-        <code>matchers.include</code> is set.
+        checkout gives it your <code>.ci-doctor.yml</code>, and any
+        <code>matchers.include</code> you set there.
     </p>
     <figure class="snippet">
         <figcaption>.github/workflows/ci-doctor.yml</figcaption>
@@ -140,7 +140,7 @@ const cache = `      # Keep ci-doctor's registry cache between runs: the next ru
 
     <div class="note">
         <strong>It exits 0 once analysis starts.</strong> A crash or an unreachable LLM
-        never fails the job. The one other exit is 1, a broken setup (a bad config, no
+        never fails the job. The one other exit is 1, a broken setup (a bad config, an empty
         <code>matchers.include</code>, an unreachable registry), so the person who broke
         it sees a red step.
     </div>

@@ -89,7 +89,7 @@ matchers:
     official: https://matchers.cidoc.dev/   # shipped; override it, or add your own:
     # acme: ./ci/matchers                   # a path, relative to this file
     # pinned: https://raw.githubusercontent.com/acme/matchers/<tag-or-sha>/
-  include: []                    # alias/name of a matcher or bundle; empty exits 1
+  include: [official/all]        # alias/name of a matcher or bundle; yours replaces it, [] exits 1
   # include: [official/python, acme/mytool]
   exclude: []                    # alias/matcher.output to drop; one that names nothing exits 1
   timeout_seconds: 10            # per registry request
@@ -137,8 +137,8 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
         keys
         <em>mean</em> — phases, attribution, denoising, matchers, budget, redaction
         — start with
-        <a href={url("/concepts/")}>Concepts</a>. ci-doctor ships no matchers:
-        browse what a registry offers on
+        <a href={url("/concepts/")}>Concepts</a>. Every official matcher runs by
+        default; browse what a registry offers on
         <a href="https://matchers.cidoc.dev">matchers.cidoc.dev</a>.
     </div>
 
@@ -343,9 +343,9 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
                 ></tr
             >
             <tr
-                ><td><code>matchers.include</code></td><td><code>[]</code></td><td
+                ><td><code>matchers.include</code></td><td><code>[official/all]</code></td><td
                     >Matchers and bundles to load, each <code>alias/name</code>.
-                    Nothing is selected by default, and an empty list exits 1.</td
+                    Every official matcher by default; a list you set replaces it, and an empty list exits 1.</td
                 ></tr
             >
             <tr

@@ -72,6 +72,7 @@ def test_add_creates_the_config_and_appends(cfg):
     code, out, _ = _run("matchers", "add", "official/pytest", "official/python_traceback")
     assert code == 0
     assert "added official/pytest" in out
+    assert "replaces the default official/all" in out
     assert _block(cfg) == {"include": ["official/pytest", "official/python_traceback"]}
 
 
@@ -81,6 +82,7 @@ def test_add_skips_duplicates(cfg):
     code, out, _ = _run("matchers", "add", "official/pytest")
     assert code == 0
     assert "already in include" in out
+    assert "replaces the default" not in out
     assert _block(cfg)["include"] == ["official/pytest"]
 
 
@@ -146,6 +148,7 @@ def test_list_shows_origin_and_classification(cfg):
 
 def test_list_with_nothing_included_says_so(cfg):
     """List with nothing included says so."""
+    _write(cfg, "matchers:\n  include: []\n")
     code, out, _ = _run("matchers", "list")
     assert code == 0
     assert "nothing included" in out
@@ -315,7 +318,7 @@ def test_cache_info_prune_and_clean(cfg, tmp_path):
 
 def test_pull_fills_the_cache_and_needs_it_on(cfg, tmp_path):
     """`pull` loads what it's given (or `include`) through the cache; with the cache off it refuses."""
-    _write(cfg, f"matchers:\n  cache_dir: {tmp_path / 'c'}\n")
+    _write(cfg, f"matchers:\n  cache_dir: {tmp_path / 'c'}\n  include: []\n")
     code, out, _ = _run("cache", "pull", "official/all")
     assert code == 0
     assert f"cached 2 matchers from 1 registry in {tmp_path / 'c'}" in out
@@ -482,6 +485,7 @@ def test_matchers_list_json(cfg):
 
 def test_matchers_list_json_with_nothing_included(cfg):
     """An empty selection is an empty list, not a sentence a script must parse."""
+    _write(cfg, "matchers:\n  include: []\n")
     assert _json("matchers", "list") == (0, {"included": [], "excluded": []})
 
 

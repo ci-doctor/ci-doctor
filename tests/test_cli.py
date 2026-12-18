@@ -78,6 +78,7 @@ def test_a_crash_anywhere_else_exits_one(monkeypatch):
 def test_a_broken_setup_exits_one(argv, monkeypatch, tmp_path):
     """Invariant #3: every way the setup can be wrong is seen, before analysis starts."""
     monkeypatch.chdir(tmp_path)
+    (tmp_path / ".ci-doctor.yml").write_text("matchers:\n  include: []\n")
     monkeypatch.setattr(sys, "argv", ["ci-doctor", *argv])
     with pytest.raises(SystemExit) as exc:
         cli.main()  # the entry point: click's usage error is 2, ci-doctor's is 1
@@ -85,8 +86,9 @@ def test_a_broken_setup_exits_one(argv, monkeypatch, tmp_path):
 
 
 def test_an_empty_include_says_how_to_pick_matchers(monkeypatch, tmp_path):
-    """The zero-config run fails with the next step, not a stack of nothing."""
+    """An emptied `include` fails with the next step, not a stack of nothing."""
     monkeypatch.chdir(tmp_path)
+    (tmp_path / ".ci-doctor.yml").write_text("matchers:\n  include: []\n")
     result = invoke("analyze", "123")
     assert "ci-doctor matchers add official/<name>" in " ".join(result.stderr.split())  # rich wraps
 
@@ -293,6 +295,7 @@ def test_a_setup_error_is_logged_at_error_level_without_colour_under_plain(monke
     # A colour terminal, were it not for --plain: rich picks its colour system at construction.
     monkeypatch.setattr(terminal.LOG_CONSOLE, "_force_terminal", True)
     monkeypatch.setattr(terminal.LOG_CONSOLE, "_color_system", ColorSystem.STANDARD)
+    (tmp_path / ".ci-doctor.yml").write_text("matchers:\n  include: []\n")
     result = invoke("--plain", "analyze", "123")
     err = result.stderr
     assert result.exit_code == 1

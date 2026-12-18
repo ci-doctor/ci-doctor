@@ -143,7 +143,10 @@ def test_nesting_deeper_than_five_is_a_setup_error(tmp_path):
 
 def test_an_empty_include_says_how_to_pick_matchers():
     """The exact next step, before anything is fetched."""
-    with pytest.raises(SetupError, match=r"Run `ci-doctor matchers add official/<name>`"):
+    with pytest.raises(
+        SetupError,
+        match=r"Remove it to run every official matcher, or run `ci-doctor matchers add official/<name>`",
+    ):
         load(_cfg([], official="https://matchers.cidoc.dev/"))
 
 

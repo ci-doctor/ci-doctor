@@ -47,6 +47,7 @@ class Change(BaseModel):
     file: str = Field(description="The config file edited.")
     changed: list[str] = Field(description="The refs added or removed.")
     skipped: list[matchers.Skipped] = Field(default_factory=list, description="Refs left as they were.")
+    note: str | None = Field(default=None, description="Something the user should know about the edit.")
 
 
 def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
@@ -208,7 +209,9 @@ def build(files: ConfigFiles) -> MCPServer:
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
         """
         result = matchers.add(files, refs)
-        return Change(file=str(files.target()), changed=result.added, skipped=result.skipped)
+        return Change(
+            file=str(files.target()), changed=result.added, skipped=result.skipped, note=result.note
+        )
 
     @server.tool(annotations=_EDIT)
     @_reported
