@@ -42,6 +42,9 @@ class SuggestCommand(Command):
         if json_output:
             emit(found)
             return
+        if not found:
+            say("no suggestions: no configured registry publishes detect.yaml", "yellow")
+            return
         table(self._Suggestion, [self._Suggestion(s.bundle, s.why) for s in found])
         say("To run only these (replaces the default official/all):", "bold")
         say(f"  ci-doctor matchers add {' '.join(s.bundle for s in found)}")
