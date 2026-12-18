@@ -5,6 +5,7 @@ import inspect
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from typing import Any, ClassVar
 
 import typer
@@ -12,6 +13,9 @@ import typer
 from ci_doctor.errors import SetupError
 
 log = logging.getLogger("ci_doctor.cli")
+
+# Set when a command returns normally, so what runs after it (the telemetry question) knows.
+_SUCCEEDED: ContextVar[bool] = ContextVar("ci_doctor_succeeded", default=False)
 
 
 class Command(ABC):
@@ -46,6 +50,7 @@ def _exit_one_on_failure(run: Callable[..., None]) -> Callable[..., None]:
     def guarded(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - the command's own parameters
         try:
             run(*args, **kwargs)
+            _SUCCEEDED.set(True)
         except SetupError as exc:
             log.error(exc)
             raise typer.Exit(1) from None
@@ -54,6 +59,25 @@ def _exit_one_on_failure(run: Callable[..., None]) -> Callable[..., None]:
             raise typer.Exit(1) from None
 
     return guarded
+
+
+def watch() -> Callable[[], None]:
+    """Start an invocation whose command has not succeeded yet; the root callback calls it.
+
+    Returns:
+        What undoes it, for when the invocation ends.
+    """
+    token = _SUCCEEDED.set(False)
+    return lambda: _SUCCEEDED.reset(token)
+
+
+def succeeded() -> bool:
+    """Whether this invocation's command ran and returned normally.
+
+    Returns:
+        False before it runs, after it fails, and for `--help`.
+    """
+    return _SUCCEEDED.get()
 
 
 def _examples(lines: Sequence[str]) -> str | None:

@@ -1,5 +1,6 @@
 """Telemetry (invariant #13): consent decides, the contract is closed, and the Worker agrees with it."""
 
+import json
 import platform
 import re
 import subprocess
@@ -19,6 +20,7 @@ from ci_doctor.lib.files import ENCODING
 from ci_doctor.service import telemetry as service
 from ci_doctor.telemetry import events
 from ci_doctor.telemetry.consent import Answer, State, decide
+from tests.support import invoke
 
 WORKER = Path(__file__).parents[1] / "telemetry" / "worker" / "worker.ts"
 
@@ -287,3 +289,110 @@ def test_posthog_is_not_imported_until_telemetry_starts():
         "sys.exit('posthog' in sys.modules)"
     )
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def _saved(user_dir):
+    path = user_dir / "config.yml"
+    return yaml.safe_load(path.read_text(encoding=ENCODING))["telemetry"] if path.exists() else None
+
+
+def test_on_is_a_yes_and_status_says_what_decided(_user_config_dir):
+    """`telemetry on` prints what is sent, saves the yes, and status then says who said it."""
+    result = invoke("telemetry", "on")
+    assert result.exit_code == 0 and "Never sent" in result.stdout
+    assert _saved(_user_config_dir) == {"enabled": True, "contract": events.CONTRACT}
+    assert "Telemetry is on: you said yes in" in invoke("telemetry", "status").stdout
+
+
+def test_off_in_the_repo_file_beats_a_personal_yes(tmp_path, _user_config_dir):
+    """`--write-to .ci-doctor.yml telemetry off` says no for everyone working on the repo."""
+    repo = tmp_path / ".ci-doctor.yml"
+    invoke("telemetry", "on")
+    assert invoke("--write-to", repo, "telemetry", "off").exit_code == 0
+    assert f"turned off by {repo}" in invoke("--plain", "-f", repo, "telemetry", "status").stdout
+    assert "It stays off here" in invoke("-f", repo, "telemetry", "on").stdout
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ", "reason"),
+    [
+        (["--no-telemetry"], {}, "turned off by --no-telemetry"),
+        ([], {"CI": "true"}, "CI is set"),
+        ([], {"DO_NOT_TRACK": "1"}, "DO_NOT_TRACK is set"),
+    ],
+)
+def test_the_flag_and_the_environment_turn_it_off(monkeypatch, argv, environ, reason):
+    """Each switch named in the docs wins over a yes, and status says which one did."""
+    invoke("telemetry", "on")
+    for key, value in environ.items():
+        monkeypatch.setenv(key, value)
+    assert reason in invoke(*argv, "telemetry", "status").stdout
+
+
+def test_show_prints_only_what_the_contract_allows():
+    """The example payload is built from the same models, so it can't drift from what is sent."""
+    shown = json.loads(invoke("telemetry", "show").stdout)
+    assert {e["event"] for e in shown} == {m.name for m in events.OURS}
+    assert all(set(e["properties"]) <= events.PROPERTIES for e in shown)
+
+
+def test_schema_covers_every_event():
+    """`telemetry schema` documents each of our events and PostHog's fields we keep."""
+    doc = json.loads(invoke("telemetry", "schema").stdout)
+    assert doc["contract"] == events.CONTRACT
+    assert set(doc["events"]) == {m.name for m in events.OURS}
+    assert set(doc["posthog"]) == events.POSTHOG
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    """A person at a terminal, for the question asked after a command."""
+    monkeypatch.setattr("ci_doctor.cli.telemetry.on.interactive", lambda: True)
+
+
+def test_asked_once_after_a_command_and_a_yes_is_saved(terminal, keys, _user_config_dir):
+    """The question comes after the command's own output; `y` saves a yes in the user config."""
+    keys.send_text("y")
+    keys.close()
+    result = invoke("config", "--schema")
+    assert result.exit_code == 0
+    assert result.stdout.index('"$id"') < result.stdout.index("Never sent")
+    assert _saved(_user_config_dir) == {"enabled": True, "contract": events.CONTRACT}
+
+
+def test_enter_is_no_and_an_answer_is_not_asked_again(terminal, keys, _user_config_dir):
+    """The default is no; once answered, the next command asks nothing."""
+    keys.send_text("\r")
+    keys.close()
+    invoke("config", "--schema")
+    assert _saved(_user_config_dir) == {"enabled": False}
+    assert "Never sent" not in invoke("config", "--schema").stdout
+
+
+def test_ctrl_c_writes_nothing_and_keeps_the_exit_code(terminal, keys, _user_config_dir):
+    """Leaving the question counts as no for this run, writes nothing, and the command still exits 0."""
+    keys.close()
+    result = invoke("config", "--schema")
+    assert result.exit_code == 0 and "nothing written" in result.stdout
+    assert _saved(_user_config_dir) is None
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ"),
+    [
+        (["-f", "no-such-file.yml", "config"], {}),
+        (["config", "--schema"], {"CI": "true"}),
+        (["config", "--schema"], {"DO_NOT_TRACK": "1"}),
+        (["--no-telemetry", "config", "--schema"], {}),
+        (["telemetry", "status"], {}),
+    ],
+    ids=["after-a-failure", "in-ci", "do-not-track", "flag", "telemetry-commands"],
+)
+def test_never_asked(terminal, keys, monkeypatch, _user_config_dir, argv, environ):
+    """No question after a failed command, in CI, under DO_NOT_TRACK or the flag, or under `telemetry`."""
+    for key, value in environ.items():
+        monkeypatch.setenv(key, value)
+    keys.close()
+    result = invoke(*argv)
+    assert "Never sent" not in result.stdout and "nothing written" not in result.stdout
+    assert _saved(_user_config_dir) is None

@@ -187,3 +187,72 @@ def known_model(value: object) -> str:
 def known_client(value: object, clients: Collection[str]) -> str:
     """The harness's name for itself when it is one of `clients`, else `other`."""
     return value if isinstance(value, str) and value in clients else "other"
+
+
+def examples() -> list[dict]:
+    """One of each of our events as it is sent, for `telemetry show` and the docs.
+
+    Returns:
+        Each event's name and properties, PostHog's own fields left out.
+    """
+    common = Common(contract=CONTRACT, version="0.1.0", python="3.13").model_dump()
+    samples = [
+        ToolCall(
+            jobs=2,
+            evidence_tokens=3412,
+            result_tokens=5088,
+            include_mode="default",
+            included=["official/all"],
+            matchers_loaded=102,
+            ms_matchers=310,
+            ms_logs=1180,
+            ms_scan=262,
+        ),
+        Brief(
+            harness="claude",
+            harness_version="2.1.0",
+            ci="github",
+            self_hosted=False,
+            phase=Phase.SCRIPT,
+            reason=FailureReason.SCRIPT_FAILURE,
+            rule="script_failure_is_script",
+            confidence="high",
+            log="whole",
+            coverage="specific",
+            fired=["official/pytest.summary"],
+            custom_fired=0,
+            evidence="full",
+            evidence_tokens=1812,
+            evidence_lines=64,
+            section_lines=9134,
+        ),
+        Init(
+            steps=["agents applied", "ci applied", "matchers unchanged", "telemetry applied"],
+            harnesses=["claude"],
+            detected=["official/python", "official/any"],
+            kept=["official/python", "official/any"],
+            added=[],
+            removed=[],
+            kept_default=True,
+            ms_detect=41,
+        ),
+        Command(command="matchers add", ok=True, ms=850),
+    ]
+    return [
+        {"event": s.name, "properties": {**s.model_dump(mode="json", exclude_none=True), **common}}
+        for s in samples
+    ]
+
+
+def schema() -> dict:
+    """The contract as JSON Schema: our events, the fields on every event, and PostHog's we keep.
+
+    Returns:
+        The document `telemetry schema` prints.
+    """
+    return {
+        "contract": CONTRACT,
+        "common": Common.model_json_schema(),
+        "events": {model.name: model.model_json_schema() for model in OURS},
+        "posthog": sorted(POSTHOG),
+    }

@@ -9,7 +9,7 @@ import typer
 from ci_doctor import __version__
 from ci_doctor.cli._console import terminal
 from ci_doctor.cli._lib import context
-from ci_doctor.cli._lib.command import Command, register
+from ci_doctor.cli._lib.command import Command, register, watch
 from ci_doctor.cli.agent import app as agent_app
 from ci_doctor.cli.analyze import AnalyzeCommand
 from ci_doctor.cli.cache import app as cache_app
@@ -18,6 +18,8 @@ from ci_doctor.cli.matchers import app as matchers_app
 from ci_doctor.cli.mcp import McpCommand
 from ci_doctor.cli.registry import app as registry_app
 from ci_doctor.cli.report import ReportCommand
+from ci_doctor.cli.telemetry import app as telemetry_app
+from ci_doctor.cli.telemetry.on import offer
 
 COMMANDS: Sequence[Command] = [AnalyzeCommand(), ConfigCommand(), ReportCommand(), McpCommand()]
 
@@ -27,6 +29,10 @@ app.add_typer(matchers_app, name="matchers")
 app.add_typer(registry_app, name="registry")
 app.add_typer(cache_app, name="cache")
 app.add_typer(agent_app, name="agent")
+app.add_typer(telemetry_app, name="telemetry")
+
+#: Commands after which the telemetry question is never asked: they answer it, or a harness runs them.
+_NO_QUESTION = {"telemetry", "mcp"}
 
 
 def _version_callback(value: bool) -> None:
@@ -67,6 +73,10 @@ def _root(
     no_color: Annotated[
         bool, typer.Option("--no-color", help="Disable coloured output (also honours NO_COLOR).")
     ] = False,
+    no_telemetry: Annotated[
+        bool,
+        typer.Option("--no-telemetry", help="Send no usage events this time, whatever the config says."),
+    ] = False,
     log_level: Annotated[
         terminal.LogLevel | None,
         typer.Option(
@@ -82,8 +92,11 @@ def _root(
 ) -> None:
     """Explain why a CI pipeline failed (read-only postmortem)."""
     # Undone when the command ends, so nothing leaks into the next invocation in this process.
-    ctx.call_on_close(context.use(config_path or [], write_to))
+    ctx.call_on_close(context.use(config_path or [], write_to, no_telemetry=no_telemetry))
     ctx.call_on_close(terminal.use(plain=plain, no_color=no_color))
+    ctx.call_on_close(watch())
+    if ctx.invoked_subcommand not in _NO_QUESTION:
+        ctx.call_on_close(offer)  # last in, so first out: it runs while the options above still hold
     terminal.configure_logging(log_level, colour=not (no_color or plain))
 
 
