@@ -6,6 +6,7 @@ import { url } from "../../lib/url";
 const layout = `index.yaml                                        # generated: ci-doctor registry index
 bundles/<ecosystem>.yaml                          # generated, one per ecosystem folder
 bundles/<id>.yaml                                 # curated bundles, by hand
+detect.yaml                                       # optional, by hand: which files suggest which bundle
 matchers/<ecosystem>/<id>/matcher.yaml
 matchers/<ecosystem>/<id>/fixtures/<case>.github.log   # a raw GitHub Actions log
 matchers/<ecosystem>/<id>/fixtures/<case>.gitlab.log   # a raw GitLab CI trace
@@ -47,6 +48,14 @@ const config = `matchers:
         and its bundle is generated from the folder. A matcher's <code>id</code>
         equals its own folder's name. The file format is on
         <a href={url("/reference/matcher-format/")}>Matcher format v1</a>.
+    </p>
+    <p>
+        <code>detect.yaml</code> is what <code>ci-doctor matchers suggest</code> reads:
+        per bundle, file <code>extensions</code> and name globs (<code>files</code>),
+        and bundles it <code>implies</code>. A bundle is suggested when any file in
+        the repo matches, and <code>any</code> always is. <code>registry index</code>
+        checks that every name is a bundle and every ecosystem has a rule. A registry
+        without one suggests nothing.
     </p>
 
     <h2>Fixtures</h2>

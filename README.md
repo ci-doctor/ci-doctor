@@ -48,7 +48,8 @@ diagnose failed CI runs with it.
 2. Connect yourself: run `ci-doctor agent install --target auto` here. It writes the MCP server
    entry and a short instructions block for the agents it finds; it changes nothing else.
 3. Every official matcher runs by default. Only if I ask to trim them: look at the languages,
-   test runners and build tools in this repo, run `ci-doctor matchers search <term>` for each,
+   test runners and build tools in this repo, run `ci-doctor matchers suggest` and
+   `ci-doctor matchers search <term>`,
    and add what fits with `ci-doctor --write-to .ci-doctor.yml matchers add <name>...`.
    Set `ci: gitlab` in .ci-doctor.yml if this project uses GitLab CI.
 4. Ask me which environment variable holds a read-only GitHub or GitLab token, and tell me to
@@ -199,7 +200,7 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 |---|---|
 | `list_runs` | Lists the project's runs, newest first, filtered by status, branch, commit, actor, event or date |
 | `analyze_run` | Briefs each failed job of a run for the agent to explain |
-| `search_matchers`, `list_matchers` | Browse the registries; show what the config selects |
+| `search_matchers`, `suggest_matchers`, `list_matchers` | Browse the registries; suggest bundles from the repo's files; show what the config selects |
 | `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 

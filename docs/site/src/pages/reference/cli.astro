@@ -42,6 +42,7 @@ const matchersUse = `ci-doctor matchers add ALIAS/NAME...      # append to match
 ci-doctor matchers remove ALIAS/NAME...   # drop entries from matchers.include
 ci-doctor matchers list [--json]          # what include resolves to, and via which bundle
 ci-doctor matchers search TERM [--registry ALIAS] [--json]
+ci-doctor matchers suggest [PATH] [--json]  # the bundles a repo needs, from its file names; writes nothing
 ci-doctor matchers info ALIAS/NAME [--json]  # description, tags, each output's role, registry, path; a bundle's members
 ci-doctor matchers examine MATCHER LOG [--framing github|gitlab|plain]  # what each output selects from LOG
 
@@ -284,6 +285,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
             <tr><td><code>list_runs</code></td><td>Lists the project's runs, newest first, with filters.</td></tr>
             <tr><td><code>analyze_run</code></td><td>Briefs each failed job of a pipeline/run.</td></tr>
             <tr><td><code>search_matchers</code></td><td>Finds matchers and bundles in the configured registries.</td></tr>
+            <tr><td><code>suggest_matchers</code></td><td>Suggests the bundles the repo needs, from its file names.</td></tr>
             <tr><td><code>list_matchers</code></td><td>Shows what the config selects, and via which bundle.</td></tr>
             <tr><td><code>add_matchers</code></td><td>Adds entries to <code>matchers.include</code>.</td></tr>
             <tr><td><code>remove_matchers</code></td><td>Drops entries from <code>matchers.include</code>.</td></tr>

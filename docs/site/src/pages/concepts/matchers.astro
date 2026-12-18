@@ -230,7 +230,11 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
         The official catalogue, with each matcher's fixtures beside what it selects
         from them, is at <a href="https://matchers.cidoc.dev">matchers.cidoc.dev</a>.
         From the terminal, <code>ci-doctor matchers search</code> and
-        <code>ci-doctor matchers info</code> read the same indexes. To see what a
+        <code>ci-doctor matchers info</code> read the same indexes.
+        <code>ci-doctor matchers suggest</code> lists the bundles a repo needs,
+        judged by its file names (<code>go.mod</code>, <code>.ts</code> files), and
+        prints the <code>matchers add</code> command that runs only those; a coding
+        agent gets the same from the <code>suggest_matchers</code> tool. To see what a
         matcher selects from your own log, with the real engine:
     </p>
     <Code code={examineIt} lang="sh" theme="github-dark" />

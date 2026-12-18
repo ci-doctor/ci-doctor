@@ -3,6 +3,7 @@
 import functools
 from collections.abc import Callable
 from importlib import resources
+from pathlib import Path
 from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
@@ -18,6 +19,7 @@ from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.service import matchers
 from ci_doctor.service.analyze import diagnose_run
@@ -200,6 +202,18 @@ def build(files: ConfigFiles) -> MCPServer:
         """
         cfg = files.editable().matchers
         return Selected(included=matchers.included(cfg), excluded=cfg.exclude)
+
+    @server.tool(annotations=_READ_REMOTE)
+    @_reported
+    def suggest_matchers() -> list[Suggestion]:
+        """Suggest the matcher bundles this repo needs, judged by its file names.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+
+        Every official matcher runs by default; add these with add_matchers only if the user
+        wants to run fewer.
+        """
+        return matchers.suggest(files.editable().matchers, Path.cwd())
 
     @server.tool(annotations=_EDIT)
     @_reported

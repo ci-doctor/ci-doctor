@@ -12,6 +12,7 @@ from ci_doctor.cli.matchers.list import ListCommand
 from ci_doctor.cli.matchers.remove import RemoveCommand
 from ci_doctor.cli.matchers.schema import SchemaCommand
 from ci_doctor.cli.matchers.search import SearchCommand
+from ci_doctor.cli.matchers.suggest import SuggestCommand
 from ci_doctor.cli.matchers.verify import VerifyCommand
 
 COMMANDS: Sequence[Command] = [
@@ -19,6 +20,7 @@ COMMANDS: Sequence[Command] = [
     RemoveCommand(),
     ListCommand(),
     SearchCommand(),
+    SuggestCommand(),
     InfoCommand(),
     ExamineCommand(),
     VerifyCommand(),
