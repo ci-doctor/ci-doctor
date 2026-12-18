@@ -6,12 +6,15 @@ import { url } from "../../lib/url";
 const gitlab = `# runs only on failure; exits 0 once analysis starts, 1 on a broken setup.
 ci-doctor:
   stage: .post
-  image: registry.internal.example.com/ci-doctor:latest
+  image: python:3.14-slim
   rules:
     - when: on_failure
   allow_failure: true
   variables:
+    CI_DOCTOR_CI: "gitlab"                          # the default is github
     CI_DOCTOR_GITLAB_TOKEN: "$CI_DOCTOR_TOKEN"      # a read-scoped API token
+  before_script:
+    - pip install --quiet ci-doctorr
   script:
     - ci-doctor analyze "$CI_PIPELINE_ID"
   artifacts:
@@ -120,7 +123,7 @@ const gitlabCache = `  variables:
     <div class="note">
         <strong>It exits 0 once analysis starts</strong> and is read-only, so adding
         this job can never fail your pipeline or mask the real error. A broken setup
-        (a bad config, no <code>matchers.include</code>, an unreachable registry)
+        (a bad config, an empty <code>matchers.include</code>, an unreachable registry)
         exits 1, and <code>allow_failure: true</code> turns that into a warning
         rather than a red pipeline.
     </div>

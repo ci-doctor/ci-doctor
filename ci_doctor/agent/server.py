@@ -3,6 +3,7 @@
 import functools
 from collections.abc import Callable
 from importlib import resources
+from pathlib import Path
 from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
@@ -18,12 +19,15 @@ from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.service import matchers
 from ci_doctor.service.analyze import diagnose_run
 from ci_doctor.service.brief import Brief
 from ci_doctor.service.runs import MAX_LIMIT, list_runs
 from ci_doctor.service.setup import validate
+from ci_doctor.service.telemetry import brief_event
+from ci_doctor.telemetry import client as telemetry
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -47,6 +51,7 @@ class Change(BaseModel):
     file: str = Field(description="The config file edited.")
     changed: list[str] = Field(description="The refs added or removed.")
     skipped: list[matchers.Skipped] = Field(default_factory=list, description="Refs left as they were.")
+    note: str | None = Field(default=None, description="Something the user should know about the edit.")
 
 
 def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
@@ -140,6 +145,7 @@ def build(files: ConfigFiles) -> MCPServer:
         diagnoses = diagnose_run(
             run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
         )
+        telemetry.report("brief", lambda: [brief_event(d, cfg) for d in diagnoses])
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
         # once per result: repeated on every brief they were most of a many-job result. The run's job
         # list is the same for every brief, so it too comes once (a 48-job matrix: 2k characters a brief).
@@ -200,6 +206,18 @@ def build(files: ConfigFiles) -> MCPServer:
         cfg = files.editable().matchers
         return Selected(included=matchers.included(cfg), excluded=cfg.exclude)
 
+    @server.tool(annotations=_READ_REMOTE)
+    @_reported
+    def suggest_matchers() -> list[Suggestion]:
+        """Suggest the matcher bundles this repo needs, judged by its file names.
+
+        Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
+
+        Every official matcher runs by default; add these with add_matchers only if the user
+        wants to run fewer.
+        """
+        return matchers.suggest(files.editable().matchers, Path.cwd())
+
     @server.tool(annotations=_EDIT)
     @_reported
     def add_matchers(refs: list[str]) -> Change:
@@ -208,7 +226,9 @@ def build(files: ConfigFiles) -> MCPServer:
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
         """
         result = matchers.add(files, refs)
-        return Change(file=str(files.target()), changed=result.added, skipped=result.skipped)
+        return Change(
+            file=str(files.target()), changed=result.added, skipped=result.skipped, note=result.note
+        )
 
     @server.tool(annotations=_EDIT)
     @_reported

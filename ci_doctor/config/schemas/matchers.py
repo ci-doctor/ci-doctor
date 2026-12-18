@@ -97,7 +97,7 @@ class MatchersConfig(Strict):
         default_factory=list,
         description=(
             "Matchers and bundles to load, as `<registry>/<name>` (e.g. `official/python`). "
-            "Replaces the default list. Browse https://matchers.cidoc.dev"
+            "Replaces the default, `[official/all]`. Browse https://matchers.cidoc.dev"
         ),
     )
     exclude: list[Annotated[str, AfterValidator(_output_ref)]] = Field(

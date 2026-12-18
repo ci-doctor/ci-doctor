@@ -42,6 +42,7 @@ const matchersUse = `ci-doctor matchers add ALIAS/NAME...      # append to match
 ci-doctor matchers remove ALIAS/NAME...   # drop entries from matchers.include
 ci-doctor matchers list [--json]          # what include resolves to, and via which bundle
 ci-doctor matchers search TERM [--registry ALIAS] [--json]
+ci-doctor matchers suggest [PATH] [--json]  # the bundles a repo needs, from its file names; writes nothing
 ci-doctor matchers info ALIAS/NAME [--json]  # description, tags, each output's role, registry, path; a bundle's members
 ci-doctor matchers examine MATCHER LOG [--framing github|gitlab|plain]  # what each output selects from LOG
 
@@ -51,7 +52,7 @@ ci-doctor matchers examine MATCHER LOG [--framing github|gitlab|plain]  # what e
 # Output is a table by default; ci-doctor --plain matchers ... prints one bare line per row.`;
 
 const matchersAuthor = `ci-doctor matchers verify [ROOT] [--only NAME[.OUTPUT]]... [--update]
-                          [--min-positive N] [--min-negative N] [--exempt FILE] [--cross-fire] [--json FILE]
+                          [--min-positive N] [--min-negative N] [--cross-fire] [--json FILE]
 ci-doctor matchers schema [--version N | --out DIR]  # a matcher file's JSON Schema; --out writes every version`;
 
 const registryUse = `ci-doctor registry add NAME=LOCATION...  # add or override, after fetching its index.yaml
@@ -90,13 +91,14 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
 
 <Base
     title="CLI"
-    description="The ci-doctor command line: analyze, config, matchers, registry, cache and mcp, their flags, exit codes, and what each log level prints."
+    description="The ci-doctor command line: analyze, config, matchers, registry, cache, mcp and telemetry, their flags, exit codes, and what each log level prints."
 >
     <h1>CLI</h1>
     <p class="lead">
         The commands: <code>analyze</code>, <code>config</code> and <code>report</code>, and
         four groups: <code>matchers</code> (what runs), <code>registry</code> (where matchers come
-        from), <code>cache</code> (the local copy) and <code>mcp</code> (coding agents). Every
+        from), <code>cache</code> (the local copy), <code>mcp</code> (coding agents) and
+        <code>telemetry</code> (opt-in usage events). Every
         command's <code>--help</code> ends with examples, and every listing takes
         <code>--json</code> for scripts. A broken setup exits 1; once analysis starts,
         the exit code is always 0.
@@ -126,6 +128,25 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
             >
         </tbody>
     </table>
+
+    <h2><code>init</code></h2>
+    <p>
+        <code>ci-doctor init</code> sets ci-doctor up in a repo, one question at a time:
+    </p>
+    <ul>
+        <li>the questions of <code>agent install</code>;</li>
+        <li>whether the CI system's API token is set;</li>
+        <li>
+            whether to keep every official matcher or run only the bundles
+            <code>matchers suggest</code> finds. They are written to
+            <code>./.ci-doctor.yml</code>, or to the <code>--write-to</code> file.
+        </li>
+    </ul>
+    <p>
+        It's not asked when the repo already picked its matchers. Then comes the
+        telemetry question, if you haven't answered it yet. <code>init</code> needs a
+        terminal; a script runs the commands it's made of.
+    </p>
 
     <h2><code>analyze</code></h2>
     <Code code={cli} lang="text" theme="github-dark" />
@@ -206,7 +227,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         <code>.expected</code> file, a variant is proven by no fixture, an output
         fires on a runner's own "job failed" line, or an output has fewer fixtures
         than <code>--min-positive</code> / <code>--min-negative</code> (3 and 2 by
-        default; <code>--exempt</code> names a file of matchers held to one).
+        default).
         <code>--cross-fire</code> also fails on an output firing on another
         matcher's fixture, and <code>--json</code> writes the whole report to a file.
         <code>--update</code> rewrites the <code>.expected</code> files for review.
@@ -241,8 +262,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
     </p>
     <Code code={cacheUse} lang="text" theme="github-dark" />
     <p>
-        <code>pull</code> warms the cache ahead of a run (a Docker build, a CI setup
-        step); it exits 1 when <code>matchers.cache</code> is <code>false</code>.
+        <code>pull</code> warms the cache ahead of a run (a CI setup step, or a machine about to go
+        offline); it exits 1 when <code>matchers.cache</code> is <code>false</code>.
     </p>
 
     <h2><code>mcp</code></h2>
@@ -283,6 +304,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
             <tr><td><code>list_runs</code></td><td>Lists the project's runs, newest first, with filters.</td></tr>
             <tr><td><code>analyze_run</code></td><td>Briefs each failed job of a pipeline/run.</td></tr>
             <tr><td><code>search_matchers</code></td><td>Finds matchers and bundles in the configured registries.</td></tr>
+            <tr><td><code>suggest_matchers</code></td><td>Suggests the bundles the repo needs, from its file names.</td></tr>
             <tr><td><code>list_matchers</code></td><td>Shows what the config selects, and via which bundle.</td></tr>
             <tr><td><code>add_matchers</code></td><td>Adds entries to <code>matchers.include</code>.</td></tr>
             <tr><td><code>remove_matchers</code></td><td>Drops entries from <code>matchers.include</code>.</td></tr>
@@ -293,6 +315,15 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         The two edit tools write only the <code>matchers:</code> block, to
         <code>./.ci-doctor.yml</code> unless <code>--write-to</code> names another file.
         Nothing else is written: no report files, no MR/PR note.
+    </p>
+
+    <h2><code>telemetry</code></h2>
+    <p>
+        <code>telemetry on</code> and <code>telemetry off</code> save your answer about
+        anonymous usage events from the MCP server; a yes always goes to your user config,
+        and <code>--write-to .ci-doctor.yml telemetry off</code> says no for a whole repo.
+        <code>telemetry schema</code> prints every event and field that can be sent. What is
+        sent, and who can say yes, is on <a href={url("/reference/telemetry/")}>Telemetry</a>.
     </p>
 
     <h2>Reporting a bug</h2>

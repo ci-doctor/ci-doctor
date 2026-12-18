@@ -48,14 +48,11 @@ class Policy:
     Attributes:
         min_positive: Fixtures each output must fire on.
         min_negative: Fixtures each output must stay silent on.
-        exempt: A file in the registry naming matchers held to one positive fixture
-            instead; it may only shrink.
         cross_fire: Fail when an output fires on another matcher's fixture.
     """
 
     min_positive: int = 3
     min_negative: int = 2
-    exempt: str = "verify-exempt.txt"
     cross_fire: bool = False
 
 
@@ -133,23 +130,6 @@ class _Matcher:
     spec: Spec
     plan: Plan
     logs: dict[Path, list[str]]
-
-
-def _exempt(root: Path, policy: Policy) -> set[str]:
-    """Names held to one positive fixture; blank lines and `#` comments skipped.
-
-    Args:
-        root: The registry directory.
-        policy: Names the exemption file.
-
-    Returns:
-        The listed names.
-    """
-    path = root / policy.exempt
-    if not path.is_file():
-        return set()
-    lines = (line.strip() for line in path.read_text(encoding=ENCODING).splitlines())
-    return {line for line in lines if line and not line.startswith("#")}
 
 
 def _fixtures(root: Path, path: Path, report: Report) -> dict[Path, list[str]]:
@@ -247,25 +227,19 @@ def _compare(
     return f"{output_id} differs from {path.name}\n" + "\n".join(diff)
 
 
-def _counts(output_id: str, stats: OutputReport, policy: Policy, *, exempt: bool) -> Iterator[str]:
+def _counts(output_id: str, stats: OutputReport, policy: Policy) -> Iterator[str]:
     """The fixture-count rule for one output.
 
     Args:
         output_id: For messages.
         stats: Its counts.
         policy: The registry's bar.
-        exempt: Whether its matcher is on the exemption list.
 
     Yields:
         One message when the counts break the rule.
     """
     low, high = policy.min_positive, policy.min_negative
-    if exempt:
-        if stats.positive >= low and stats.negative >= high:
-            yield f"{output_id}: meets {low} + {high} fixtures, remove it from {policy.exempt}"
-        elif stats.positive < 1:
-            yield f"{output_id}: needs at least 1 positive fixture (exempt from the full minimum)"
-    elif stats.positive < low or stats.negative < high:
+    if stats.positive < low or stats.negative < high:
         yield (
             f"{output_id}: has {stats.positive} positive and {stats.negative} negative fixtures, "
             f"needs at least {low} and {high}"
@@ -402,12 +376,6 @@ def check(
     policy = policy or Policy()
     paths = matcher_files(root)
     report = Report()
-    exempt = _exempt(root, policy)
-    if only is None:
-        report.problems += [
-            f"{policy.exempt}: {name!r} is not a matcher in this registry"
-            for name in sorted(exempt - {p.parent.name for p in paths})
-        ]
     named = None if only is None else {name.split(".")[0] for name in only}
     matchers = _load(root, paths, report, named)
     wanted = _wanted(only, matchers)
@@ -417,7 +385,7 @@ def check(
         for out in m.plan.outputs:
             if out.output.id in wanted:
                 stats = report.outputs[out.output.id]
-                report.problems += _counts(out.output.id, stats, policy, exempt=m.spec.id in exempt)
+                report.problems += _counts(out.output.id, stats, policy)
     _cross_fire(root, matchers, report, wanted)
     if policy.cross_fire:
         report.problems += [

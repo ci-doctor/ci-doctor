@@ -161,7 +161,8 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
         ref to a matcher or a bundle. Including a matcher includes all its outputs;
         <code>matchers.exclude</code> drops one by its dotted id. One registry is
         declared for you: <code>official</code>, at
-        <code>https://matchers.cidoc.dev/</code>. Nothing is included for you.
+        <code>https://matchers.cidoc.dev/</code>. By default <code>include</code> is
+        <code>[official/all]</code>, every official matcher; a list you set replaces it.
     </p>
     <Code code={config} lang="yaml" theme="github-dark" />
     <p>
@@ -221,8 +222,7 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
         LLM. On an air-gapped network, copy the registry inside it with
         <code>ci-doctor registry mirror official DIR</code> on a machine that can
         reach both, and point the alias at that path or serve it; see <a
-            href={url("/reference/registry/")}>Hosting a registry</a>. The Docker image
-        ships with the official registry already in its cache, so a run starts warm.
+            href={url("/reference/registry/")}>Hosting a registry</a>.
     </p>
 
     <h2>Finding, trying and writing matchers</h2>
@@ -230,7 +230,11 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
         The official catalogue, with each matcher's fixtures beside what it selects
         from them, is at <a href="https://matchers.cidoc.dev">matchers.cidoc.dev</a>.
         From the terminal, <code>ci-doctor matchers search</code> and
-        <code>ci-doctor matchers info</code> read the same indexes. To see what a
+        <code>ci-doctor matchers info</code> read the same indexes.
+        <code>ci-doctor matchers suggest</code> lists the bundles a repo needs,
+        judged by its file names (<code>go.mod</code>, <code>.ts</code> files), and
+        prints the <code>matchers add</code> command that runs only those; a coding
+        agent gets the same from the <code>suggest_matchers</code> tool. To see what a
         matcher selects from your own log, with the real engine:
     </p>
     <Code code={examineIt} lang="sh" theme="github-dark" />

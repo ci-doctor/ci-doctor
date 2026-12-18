@@ -26,10 +26,10 @@ def validate(paths: list[Path]) -> str:
     matchers = load_matchers(cfg.matchers)
     registries = len({Ref.parse(r).alias for r in cfg.matchers.include})
     summary = f"config ok: ci={cfg.ci}, scm={cfg.scm_vendor}, {len(matchers)} matchers from {registries} registries."
-    return f"{summary} {_token(cfg)}".rstrip()
+    return f"{summary} {token_status(cfg)}".rstrip()
 
 
-def _token(cfg: Config) -> str:
+def token_status(cfg: Config) -> str:
     """Whether the CI system's API token is set, in words the user can act on. Never the token."""
     block = getattr(cfg, cfg.ci, None)
     env = getattr(block, "token_env", None)

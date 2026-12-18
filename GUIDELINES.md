@@ -36,6 +36,8 @@ ci_doctor/
                     redact, evidence
   engine/           the matching engine, pure (§2.3): spec/ (matcher files), compile/
                     (spec → Plan), run/ (Plan × lines → windows), select/ (evidence)
+  telemetry/        anonymous MCP usage events, only with consent (invariant #13): client
+                    (PostHog's MCP instrumentation, the allowlist, the only PostHog import)
   lib/              shared low-level helpers, a leaf: regex.py (RE2 for every user-
                     or matcher-supplied regex), files.py (ENCODING, atomic writes), edit/ (change
                     one entry of a JSON, Markdown, TOML or YAML file, keep the rest)
@@ -73,6 +75,7 @@ examples/           .gitlab-ci.yml + GitHub Actions workflows
 | A matcher / language pack | a matchers registry, not this repo | **Data, not code.** See §5.1. |
 | A way to fetch a registry | `matchers/registry/transports/<name>.py` | One line in `TRANSPORTS`; bounded and contained. |
 | A tunable value | `config/schemas/<key>.py` (scalar) or `defaults.yml` (data) | Prefer a config knob over a hardcoded pattern. |
+| A telemetry field | `EVENTS`/`PROPERTIES` in `telemetry/client.py`, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A new *kind* of data bumps `TELEMETRY_CONTRACT_VERSION`, which asks everyone again. |
 
 `core/` imports only `core.ports` abstractions. Adapters implement them.
 
@@ -185,8 +188,9 @@ imports the MCP SDK.
   the filter and redacts the titles; there is no CLI command for it. The filter is in
   neutral words (`RunStatus`, `RunEvent` in `core/models.py`); each adapter turns it into
   its own query.
-- **Matcher selection is shared with the CLI.** `search_matchers`, `list_matchers`,
-  `add_matchers` and `remove_matchers` call `service/matchers.py`, as the commands do.
+- **Matcher selection is shared with the CLI.** `search_matchers`, `suggest_matchers`,
+  `list_matchers`, `add_matchers` and `remove_matchers` call `service/matchers.py`, as the
+  commands do.
   Edits go to `./.ci-doctor.yml` unless `--write-to` names another file.
 - **Text the agent is told** lives in `llm/prompts/`, like every prompt (invariant #8).
 - **`ci-doctor agent install` connects agents to the server.** Each agent is a module in
@@ -216,11 +220,12 @@ invariants go on the end. The first three, and #10, are load-bearing:
    analyzer must never change a pipeline's outcome. `AnalyzeCommand` holds this; never
    raise `SetupError` from inside the analysis. Every other command exits 1 on any
    failure, a crash included, so a broken registry check never goes green.
-4. **Nothing reaches the public internet unless you point it there.** No telemetry or
-   update checks. The network calls ci-doctor makes go to your CI provider, your LLM,
-   and the matcher registries you configure. Each can be hosted inside your network, so
-   an air-gapped install works by cloning the registry and pointing
-   `matchers.registries` at the copy.
+4. **Nothing reaches the public internet unless you point it there, or consent to
+   telemetry.** No update checks, and telemetry is off until someone says yes (#13), with
+   only the fields in `ci_doctor/telemetry/client.py`. Otherwise the network calls
+   ci-doctor makes go to your CI provider, your LLM, and the matcher registries you
+   configure. Each can be hosted inside your network, so an air-gapped install works by
+   cloning the registry and pointing `matchers.registries` at the copy.
 5. **Never emit unredacted log content.** Redaction runs on the prompt *and* the report.
 6. **Every truncation is visible** (`… [N lines elided] …`), never a silent cut.
 7. `attribution.py` stays a pure function.
@@ -241,6 +246,12 @@ invariants go on the end. The first three, and #10, are load-bearing:
     The server writes no report file and posts no note; its single write is the
     `matchers:` block of the target config, through the same validated edit as
     `matchers add`. Pinned by `tests/test_mcp.py`.
+13. **Telemetry needs consent, and is anonymous and inert.** It sends nothing until someone
+    says yes, any no turns it off, it never runs in CI, and it never asks in a
+    non-interactive run. Every field comes from a closed vocabulary. It never changes a
+    tool's result, a command's output or an exit code, and never delays an exit by more
+    than 2 s; its one change to a tool's schema is the optional `llm_model` argument, there
+    only with consent. Pinned by `tests/test_telemetry.py`.
 
 ## 4. Writing tests
 
@@ -612,11 +623,11 @@ changes, and matcher format changes go into schema 1 (invariant #11).
 
 `.github/workflows/release.yml` does the whole thing, ordered so that a failure before
 the push leaves nothing public: `uv version --bump beta` in the working tree, `uv build`,
-the image built locally, the config JSON Schema and the SBOM — and only then the
+the config JSON Schema and the SBOM — and only then the
 `chore(release): <version> [skip ci]` commit and the `v<version>` tag, pushed to `master`
 by the `ci-doctor-release` GitHub App (the one actor the branch and tag rulesets let
-through). After that: a GitHub Release with the image tarball, the config JSON Schema and
-the SBOM attached, then PyPI, then the image pushed to Docker Hub. A push with only
+through). After that: a GitHub Release with the config JSON Schema and the SBOM
+attached, then PyPI. A push with only
 `docs:`/`chore:`/`refactor:` commits ships nothing and rides along in the next beta. The
 full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 

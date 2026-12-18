@@ -1,4 +1,4 @@
-"""`ci-doctor matchers verify`: golden fixtures, the 3 + 2 minimum, and the exemption list."""
+"""`ci-doctor matchers verify`: golden fixtures and the 3 + 2 minimum."""
 
 import shutil
 from pathlib import Path
@@ -133,35 +133,6 @@ def test_the_fixture_minimum_is_three_positive_and_two_negative(registry, droppe
     """A matcher with too few fixtures has not shown it fires right, or stays quiet."""
     _drop(registry, *dropped)
     with pytest.raises(SetupError, match=f"pytest: has {counts} fixtures"):
-        verify(registry)
-
-
-def test_an_exempt_matcher_needs_only_one_positive(registry):
-    """`verify-exempt.txt` lets the 38 migrated matchers ship before they are backfilled."""
-    _drop(registry, "assert.github", "assert.gitlab", "uncaught_exception", "passing_with_warnings")
-    (registry / Policy().exempt).write_text("# migrated, backfill pending\npytest\n", encoding=ENCODING)
-    assert verify(registry) == 2
-
-
-def test_an_exempt_matcher_still_needs_one_positive(registry):
-    """The exemption lowers the bar to one positive, not to zero."""
-    _drop(registry, "assert_plain", "assert.github", "assert.gitlab")
-    (registry / Policy().exempt).write_text("pytest\n", encoding=ENCODING)
-    with pytest.raises(SetupError, match="needs at least 1 positive"):
-        verify(registry)
-
-
-def test_an_exemption_for_an_unknown_name_fails(registry):
-    """A stale line in the list would otherwise exempt whatever later takes the name."""
-    (registry / Policy().exempt).write_text("pytest\nno_such_matcher\n", encoding=ENCODING)
-    with pytest.raises(SetupError, match="'no_such_matcher' is not a matcher"):
-        verify(registry)
-
-
-def test_an_exempt_matcher_that_meets_the_bar_must_leave_the_list(registry):
-    """The list only shrinks: once backfilled, staying exempt is an error."""
-    (registry / Policy().exempt).write_text("pytest\n", encoding=ENCODING)
-    with pytest.raises(SetupError, match="remove it from verify-exempt.txt"):
         verify(registry)
 
 

@@ -15,7 +15,7 @@
   <img alt="PyPI: ci-doctorr" src="https://img.shields.io/pypi/v/ci-doctorr?label=pypi%20%C2%B7%20ci-doctorr&color=3776AB">
   <img alt="Works with 9 coding agents" src="https://img.shields.io/badge/agents-Claude%20Code%20·%20Cursor%20·%20Codex%20·%20+6-8b5cf6">
   <img alt="GitHub & GitLab" src="https://img.shields.io/badge/CI-GitHub%20·%20GitLab-fc6d26">
-  <img alt="Air-gapped" src="https://img.shields.io/badge/air--gapped-no%20telemetry-2dd4bf">
+  <img alt="Air-gapped, telemetry opt-in" src="https://img.shields.io/badge/air--gapped-telemetry%20opt--in-2dd4bf">
   <img alt="Read-only" src="https://img.shields.io/badge/read--only-never%20edits%20code-1f6feb">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
@@ -47,14 +47,15 @@ diagnose failed CI runs with it.
    two r's, the command is `ci-doctor`). Reuse an existing install if `ci-doctor --version` works.
 2. Connect yourself: run `ci-doctor agent install --target auto` here. It writes the MCP server
    entry and a short instructions block for the agents it finds; it changes nothing else.
-3. Pick matchers for this project: look at the languages, test runners and build tools in
-   this repo, run `ci-doctor matchers search <term>` for each, and add what fits with
-   `ci-doctor --write-to .ci-doctor.yml matchers add <name>...` (`official/all` if unsure).
+3. Every official matcher runs by default. Only if I ask to trim them: look at the languages,
+   test runners and build tools in this repo, run `ci-doctor matchers suggest` and
+   `ci-doctor matchers search <term>`,
+   and add what fits with `ci-doctor --write-to .ci-doctor.yml matchers add <name>...`.
    Set `ci: gitlab` in .ci-doctor.yml if this project uses GitLab CI.
 4. Ask me which environment variable holds a read-only GitHub or GitLab token, and tell me to
    export it as CI_DOCTOR_GITHUB_TOKEN or CI_DOCTOR_GITLAB_TOKEN. Never print or store the token.
 5. Verify: run `ci-doctor config` and, if I have a failed run, `ci-doctor analyze <run-id>`.
-6. Finish with: what you installed, the files you wrote, the matchers you chose, the result of
+6. Finish with: what you installed, the files you wrote, the matchers that run, the result of
    the check, and that I need to restart you so the ci-doctor MCP tools load.
 ```
 
@@ -64,8 +65,7 @@ After the restart, ask it *"why did my last CI run fail?"*
 
 ```sh
 uv tool install ci-doctorr                                     # or: pipx install ci-doctorr
-ci-doctor agent install                                        # connect your coding agents (MCP)
-ci-doctor --write-to .ci-doctor.yml matchers add official/all  # choose what to look for
+ci-doctor init                                                 # connect your agents, check the token, pick matchers
 export CI_DOCTOR_GITHUB_TOKEN=...                              # read-only token, for live runs
 ```
 
@@ -128,8 +128,8 @@ turned off, the deterministic report costs **zero tokens**.
 
 | | |
 |---|---|
-| **Air-gapped** | Self-contained Docker image or offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
-| **No telemetry** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure. |
+| **Air-gapped** | Offline wheel bundle; matcher registry cloned to a local path. [Details](#air-gapped--offline) |
+| **Telemetry only if you opt in** | No update checks, no model or schema downloads. It talks only to the CI and LLM endpoints you configure, plus [anonymous MCP usage events](#telemetry) once you say yes. |
 | **Bring your own model, or none** | Self-hosted vLLM / Ollama / any OpenAI-compatible endpoint, Anthropic, Azure, Bedrock, Vertex, Groq, Mistral, Cohere, xAI. Or no LLM at all. |
 | **Read-only** | Never edits code, commits, or opens MRs. The token needs read access only. |
 | **Secrets stay secret** | Redacted from the prompt *and* the report, round-trip tested. |
@@ -200,7 +200,7 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 |---|---|
 | `list_runs` | Lists the project's runs, newest first, filtered by status, branch, commit, actor, event or date |
 | `analyze_run` | Briefs each failed job of a run for the agent to explain |
-| `search_matchers`, `list_matchers` | Browse the registries; show what the config selects |
+| `search_matchers`, `suggest_matchers`, `list_matchers` | Browse the registries; suggest bundles from the repo's files; show what the config selects |
 | `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 
@@ -219,22 +219,28 @@ ci-doctor analyze failing-job.log
 ci-doctor analyze 18234567890
 ```
 
-With no matchers selected a run exits 1: add some first with `ci-doctor matchers add`.
+Every official matcher runs by default; `ci-doctor matchers add` narrows it to your stack.
 `ci-doctor config` prints the effective config; `--diff` shows only what your layers changed,
 `--schema` emits the JSON Schema. Full CLI and config reference on the
 [documentation site](https://docs.cidoc.dev).
 
+## Run it in CI
+
+It is an ordinary command, so a CI job can run it too: install it from PyPI in a job that
+runs when the pipeline fails, and it writes `report.md` and `report.json`. Copy-paste setups
+are on the docs site for [GitHub Actions](https://docs.cidoc.dev/cicd/github/) and
+[GitLab CI](https://docs.cidoc.dev/cicd/gitlab/), and in [`examples/`](examples/).
+
 ## Air-gapped / offline
 
 ci-doctor makes no network calls except to the GitLab/GitHub and LLM endpoints you
-configure and the matcher registries you declare: no telemetry, no update checks, no
-model or schema downloads. Registries are read on every run, with no cache: clone one
+configure and the matcher registries you declare: no update checks, no model or schema
+downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). Registries are read on every run, with no cache: clone one
 inside the network and point `matchers.registries` at the local path. Build once where
 there is internet, then ship inside:
 
 ```sh
-docker build -t ci-doctor .                              # a self-contained image
-pip wheel . -w ./wheels                                  # ...or a wheel bundle
+pip wheel ci-doctorr -w ./wheels                         # a wheel bundle
 pip install --no-index --find-links ./wheels ci-doctorr  # on the air-gapped host
 ```
 
@@ -242,7 +248,7 @@ Custom CA bundles (`gitlab.ca_bundle`, `github.ca_bundle`, `llm.ca_bundle`) and 
 standard `HTTPS_PROXY` / `NO_PROXY` / `REQUESTS_CA_BUNDLE` variables are honoured.
 
 <details>
-<summary><b>Install options</b>: from source, LLM extras, Docker</summary>
+<summary><b>Install options</b>: from source, LLM extras</summary>
 
 > On PyPI the distribution is **`ci-doctorr`** (the `ci-doctor` name was taken); the import
 > package is `ci_doctor` and the command stays `ci-doctor`.
@@ -257,14 +263,6 @@ uv sync --extra openai        # or: pip install '.[openai]'      — Ollama/vLLM
 uv sync --extra anthropic     # or: pip install '.[anthropic]'   — Anthropic direct
 uv sync --extra bedrock       # or: pip install '.[bedrock]'     — Amazon Bedrock, AWS IAM auth
 uv sync --extra google        # or: pip install '.[google]'      — Gemini / Vertex AI (also: groq, mistral, cohere, xai)
-```
-
-The self-contained image has no LLM SDK; bake some in with
-`--build-arg EXTRAS=openai,anthropic`, or add one in the job with `pip install "ci-doctorr[openai]"`
-(pinned to the lock):
-
-```sh
-docker build -t ci-doctor .
 ```
 
 </details>
@@ -299,6 +297,21 @@ optional throughout: disabled, unconfigured or unreachable, ci-doctor emits the
 deterministic report instead of failing.
 
 </details>
+
+## Telemetry
+
+Off until you say yes. With your consent, the MCP server sends anonymous usage events:
+which tool ran, how long it took and whether it failed, your coding agent's name,
+version and model, and for each failed job analyzed, how well ci-doctor recognised it
+(which official matchers fired, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
+never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
+`.ci-doctor.yml` can say no for everyone, but only you can say yes:
+
+```sh
+ci-doctor telemetry on | off     # your answer; `telemetry schema` lists every field
+```
+
+What is sent, an example event and where it goes: [docs.cidoc.dev/reference/telemetry](https://docs.cidoc.dev/reference/telemetry/).
 
 ## Documentation
 

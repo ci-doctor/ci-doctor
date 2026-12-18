@@ -1,5 +1,6 @@
 # .github/workflows/ci-doctor.yml
-# Explains failures of your "CI" workflow. Read-only; always exits 0.
+# Explains failures of your "CI" workflow. Read-only. Exits 0 once analysis starts; only a
+# broken setup (bad config, no matchers selected, an unreachable registry) exits 1.
 name: ci-doctor
 on:
   workflow_run:
@@ -13,25 +14,33 @@ jobs:
     permissions:
       actions: read              # read the failed run, its jobs and their logs
       contents: read
-      pull-requests: write       # only needed when post-pr-note is true
+      pull-requests: write       # only needed for the pull request comment
     steps:
-      - id: doctor
-        # Pin a release tag (e.g. @v0.0.1a3) once one exists; there is no floating
-        # major tag, because the pipeline publishes exact versions only.
-        uses: ci-doctor/ci-doctor@master
-        # run-id defaults to the run that triggered this one, so on a workflow_run
-        # event there is nothing else to wire up.
+      - uses: actions/checkout@v7   # for your .ci-doctor.yml
         with:
-          post-pr-note: 'true'
-          # Optional LLM (any OpenAI-compatible endpoint) — set these as env instead:
-          #   CI_DOCTOR_LLM__MODEL / CI_DOCTOR_LLM__API_BASE
+          persist-credentials: false
 
-      # The verdict is machine-readable, so you can act on it.
-      - if: steps.doctor.outputs.is-infra-not-code == 'true'
-        run: echo "::notice::Infrastructure, not the change — a retry may be all it needs."
+      # Pin a version (ci-doctorr==0.0.1b2) when you need reproducible runs.
+      - run: pipx install ci-doctorr
+
+      - run: ci-doctor analyze "$RUN_ID"
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CI_DOCTOR_GITHUB_TOKEN: ${{ github.token }}
+          CI_DOCTOR_OUTPUT__MR_NOTE: "true"
+          # Optional LLM: install "ci-doctorr[openai]" above, then
+          # CI_DOCTOR_LLM__MODEL: qwen2.5-coder:32b
+          # CI_DOCTOR_LLM__API_BASE: http://vllm.internal:8000/v1
+
+      - run: cat report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      # report.json is machine-readable, so you can act on the verdict.
+      - run: |
+          if jq -e '.[0].is_infra_not_code' report.json > /dev/null; then
+            echo "::notice::Infrastructure, not the change. A retry may be all it needs."
+          fi
 
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: ci-doctor-report
           path: |

@@ -15,7 +15,7 @@ from ci_doctor.matchers.registry.resolve import load
 
 
 class PullCommand(Command):
-    """Fetch matchers into the cache without analysing: warm a Docker image or a CI cache step."""
+    """Fetch matchers into the cache without analysing: warm a CI cache step, or go offline."""
 
     name = "pull"
     examples = (

@@ -66,7 +66,7 @@ class InstallCommand(Command):
     ) -> None:
         no_flags = target is None and location is None and permissions is None and not dry_run
         if no_flags and interactive():
-            self._ask()
+            self.ask()
             return
         agents = select(target) if target else found()
         location = location or Location.LOCAL
@@ -77,7 +77,7 @@ class InstallCommand(Command):
         plan(agents, location, "add ci-doctor to")
         self._install(agents, location, permissions=permissions is not False)
 
-    def _ask(self) -> None:
+    def ask(self) -> None:
         """No flags in a terminal: ask which agents, where, and whether to auto-allow; then install."""
         try:
             say(f"ci-doctor {__version__} · connect coding agents", "bold")

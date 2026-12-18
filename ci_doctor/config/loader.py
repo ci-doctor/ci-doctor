@@ -2,7 +2,7 @@
 
 Mappings deep-merge; lists and scalars replace, so a repo's `matchers.include` is the
 whole selection. Unknown keys in a file are an error; env vars are laxer
-(:func:`_env_overlay`).
+(:func:`env_overlay`).
 """
 
 import logging
@@ -119,7 +119,7 @@ def _coerce(raw: str) -> Any:  # noqa: ANN401 - a YAML scalar is genuinely any t
         return raw
 
 
-def _env_overlay(environ: Mapping[str, str]) -> dict:
+def env_overlay(environ: Mapping[str, str]) -> dict:
     """CI_DOCTOR_LLM__MODEL=x -> {"llm": {"model": "x"}}. "__" nests.
 
     Only vars whose first segment is a known top-level config field are consumed.
@@ -160,7 +160,7 @@ def anchor_registry(value: Any, base: Path) -> Any:  # noqa: ANN401 - unvalidate
     return str(base / value)
 
 
-def _repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Path]:
+def repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Path]:
     """The repo config files to layer, lowest precedence first.
 
     Args:
@@ -223,10 +223,10 @@ def load_config(
     """
     layers = [_shipped_defaults()]
     try:
-        files = [*(p for p in [user_config()] if p.is_file()), *_repo_paths(repo_config)]
+        files = [*(p for p in [user_config()] if p.is_file()), *repo_paths(repo_config)]
         log.debug(f"config files: {', '.join(map(str, files)) or 'none'}")
         layers += [_file_layer(path) for path in files]
-        layers.append(_env_overlay(os.environ if environ is None else environ))
+        layers.append(env_overlay(os.environ if environ is None else environ))
         layers.append(overrides or {})
         merged: dict = {}
         for layer in layers:

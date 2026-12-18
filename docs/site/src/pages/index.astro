@@ -3,17 +3,11 @@ import { Code } from "astro:components";
 import Base from "../layouts/Base.astro";
 import { asset, url } from "../lib/url";
 
-const quickstart = `# GitHub Actions — no install, analyze the run that just failed
-- uses: ci-doctor/ci-doctor@master`;
-
 const install = `# uv (recommended)
 uv tool install ci-doctorr
 
 # pip
-pip install ci-doctorr
-
-# or the self-contained image, for air-gapped runners
-docker run --rm ci-doctor:latest --version`;
+pip install ci-doctorr`;
 
 const tryIt = `# Select matchers once, then replay a captured log — no LLM, no CI:
 ci-doctor matchers add official/python
@@ -50,17 +44,6 @@ ci-doctor analyze "$CI_PIPELINE_ID"`;
         <a class="btn" href={url("/cicd/")}>CI Setup</a>
         <a class="btn" href="https://github.com/ci-doctor/ci-doctor">Source</a>
     </div>
-
-    <h2>Thirty seconds to a verdict</h2>
-    <p>
-        On GitHub, the whole setup is one step — it defaults to the run that
-        triggered it:
-    </p>
-    <figure class="snippet">
-        <figcaption>.github/workflows/ci-doctor.yml</figcaption>
-        <Code code={quickstart} lang="yaml" theme="github-dark" />
-    </figure>
-    <p><a href={url("/cicd/github/")}>Full action reference →</a></p>
 
     <h2>The core idea</h2>
     <p>
@@ -101,8 +84,8 @@ ci-doctor analyze "$CI_PIPELINE_ID"`;
         <div class="card">
             <h3>Air-gapped</h3>
             <p>
-                No telemetry, no update checks. Ship as a Docker image or offline
-                wheels, and point the matcher registry at a local copy.
+                No update checks, telemetry only if you opt in. Install from offline wheels, and
+                point the matcher registry at a local copy.
             </p>
         </div>
         <div class="card">

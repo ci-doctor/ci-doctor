@@ -6,7 +6,8 @@ so it never ships stale. So is one bundle per ecosystem folder
 matcher can't be left out of its bundle; curated bundles (`all`, a team's pick)
 stay hand-written and may not take an ecosystem's name. Generation is deterministic — sorted entries, one block
 each — so two PRs touching different matchers merge cleanly, and a conflict is
-fixed by rerunning the command.
+fixed by rerunning the command. A hand-written `detect.yaml`, if there is one, is checked
+against the bundles, so a new ecosystem can't ship without a rule to suggest it.
 """
 
 import hashlib
@@ -19,13 +20,16 @@ from ci_doctor.config.schemas.matchers import BARE_ID
 from ci_doctor.engine import Spec
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING, atomic_write
+from ci_doctor.matchers.detect import ALWAYS
 from ci_doctor.matchers.models import (
     BUNDLE_GLOB,
+    DETECT,
     GENERATED,
     GENERATED_PREFIX,
     INDEX,
     MAX_BUNDLE_DEPTH,
     Bundle,
+    Detect,
     Index,
 )
 from ci_doctor.matchers.validate import load_bundle, load_matcher, matcher_files
@@ -239,6 +243,30 @@ def _load_bundles(
     return out
 
 
+def _detect_problems(root: Path, bundles: dict[str, Bundle], generated: dict[str, str]) -> list[str]:
+    """Check `detect.yaml` against the registry: real bundle names, and a rule per ecosystem.
+
+    Args:
+        root: The registry directory.
+        bundles: Every bundle, generated and hand-written.
+        generated: The ecosystem bundles.
+
+    Returns:
+        One line per problem; none when the registry has no `detect.yaml`.
+    """
+    path = root / DETECT
+    if not path.is_file():
+        return []
+    try:
+        rules = Detect.model_validate(yaml.safe_load(path.read_text(encoding=ENCODING)))
+    except (ValidationError, yaml.YAMLError) as err:
+        return [f"{DETECT}: {err}"]
+    named = set(rules.bundles) | {n for r in rules.bundles.values() for n in r.implies}
+    problems = [f"{DETECT}: {n!r} is not a bundle in this registry" for n in sorted(named - bundles.keys())]
+    unruled = sorted(generated.keys() - rules.bundles.keys() - {ALWAYS})
+    return problems + [f"{DETECT}: ecosystem {e!r} has no rule, so it is never suggested" for e in unruled]
+
+
 def build_index(root: Path) -> tuple[str, Index, dict[str, str]]:
     """Validate every matcher and bundle in a registry and render its `index.yaml`.
 
@@ -260,6 +288,7 @@ def build_index(root: Path) -> tuple[str, Index, dict[str, str]]:
         bundles[name], bundle_entries[name] = b, entry
 
     problems += _bundle_problems(bundles, set(matchers))
+    problems += _detect_problems(root, bundles, generated)
     if problems:
         raise SetupError("registry is invalid:\n  " + "\n  ".join(problems))
 

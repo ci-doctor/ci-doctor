@@ -15,26 +15,19 @@ export CI_DOCTOR_GITHUB_TOKEN="ghp_xxxxxxxxxxxxxxxxxxxx"
 <Base title="Requirements">
     <h1>What it needs</h1>
     <p class="lead">
-        Minimal on purpose. A Python runtime (or the image), a read-scoped
+        Minimal on purpose. A Python runtime, a read-scoped
         token, and — optionally — an LLM endpoint.
     </p>
 
     <h2>Runtime</h2>
     <ul class="tight">
         <li>
-            <strong>Python 3.11+</strong>, or the self-contained <strong
-                >Docker image</strong
-            > (dependencies baked in — no <code>pip install</code> at job time).
+            <strong>Python 3.11+</strong>.
         </li>
         <li>
-            On GitHub Actions, the <a href={url("/cicd/github/")}
-                >action</a
-            > handles this for you: nothing to install, no Python setup step.
-        </li>
-        <li>
-            Runs in your pipeline's <em>post</em> stage, only on failure. It is
-            read-only and exits 0 once analysis starts; only a broken setup (a bad
-            config, no matchers selected, an unreachable registry) exits 1.
+            Runs on your machine, where your coding agent calls it, or in a CI job
+            that starts when a pipeline fails. It is read-only and exits 0 once analysis starts; only a broken setup (a bad
+            config, an empty matchers list, an unreachable registry) exits 1.
         </li>
     </ul>
 
@@ -131,12 +124,12 @@ export CI_DOCTOR_GITHUB_TOKEN="ghp_xxxxxxxxxxxxxxxxxxxx"
             at the local path — see <a href={url("/concepts/matchers/")}>Matchers</a>.
         </li>
         <li>
-            No telemetry, no update checks, no runtime downloads of models or
-            schemas.
+            No update checks, no runtime downloads of models or schemas, and no
+            <a href={url("/reference/telemetry/")}>telemetry</a> unless you say yes.
         </li>
         <li>
-            Distribute via an internal container registry or an offline wheel
-            bundle — see <a href={url("/cicd/")}>Examples</a>.
+            Install from an offline wheel bundle — see
+            <a href={url("/cicd/local/")}>Local &amp; air-gapped</a>.
         </li>
     </ul>
 </Base>
