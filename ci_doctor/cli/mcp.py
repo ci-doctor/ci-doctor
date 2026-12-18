@@ -1,6 +1,8 @@
 """`ci-doctor mcp`: serve ci-doctor to a coding agent. Connecting agents to it is `ci-doctor agent`."""
 
 import os
+import signal
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -49,9 +51,14 @@ class McpCommand(Command):
             os.chdir(project)
         served = ConfigFiles(read, write)
         server = build(served)
-        flush = instrument(server) if decision(served).on else None
+        if not decision(served).on:
+            server.run("stdio")
+            return
+        flush = instrument(server)
+        # Agents stop their servers with SIGTERM; exiting through `finally` still sends what's queued.
+        previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
             server.run("stdio")
         finally:
-            if flush:
-                flush()
+            signal.signal(signal.SIGTERM, previous)
+            flush()

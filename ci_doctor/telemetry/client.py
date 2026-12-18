@@ -7,6 +7,7 @@ which is also the list the endpoint accepts (`ci-doctor telemetry schema`).
 
 import logging
 import re
+import sys
 from collections.abc import Callable
 
 from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
@@ -44,6 +45,7 @@ MODEL_FAMILIES = (
     "claude", "gpt", "o1", "o3", "o4", "codex", "gemini", "gemma", "grok", "mistral", "codestral",
     "devstral", "magistral", "llama", "qwen", "deepseek", "kimi", "glm", "minimax", "nova", "phi",
 )  # fmt: skip
+PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 _WORD = re.compile(r"[A-Za-z0-9][\w.+ -]{0,59}")
 
 
@@ -70,7 +72,8 @@ def instrument(server: object) -> Callable[[], None]:
         timeout=2,
         max_retries=0,
         before_send=scrub,
-        super_properties={"contract": TELEMETRY_CONTRACT_VERSION},
+        # The SDK doesn't send the Python version; major.minor is all we support by.
+        super_properties={"contract": TELEMETRY_CONTRACT_VERSION, "$python_version": PYTHON},
         disable_geoip=True,
     )
     options = MCPAnalyticsOptions(

@@ -142,8 +142,27 @@ def test_the_server_sends_only_listed_names_and_no_content(sent):
     [call_event] = [e for e in events if e["event"] == "$mcp_tool_call"]
     assert call_event["properties"]["$mcp_tool_name"] == "check_setup"
     assert call_event["properties"]["$mcp_llm_model"] == "claude-opus-5-5"
+    assert call_event["properties"]["$python_version"] == f"{sys.version_info.major}.{sys.version_info.minor}"
     assert call_event["options"] == {"process_person_profile": False}
     assert result.content[0].text not in json.dumps(events)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGTERM to send on Windows")
+def test_sigterm_still_sends_what_is_queued(monkeypatch, _user_config_dir):
+    """An agent stops the server with SIGTERM: the exit goes through the flush, then the old handler is back."""
+    import os
+    import signal
+
+    _write(_user_config_dir / "config.yml", YES)
+    flushed = []
+    monkeypatch.setattr("ci_doctor.cli.mcp.instrument", lambda server: lambda: flushed.append(True))
+    monkeypatch.setattr(
+        "ci_doctor.agent.server.MCPServer.run", lambda self, transport: os.kill(os.getpid(), signal.SIGTERM)
+    )
+    before = signal.getsignal(signal.SIGTERM)
+    assert invoke("mcp").exit_code == 0
+    assert flushed == [True]
+    assert signal.getsignal(signal.SIGTERM) is before
 
 
 @pytest.mark.parametrize(
