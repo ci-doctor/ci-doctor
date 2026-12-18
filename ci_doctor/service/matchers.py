@@ -1,17 +1,30 @@
-"""Choosing matchers: search the registries, see what is included, add and remove.
+"""Choosing matchers: search the registries, see what is included, suggest, add and remove.
 
-Behind `ci-doctor matchers search | list | add | remove`, and the same four as MCP
-tools, so a person and their agent select matchers by the same rules.
+Behind `ci-doctor matchers search | list | suggest | add | remove`, and the same five as
+MCP tools, so a person and their agent select matchers by the same rules.
 """
 
+import os
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
+from ci_doctor.matchers.detect import Suggestion
+from ci_doctor.matchers.detect import suggest as detect
 from ci_doctor.matchers.models import Ref
 from ci_doctor.matchers.registry.cache import Cache
-from ci_doctor.matchers.registry.resolve import Resolved, check_ref, index_for, resolve, session, via
+from ci_doctor.matchers.registry.resolve import (
+    Resolved,
+    check_ref,
+    fetch_detect,
+    index_for,
+    resolve,
+    session,
+    via,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +58,9 @@ class Included:
     via: str
     tags: list[str]
 
+
+#: The most file names `suggest` looks at; a monorepo past it is judged by the first ones.
+MAX_FILES = 200_000
 
 REPLACES_DEFAULT = (
     "include now replaces the default official/all: only what it lists runs. "
@@ -203,3 +219,63 @@ def _not_included(ref: str, cfg: MatchersConfig, include: list[str]) -> SetupErr
     if bundle != "direct":
         return SetupError(f"{ref} is not in include itself, it comes from {bundle}: remove that instead")
     return SetupError(f"{ref} is not in matchers.include")
+
+
+def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
+    """The bundles a repo needs, from every registry that publishes `detect.yaml`.
+
+    Args:
+        cfg: The `matchers:` config block.
+        root: The repo.
+
+    Returns:
+        Suggestions as `alias/name`, limited to bundles each registry serves.
+
+    Raises:
+        SetupError: On an index or a `detect.yaml` that can't be fetched or validated.
+    """
+    paths = repo_files(root)
+    seen = Resolved(cache=Cache.open(cfg))
+    out = []
+    with session(cfg) as http:
+        for alias in sorted(cfg.registries):
+            index = index_for(cfg, alias, http, seen)
+            rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
+            found = detect(rules, paths) if rules else []
+            out += [Suggestion(f"{alias}/{s.bundle}", s.why) for s in found if s.bundle in index.bundles]
+    return out
+
+
+def repo_files(root: Path) -> list[str]:
+    """The repo's file names: git's tracked and untracked ones, minus what it ignores.
+
+    Outside git, every file under `root` but `.git`. No excludes of our own: a committed
+    `node_modules/` counts.
+
+    Args:
+        root: The repo.
+
+    Returns:
+        Relative POSIX paths, at most `MAX_FILES`.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],  # noqa: S607
+            cwd=root,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        return proc.stdout.decode(errors="replace").split("\0")[:-1][:MAX_FILES]
+    except (OSError, subprocess.SubprocessError):  # no git, or not a repo
+        return _walk(root)
+
+
+def _walk(root: Path) -> list[str]:
+    found: list[str] = []
+    for directory, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        found += (Path(directory, n).relative_to(root).as_posix() for n in names)
+        if len(found) >= MAX_FILES:
+            break
+    return found[:MAX_FILES]

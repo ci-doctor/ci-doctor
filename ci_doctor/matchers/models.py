@@ -1,4 +1,4 @@
-"""The registry's own file formats: a matcher file, a bundle, and the `index.yaml` that lists everything.
+"""The registry's own file formats: a matcher file, a bundle, the `index.yaml` that lists everything, and `detect.yaml`.
 
 A matcher file is a spec of its schema version, validated by `ci_doctor.engine`. The
 other shapes are the registry's own. Every model is
@@ -21,6 +21,7 @@ MAX_BUNDLE_DEPTH = 5
 
 #: A registry's layout, relative to its directory.
 INDEX = "index.yaml"
+DETECT = "detect.yaml"
 MATCHER_GLOB = "matchers/*/*/matcher.yaml"
 BUNDLE_GLOB = "bundles/*.yaml"
 #: How a bundle `registry index` generated from an ecosystem folder starts.
@@ -162,3 +163,38 @@ class Index(Strict):
         if both := sorted(self.matchers.keys() & self.bundles.keys()):
             raise ValueError(f"names used for both a matcher and a bundle: {both}")
         return self
+
+
+class DetectRule(Strict):
+    """How to tell from a repo's file names that it needs one bundle."""
+
+    extensions: list[Annotated[str, StringConstraints(pattern=r"^\.[^/]+$", to_lower=True)]] = Field(
+        default_factory=list, description="File suffixes, case-insensitive: `.py`."
+    )
+    files: list[str] = Field(
+        default_factory=list, description="Globs on a file's name, not its path: `go.mod`."
+    )
+    implies: list[BareId] = Field(default_factory=list, description="Bundles suggested along with this one.")
+
+    @model_validator(mode="after")
+    def _matches_something(self) -> "DetectRule":
+        """Reject a rule that can never match.
+
+        Returns:
+            The rule, unchanged.
+
+        Raises:
+            ValueError: When it has neither extensions nor files.
+        """
+        if not (self.extensions or self.files):
+            raise ValueError("a rule needs extensions or files")
+        return self
+
+
+class Detect(Strict):
+    """`detect.yaml`: which bundles a repo needs, judged by its file names. Hand-written."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    schema_version: Literal[1] = Field(alias="schema", description="Format version.")
+    bundles: dict[BareId, DetectRule] = Field(description="Rules by bundle name.")

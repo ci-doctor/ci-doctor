@@ -1,0 +1,72 @@
+"""Which bundles a repo needs, judged by the names of its files. No file is read."""
+
+import fnmatch
+import re
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+
+from ci_doctor.matchers.models import Detect
+
+#: Suggested for every repo: make, git, network, disk, OOM.
+ALWAYS = "any"
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """One bundle a repo needs.
+
+    Attributes:
+        bundle: Its name, or `alias/name` once the service qualifies it.
+        why: The evidence: "go.mod, 214 .go files", or "always".
+    """
+
+    bundle: str
+    why: str
+
+
+def suggest(rules: Detect, paths: Iterable[str]) -> list[Suggestion]:
+    """The bundles whose rules any of `paths` matches, then what they imply, then `any`.
+
+    Args:
+        rules: A registry's `detect.yaml`.
+        paths: The repo's files, relative POSIX paths.
+
+    Returns:
+        One suggestion per bundle, in `detect.yaml` order.
+    """
+    by_suffix: dict[str, list[str]] = {}
+    for bundle, rule in rules.bundles.items():
+        for ext in rule.extensions:
+            by_suffix.setdefault(ext, []).append(bundle)
+    globs = {
+        b: re.compile("|".join(map(fnmatch.translate, r.files))) for b, r in rules.bundles.items() if r.files
+    }
+    markers: dict[str, str] = {}
+    counts: Counter[tuple[str, str]] = Counter()
+    for path in paths:
+        name = PurePosixPath(path).name
+        suffix = PurePosixPath(name).suffix.lower()
+        for bundle in by_suffix.get(suffix, ()):
+            counts[bundle, suffix] += 1
+        for bundle, glob in globs.items():
+            if bundle not in markers and glob.match(name):
+                markers[bundle] = name
+    found = {b: _why(markers.get(b), counts, b) for b in rules.bundles if b in markers or _has(counts, b)}
+    for bundle in list(found):
+        for implied in rules.bundles[bundle].implies:
+            found.setdefault(implied, f"implied by {bundle}")
+    found.setdefault(ALWAYS, "always")
+    return [Suggestion(b, why) for b, why in found.items()]
+
+
+def _has(counts: Counter[tuple[str, str]], bundle: str) -> bool:
+    return any(b == bundle for b, _ in counts)
+
+
+def _why(marker: str | None, counts: Counter[tuple[str, str]], bundle: str) -> str:
+    """Evidence like `go.mod, 214 .go files`: the first marker file found, then the files by suffix."""
+    exts = sorted(ext for b, ext in counts if b == bundle)
+    files = f"{sum(counts[bundle, e] for e in exts)} {'/'.join(exts)} files" if exts else ""
+    return ", ".join(part for part in (marker, files) if part)

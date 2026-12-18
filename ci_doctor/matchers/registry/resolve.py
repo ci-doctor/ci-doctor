@@ -28,7 +28,7 @@ from pydantic import ValidationError
 from ci_doctor.config.schemas.matchers import MatchersConfig, unqualified
 from ci_doctor.engine import SCHEMAS, Output, Spec
 from ci_doctor.errors import SetupError
-from ci_doctor.matchers.models import INDEX, MAX_BUNDLE_DEPTH, Bundle, Index, Ref
+from ci_doctor.matchers.models import DETECT, INDEX, MAX_BUNDLE_DEPTH, Bundle, Detect, Index, Ref
 from ci_doctor.matchers.registry.cache import Cache, ago
 from ci_doctor.matchers.registry.transports import Unreachable, decode, redact, transport_for
 from ci_doctor.matchers.validate import bundle_from, matcher_from, parse_yaml
@@ -235,6 +235,37 @@ def fetch_index(alias: str, location: str, client: httpx.Client, cache: Cache | 
         SetupError: If it can't be fetched, parsed or validated.
     """
     return parse_index(alias, location, index_text(alias, location, client, cache))
+
+
+def fetch_detect(
+    alias: str, location: str, client: httpx.Client, cache: Cache | None = None
+) -> Detect | None:
+    """Fetch and validate a registry's `detect.yaml`, through the cache like its index.
+
+    Args:
+        alias: The registry's alias.
+        location: Its directory, from :func:`registry_dir`.
+        client: The run's shared HTTP client.
+        cache: The run's cache, or None to always fetch.
+
+    Returns:
+        Its detection rules, or None for a registry that publishes none.
+
+    Raises:
+        SetupError: If the file is there but isn't valid.
+    """
+    try:
+        body = _conditional_body(alias, location, DETECT, cap=INDEX_CAP, client=client, cache=cache)
+    except Unreachable:
+        raise
+    except SetupError as err:
+        log.debug(f"registry {alias!r}: no {DETECT} ({err})")
+        return None
+    data = parse_yaml(decode(DETECT, body), redact(f"registry {alias!r} ({location}): {DETECT}"))
+    try:
+        return Detect.model_validate(data)
+    except ValidationError as err:
+        raise _fail(alias, location, f"{DETECT}: {err}") from None
 
 
 @contextlib.contextmanager

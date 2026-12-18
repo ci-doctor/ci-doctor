@@ -188,8 +188,9 @@ imports the MCP SDK.
   the filter and redacts the titles; there is no CLI command for it. The filter is in
   neutral words (`RunStatus`, `RunEvent` in `core/models.py`); each adapter turns it into
   its own query.
-- **Matcher selection is shared with the CLI.** `search_matchers`, `list_matchers`,
-  `add_matchers` and `remove_matchers` call `service/matchers.py`, as the commands do.
+- **Matcher selection is shared with the CLI.** `search_matchers`, `suggest_matchers`,
+  `list_matchers`, `add_matchers` and `remove_matchers` call `service/matchers.py`, as the
+  commands do.
   Edits go to `./.ci-doctor.yml` unless `--write-to` names another file.
 - **Text the agent is told** lives in `llm/prompts/`, like every prompt (invariant #8).
 - **`ci-doctor agent install` connects agents to the server.** Each agent is a module in
