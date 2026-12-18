@@ -147,7 +147,7 @@ jobs:
         with:
           name: coverage-xml
       # Configured by sonar-project.properties.
-      - uses: SonarSource/sonarqube-scan-action@v8
+      - uses: SonarSource/sonarqube-scan-action@v9
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
