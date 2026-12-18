@@ -138,14 +138,14 @@ pipeline parses them, so the format is functional, not cosmetic.
 
 | Type | Effect |
 |---|---|
-| `feat:` `fix:` `BREAKING CHANGE:` in body (or `feat!:`) | ships the next beta |
+| `feat:` `fix:` `BREAKING CHANGE:` in body (or `feat!:`) | ships the next release candidate |
 | `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; rides along in the next one |
 
 `.github/workflows/release.yml` runs on every push to `master`: if any commit since the
-last tag is a `feat:`/`fix:`/`BREAKING`, it bumps to the next beta (`0.0.1b2` →
-`0.0.1b3`), tags, builds and publishes to PyPI. Otherwise it no-ops.
+last tag is a `feat:`/`fix:`/`BREAKING`, it bumps to the next release candidate
+(`1.0.0rc1` → `1.0.0rc2`), tags, builds and publishes to PyPI. Otherwise it no-ops.
 
-The type does **not** pick how big the bump is — until the first stable release, only the
+The type does **not** pick how big the bump is — until 1.0.0 is released, only the rc
 counter moves. [GUIDELINES.md §8](GUIDELINES.md) has the versioning scheme and where it
 goes next. Keep the summary imperative and scoped to one change, and don't hand-edit the
 version in `pyproject.toml` or `uv.lock` — the pipeline owns both.
