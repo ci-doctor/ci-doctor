@@ -533,7 +533,7 @@ wheels = [
 
 [[package]]
 name = "ci-doctorr"
-version = "0.0.1b3"
+version = "1.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
