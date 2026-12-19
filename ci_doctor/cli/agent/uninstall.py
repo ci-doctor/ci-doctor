@@ -61,7 +61,7 @@ class UninstallCommand(Command):
         paths = files(agents, location)
         try:
             if not yes_no(
-                f"Remove ci-doctor from {len(paths)} file{'s' * (len(paths) != 1)}? {' · '.join(paths)}"
+                f"Remove ci-doctor from {len(paths)} file{'s' * (len(paths) != 1)}?", detail=" · ".join(paths)
             ):
                 outro("Nothing removed.")
                 return

@@ -501,7 +501,7 @@ def test_a_global_only_pick_is_not_asked_where(home, monkeypatch, keys):
     [
         (
             ENTER * 3 + "n",
-            "◇  Write 3 files? ./.mcp.json · ./.claude/CLAUDE.md · ./.claude/settings.json · no",
+            "◇  Write 3 files? · no",
         ),
         (SPACE + ENTER, "◇  Which agents should ci-doctor configure? · none"),
         (ENTER, "■  Where? · cancelled"),

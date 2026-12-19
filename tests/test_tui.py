@@ -150,3 +150,10 @@ def test_a_cancel_is_marked(keys, capsys):
     with pytest.raises(Cancelled):
         yes_no("Go?")
     assert capsys.readouterr().out.splitlines() == ["■  Go? · cancelled"]
+
+
+def test_a_detail_shows_while_asking_but_not_once_answered(keys, capsys):
+    """The files a confirm names are read before answering; the answered line stays short."""
+    keys.send_text("n")
+    yes_no("Write 2 files?", detail="./a · ./b")
+    assert capsys.readouterr().out.splitlines() == ["◇  Write 2 files? · no"]

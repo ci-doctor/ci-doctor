@@ -96,12 +96,13 @@ def pick_one(question: str, options: Sequence[Option[T]], default: int = 0) -> T
     return _ask(question, prompt, lambda picked: _labels(options, [picked])[0])
 
 
-def yes_no(question: str, *, default: bool = True) -> bool:
+def yes_no(question: str, *, default: bool = True, detail: str = "") -> bool:
     """Ask a yes-or-no question; `y` or `n` answers at once, Enter takes the default.
 
     Args:
         question: The question.
         default: What Enter answers.
+        detail: Shown after the question while it is asked, dropped from the answered line.
 
     Returns:
         The answer.
@@ -111,7 +112,7 @@ def yes_no(question: str, *, default: bool = True) -> bool:
     """
     import questionary
 
-    prompt = questionary.confirm(question, default=default, **_look())
+    prompt = questionary.confirm(f"{question} {detail}".rstrip(), default=default, **_look())
     return _ask(question, prompt, lambda yes: "yes" if yes else "no")
 
 
@@ -127,7 +128,8 @@ def _labels(options: Sequence[Option[T]], values: Sequence[T]) -> list[str]:
 
 
 def _look() -> dict[str, Any]:
-    return {"qmark": glyph(Mark.ASK), **prompt_style()}
+    # questionary adds one space after the mark; the frame's lines have two.
+    return {"qmark": f"{glyph(Mark.ASK)} ", **prompt_style()}
 
 
 def _ask(question: str, prompt: "Question", render: Callable[[Any], str]) -> Any:  # noqa: ANN401 - the prompt's own answer type

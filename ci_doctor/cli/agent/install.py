@@ -121,7 +121,7 @@ class InstallCommand(Command):
             location = self._location(agents)
             permissions = self._permissions(agents)
             paths = files(agents, location)
-            if not yes_no(f"Write {len(paths)} file{'s' * (len(paths) != 1)}? {' · '.join(paths)}"):
+            if not yes_no(f"Write {len(paths)} file{'s' * (len(paths) != 1)}?", detail=" · ".join(paths)):
                 return False
         except Cancelled:
             return False

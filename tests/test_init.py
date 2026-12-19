@@ -21,6 +21,8 @@ def project(tmp_path, monkeypatch):
         "CODEX_HOME",
         "PI_CODING_AGENT_DIR",
         "CI_DOCTOR_GITHUB_TOKEN",
+        "CI",
+        "DO_NOT_TRACK",
     ):
         monkeypatch.delenv(var, raising=False)
     registry = py_registry(tmp_path / "registry")
@@ -37,7 +39,9 @@ def project(tmp_path, monkeypatch):
 
 
 def _init(monkeypatch, keys, typed):
+    """Run `init` in a terminal, typing `typed`; the telemetry question is asked too."""
     monkeypatch.setattr("ci_doctor.cli.init.interactive", lambda: True)
+    monkeypatch.setattr("ci_doctor.cli.telemetry.on.interactive", lambda: True)
     keys.send_text(typed)
     keys.close()
     return invoke("--no-color", "init")
@@ -45,10 +49,11 @@ def _init(monkeypatch, keys, typed):
 
 def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project, monkeypatch, keys):
     """Enter through `agent install`, then pick the suggested bundles: both land in this project."""
-    result = _init(monkeypatch, keys, ENTER * 4 + DOWN + ENTER)
+    result = _init(monkeypatch, keys, ENTER * 4 + DOWN + ENTER + ENTER)
     assert result.exit_code == 0, result.output
     assert "ci-doctor" in json.loads((project / ".mcp.json").read_text())["mcpServers"]
-    assert "CI: github. No API token: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
+    assert "▲  CI token · github: No API token: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
+    assert "◇  Saved official/python in" in result.stdout
     assert yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]["include"] == [
         "official/python"
     ]
@@ -56,18 +61,39 @@ def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project
 
 def test_enter_keeps_every_official_matcher(project, monkeypatch, keys):
     """The default answer writes no `include`, so official/all keeps running."""
-    result = _init(monkeypatch, keys, ENTER * 5)
+    result = _init(monkeypatch, keys, ENTER * 6)
     assert result.exit_code == 0, result.output
     assert "include" not in yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]
-    assert "Matchers: every official matcher runs" in result.stdout
+    assert "◇  Which matchers should run? · Every official matcher" in result.stdout
 
 
 def test_an_include_already_chosen_is_kept_without_asking(project, monkeypatch, keys):
     """A repo that picked its matchers isn't asked again."""
     config = project / ".ci-doctor.yml"
     config.write_text(config.read_text() + "  include: [official/pytest]\n")
-    result = _init(monkeypatch, keys, ENTER * 4)
-    assert "keeping your include list (official/pytest)" in result.stdout
+    result = _init(monkeypatch, keys, ENTER * 5)
+    assert "◇  Matchers · keeping your include list (official/pytest)" in result.stdout
+    assert "Which matchers" not in result.stdout
+
+
+def test_init_is_one_frame_with_the_share_and_consent(project, monkeypatch, keys):
+    """Intro, the steps, the language share, the consent question asked once, then the outro."""
+    out = _init(monkeypatch, keys, ENTER * 6).stdout
+    assert out.startswith("┌  ci-doctor")
+    assert "│  This repo: python 100%" in out
+    assert out.count("Send anonymous usage events?") == 1
+    assert "◇  Send anonymous usage events? · no" in out
+    assert "apply it" not in out  # a no needs no restart
+    assert out.rstrip().endswith("└  Done. Restart your agents to load ci-doctor.")
+
+
+def test_ctrl_c_on_the_consent_question_saves_nothing(project, monkeypatch, keys, _user_config_dir):
+    """Leaving the last question: init still exits 0, nothing is saved, and it isn't asked again."""
+    result = _init(monkeypatch, keys, ENTER * 5)
+    assert result.exit_code == 0
+    assert "■  Send anonymous usage events? · cancelled" in result.stdout
+    assert result.stdout.count("Send anonymous usage events?") == 1
+    assert not (_user_config_dir / "config.yml").exists()
 
 
 def test_without_a_terminal_it_names_the_commands_to_script():

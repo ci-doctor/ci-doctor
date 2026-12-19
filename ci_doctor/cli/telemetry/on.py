@@ -59,7 +59,8 @@ def offer() -> None:
         if interactive() and decision(files()).ask:
             note(IN_SHORT)
             yes = yes_no("Send anonymous usage events?", default=False)
-            note(f"Saved in {save(yes, ConfigFiles([]))}. Restart your agents to apply it.")
+            restart = " Restart your agents to apply it." if yes else ""
+            note(f"Saved in {save(yes, ConfigFiles([]))}.{restart}")
             if yes and not decision(files()).on:
                 step(OVERRIDDEN, mark=Mark.WARN)
     except Cancelled:
