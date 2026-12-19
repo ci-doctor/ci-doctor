@@ -5,9 +5,9 @@ import json
 import pytest
 import yaml
 
-from tests.support import invoke, py_registry
+from tests.support import PY_BUNDLES, PY_MATCHERS, invoke, write_registry
 
-DOWN, ENTER = "\x1b[B", "\r"
+DOWN, SPACE, ENTER = "\x1b[B", " ", "\r"
 
 
 @pytest.fixture
@@ -25,7 +25,8 @@ def project(tmp_path, monkeypatch):
         "DO_NOT_TRACK",
     ):
         monkeypatch.delenv(var, raising=False)
-    registry = py_registry(tmp_path / "registry")
+    # `tests` is served but not suggested: the list shows it unticked.
+    registry = write_registry(tmp_path / "registry", PY_MATCHERS, {**PY_BUNDLES, "tests": ["pytest"]})
     (registry / "detect.yaml").write_text(
         yaml.safe_dump({"schema": 1, "bundles": {"python": {"extensions": [".py"]}}})
     )
@@ -48,8 +49,8 @@ def _init(monkeypatch, keys, typed):
 
 
 def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project, monkeypatch, keys):
-    """Enter through `agent install`, then pick the suggested bundles: both land in this project."""
-    result = _init(monkeypatch, keys, ENTER * 4 + DOWN + ENTER + ENTER)
+    """Enter through `agent install`, then Enter keeps the suggested bundle ticked: both land here."""
+    result = _init(monkeypatch, keys, ENTER * 4 + ENTER + ENTER)
     assert result.exit_code == 0, result.output
     assert "ci-doctor" in json.loads((project / ".mcp.json").read_text())["mcpServers"]
     assert "▲  CI token · github: No API token: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
@@ -59,12 +60,22 @@ def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project
     ]
 
 
-def test_enter_keeps_every_official_matcher(project, monkeypatch, keys):
-    """The default answer writes no `include`, so official/all keeps running."""
-    result = _init(monkeypatch, keys, ENTER * 6)
+def test_unticking_every_bundle_keeps_every_official_matcher(project, monkeypatch, keys):
+    """An empty pick writes no `include`, so official/all keeps running."""
+    result = _init(monkeypatch, keys, ENTER * 4 + SPACE + ENTER + ENTER)
     assert result.exit_code == 0, result.output
     assert "include" not in yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]
-    assert "◇  Which matchers should run? · Every official matcher" in result.stdout
+    assert "◇  Matchers · every official matcher runs (official/all)" in result.stdout
+
+
+def test_a_bundle_not_suggested_can_be_ticked_too(project, monkeypatch, keys):
+    """Suggested bundles come first and ticked, the rest follow unticked; `all` is not a row."""
+    result = _init(monkeypatch, keys, ENTER * 4 + DOWN + SPACE + ENTER + ENTER)
+    assert "◇  Which matchers should run? · python, tests" in result.stdout
+    assert yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]["include"] == [
+        "official/python",
+        "official/tests",
+    ]
 
 
 def test_an_include_already_chosen_is_kept_without_asking(project, monkeypatch, keys):

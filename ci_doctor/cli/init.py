@@ -14,7 +14,7 @@ from ci_doctor.cli._console.tui import (
     intro,
     note,
     outro,
-    pick_one,
+    pick_many,
     spinner,
     step,
 )
@@ -26,10 +26,11 @@ from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import REPO_CONFIG
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.detect import share
-from ci_doctor.service.matchers import add, suggest
+from ci_doctor.service.matchers import add, search, suggest
 from ci_doctor.service.setup import token_status
 
 DEFAULT_INCLUDE = ["official/all"]
+EVERY = "every official matcher runs (official/all)"
 SCRIPTED = (
     "init asks questions, so it needs a terminal. From a script, run the steps it would: "
     "`ci-doctor agent install --target ...`, `ci-doctor matchers suggest`, "
@@ -74,29 +75,31 @@ class InitCommand(Command):
 
     @staticmethod
     def _matchers() -> None:
-        """Keep every official matcher, or run only the bundles this repo's files call for."""
+        """Tick the bundles this repo's files call for, among every bundle served; none keeps them all."""
         cfg = editable().matchers
         if cfg.include != DEFAULT_INCLUDE:
             step("Matchers", f"keeping your include list ({', '.join(cfg.include) or 'empty'})")
             return
         with spinner("Looking at this repo's files"):
             found = suggest(cfg, Path())
-        bundles = [s.bundle for s in found]
-        if not bundles:
-            step("Matchers", "every official matcher runs (official/all)")
+            served = {h.name: h for h in search(cfg, "") if h.kind == "bundle" and _short(h.name) != "all"}
+        why = {s.bundle: s.why for s in found if s.bundle in served}
+        rows = [served[name] for name in why] + [h for name, h in served.items() if name not in why]
+        if not rows:
+            step("Matchers", EVERY)
             return
-        note(f"This repo: {share(found)}")
-        options = [
-            Option(False, "Every official matcher", "official/all, the default"),
-            Option(
-                True,
-                f"Only these {len(bundles)} bundles" if len(bundles) > 1 else "Only this bundle",
-                ", ".join(bundles),
-            ),
-        ]
-        if not pick_one("Which matchers should run?", options):
+        if found:
+            note(f"This repo: {share(found)}")
+        options = [Option(h.name, _short(h.name), why.get(h.name, "")) for h in rows]
+        picked = pick_many("Which matchers should run?", options, range(len(why)))
+        if not picked:
+            step("Matchers", EVERY)
             return
         # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
         repo = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
-        result = add(repo, bundles)
+        result = add(repo, picked)
         step(f"Saved {', '.join(result.added)} in {repo.target()}")
+
+
+def _short(ref: str) -> str:
+    return ref.rsplit("/", 1)[-1]
