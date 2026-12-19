@@ -38,8 +38,8 @@ ci-doctor config --validate  # the setup dry run: exit 1 on what analyze would r
 const validateOut = `$ ci-doctor config --validate
 config ok: ci=gitlab, scm=gitlab, 23 matchers from 1 registries.`;
 
-const matchersUse = `ci-doctor matchers add ALIAS/NAME...      # append to matchers.include
-ci-doctor matchers remove ALIAS/NAME...   # drop entries from matchers.include
+const matchersUse = `ci-doctor matchers add [ALIAS/NAME...]    # append to matchers.include; none: pick bundles in a terminal
+ci-doctor matchers remove [ALIAS/NAME...] # drop entries from matchers.include; none: pick them in a terminal
 ci-doctor matchers list [--json]          # what include resolves to, and via which bundle
 ci-doctor matchers search TERM [--registry ALIAS] [--json]
 ci-doctor matchers suggest [PATH] [--json]  # the bundles a repo needs, from its file names; writes nothing
@@ -56,7 +56,7 @@ const matchersAuthor = `ci-doctor matchers verify [ROOT] [--only NAME[.OUTPUT]].
 ci-doctor matchers schema [--version N | --out DIR]  # a matcher file's JSON Schema; --out writes every version`;
 
 const registryUse = `ci-doctor registry add NAME=LOCATION...  # add or override, after fetching its index.yaml
-ci-doctor registry remove NAME...        # refused while include still uses it
+ci-doctor registry remove [NAME...]      # refused while include still uses it; none: pick in a terminal
 ci-doctor registry list [--json]
 ci-doctor registry ping [NAME...] [--json]  # reachability, latency, matcher and bundle count
 ci-doctor registry index [ROOT] [--check]   # validate, then write index.yaml and the ecosystem bundles

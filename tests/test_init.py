@@ -112,3 +112,12 @@ def test_without_a_terminal_it_names_the_commands_to_script():
     result = invoke("init")
     assert result.exit_code == 1
     assert "ci-doctor agent install" in result.output
+
+
+def test_ctrl_c_at_any_question_ends_init(project, monkeypatch, keys):
+    """Leaving the first question stops the run: no more questions, nothing written, exit 0."""
+    result = _init(monkeypatch, keys, "")
+    assert result.exit_code == 0
+    assert result.stdout.rstrip().endswith("└  Stopped. What was saved above stays.")
+    assert "Which matchers" not in result.stdout and "Send anonymous" not in result.stdout
+    assert not (project / ".mcp.json").exists()

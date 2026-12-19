@@ -10,7 +10,6 @@ import yaml
 from mcp import Client
 
 from ci_doctor.agent.server import build
-from ci_doctor.cli.config import ConfigCommand
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
@@ -324,14 +323,6 @@ def test_ctrl_c_writes_nothing_and_keeps_the_exit_code(terminal, keys, _user_con
     result = invoke("config", "--schema")
     assert result.exit_code == 0 and "cancelled" in result.stdout
     assert _saved(_user_config_dir) is None
-
-
-def test_a_command_that_asks_consent_itself_is_not_asked_again(terminal, keys, monkeypatch, _user_config_dir):
-    """`init` asks inside its own frame, so the after-command question is skipped (stand-in: config)."""
-    monkeypatch.setattr(ConfigCommand, "asks_consent", True)
-    keys.close()
-    result = invoke("config", "--schema")
-    assert result.exit_code == 0 and "Never sent" not in result.stdout
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,9 @@
 """`ci-doctor telemetry on`, and the same question asked once after another command."""
 
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from typing_extensions import override
 
@@ -30,6 +33,9 @@ Never sent: logs, code, arguments, file or repo names, or anything about you. Ev
 
 OVERRIDDEN = "It stays off here: DO_NOT_TRACK, CI or a config file says no."
 
+# Settled once the question is asked or skipped in this command run; `once` scopes it to the run.
+_SETTLED: ContextVar[bool] = ContextVar("ci_doctor_consent_settled", default=False)
+
 
 class OnCommand(Command):
     """Send anonymous usage events from the MCP server: which tools ran and how long; never logs or code.
@@ -50,11 +56,30 @@ class OnCommand(Command):
             say(OVERRIDDEN, "yellow")
 
 
-def offer() -> None:
-    """Ask once, if nobody has answered (invariant #13): after a command, or inside its frame.
+@contextmanager
+def once() -> Generator[None]:
+    """One command run: inside it, the question is asked or skipped at most once."""
+    token = _SETTLED.set(False)
+    try:
+        yield
+    finally:
+        _SETTLED.reset(token)
 
-    Never raises, so it never changes the command's exit code; Ctrl-C writes nothing.
+
+def skip() -> None:
+    """Don't ask in this run: the person just left one of the command's questions."""
+    _SETTLED.set(True)
+
+
+def offer() -> None:
+    """Ask once, if nobody has answered (invariant #13).
+
+    A framed command calls it before its closing line; every command runs it after, where it
+    does nothing once settled. Never raises, so it never changes the exit code; Ctrl-C writes nothing.
     """
+    if _SETTLED.get():
+        return
+    _SETTLED.set(True)
     try:
         if interactive() and decision(files()).ask:
             note(IN_SHORT)

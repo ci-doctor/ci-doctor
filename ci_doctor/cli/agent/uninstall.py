@@ -14,6 +14,7 @@ from ci_doctor.cli._console.output.message import say
 from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import Cancelled, interactive, intro, outro, spinner, yes_no
 from ci_doctor.cli._lib.command import Command
+from ci_doctor.cli.telemetry.on import offer, skip
 
 
 class UninstallCommand(Command):
@@ -64,12 +65,15 @@ class UninstallCommand(Command):
             if not yes_no(
                 f"Remove ci-doctor from {len(shown)} file{'s' * (len(shown) != 1)}?", detail=" · ".join(shown)
             ):
+                offer()
                 outro("Nothing removed.")
                 return
         except Cancelled:
+            skip()
             outro("Nothing removed.")
             return
         with spinner("Removing"):
             outcomes = uninstall(agents, location)
         summary(outcomes, location)
+        offer()
         outro("Done.")

@@ -20,8 +20,6 @@ class Command(ABC):
     name: ClassVar[str]
     #: Command lines shown under "Examples" in `--help`, each with an optional `# note`.
     examples: ClassVar[Sequence[str]] = ()
-    #: True for a command that asks the telemetry question itself, inside its own frame.
-    asks_consent: ClassVar[bool] = False
 
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - each command declares its own
@@ -46,17 +44,17 @@ def _exit_one_on_failure(command: Command) -> Callable[..., None]:
 
     @functools.wraps(command.run)
     def guarded(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - the command's own parameters
-        try:
-            command.run(*args, **kwargs)
-        except SetupError as exc:
-            log.error(exc)
-            raise typer.Exit(1) from None
-        except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
-            log.error(f"internal error: {type(exc).__name__}: {exc}")
-            raise typer.Exit(1) from None
-        if not command.asks_consent:
-            from ci_doctor.cli.telemetry.on import offer  # here, not at the top: it imports this module
+        from ci_doctor.cli.telemetry.on import offer, once  # here, not at the top: it imports this module
 
+        with once():
+            try:
+                command.run(*args, **kwargs)
+            except SetupError as exc:
+                log.error(exc)
+                raise typer.Exit(1) from None
+            except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
+                log.error(f"internal error: {type(exc).__name__}: {exc}")
+                raise typer.Exit(1) from None
             offer()
 
     return guarded

@@ -124,6 +124,10 @@ cli/
   `tui/` holds no command's flow: a command's questions are its own private members
   (see `agent install`), like its other helpers. An interactive flow is one frame: the
   command draws `intro`, its questions collapse into `step` lines, and it ends with `outro`.
+  An editing command that takes names (`matchers add/remove`, `registry remove`) lists them
+  to tick when run with none in a terminal, and from a script exits 1 saying what to pass.
+  The telemetry question is asked at most once per run: a framed command calls `offer()`
+  before its `outro` (or `skip()` after a Ctrl-C), and the run's own `offer()` then does nothing.
   `tui/` has three layers, each importing only the ones before it: a colour or glyph goes in
   `theme.py`, a new kind of line or live element (a spinner) in `frame.py`, a new kind of
   question in `prompts.py`.

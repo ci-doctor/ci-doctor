@@ -28,7 +28,7 @@ from ci_doctor.cli._console.tui import (
     yes_no,
 )
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.cli.telemetry.on import offer
+from ci_doctor.cli.telemetry.on import offer, skip
 
 NOT_ON_PATH = (
     "`ci-doctor` is not on your PATH, so agents cannot start it. "
@@ -49,7 +49,6 @@ class InstallCommand(Command):
     """
 
     name = "install"
-    asks_consent = True
     examples = (
         "ci-doctor agent install   # asks which agents and where; from a script, the agents found here",
         "ci-doctor agent install --target claude,cursor --location global",
@@ -90,23 +89,25 @@ class InstallCommand(Command):
         no_flags = target is None and location is None and permissions is None and not dry_run
         if no_flags and interactive():
             intro(f"ci-doctor {__version__} · connect coding agents")
-            if self.ask():
-                note(TOKENS)
-                offer()
-                outro(RESTART)
-            else:
+            try:
+                installed = self.ask()
+            except Cancelled:
+                skip()
                 outro("Nothing written.")
+                return
+            if installed:
+                note(TOKENS)
+            offer()
+            outro(RESTART if installed else "Nothing written.")
             return
         agents = select(target) if target else found()
         location = location or Location.LOCAL
         if dry_run:
             preview(agents, location)
-            offer()
             return
         # Flags, or a script: the decision is made, so list the files and write them.
         plan(agents, location, "add ci-doctor to")
         self._install(agents, location, permissions=permissions is not False)
-        offer()
 
     def ask(self) -> bool:
         """Frame steps for a person: which agents, where, auto-allow, one confirm; then install.
@@ -114,18 +115,18 @@ class InstallCommand(Command):
         The caller draws the intro and outro, so `init` can run these steps inside its own frame.
 
         Returns:
-            Whether it installed; False when the person said no, picked nothing or cancelled.
+            Whether it installed; False when the person said no or picked nothing.
+
+        Raises:
+            Cancelled: On Ctrl-C or end of input, before anything is written.
         """
-        try:
-            agents = self._agents()
-            if not agents:
-                return False
-            location = self._location(agents)
-            permissions = self._permissions(agents)
-            shown = [short(p) for p in paths(agents, location)]
-            if not yes_no(f"Write {len(shown)} file{'s' * (len(shown) != 1)}?", detail=" · ".join(shown)):
-                return False
-        except Cancelled:
+        agents = self._agents()
+        if not agents:
+            return False
+        location = self._location(agents)
+        permissions = self._permissions(agents)
+        shown = [short(p) for p in paths(agents, location)]
+        if not yes_no(f"Write {len(shown)} file{'s' * (len(shown) != 1)}?", detail=" · ".join(shown)):
             return False
         with spinner("Writing"):
             outcomes = install(agents, location, permissions=permissions)
