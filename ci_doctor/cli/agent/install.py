@@ -7,11 +7,12 @@ from typing_extensions import override
 
 from ci_doctor import __version__
 from ci_doctor.agent.harness.entry import on_path
-from ci_doctor.agent.harness.install import install
+from ci_doctor.agent.harness.install import install, paths
 from ci_doctor.agent.harness.registry import TARGETS, found, select
 from ci_doctor.agent.harness.targets.base import Location, Target
-from ci_doctor.cli._console.output.changes import files, plan, preview, show, summary
+from ci_doctor.cli._console.output.changes import plan, preview, show, summary
 from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import (
     Cancelled,
     Mark,
@@ -121,8 +122,8 @@ class InstallCommand(Command):
                 return False
             location = self._location(agents)
             permissions = self._permissions(agents)
-            paths = files(agents, location)
-            if not yes_no(f"Write {len(paths)} file{'s' * (len(paths) != 1)}?", detail=" · ".join(paths)):
+            shown = [short(p) for p in paths(agents, location)]
+            if not yes_no(f"Write {len(shown)} file{'s' * (len(shown) != 1)}?", detail=" · ".join(shown)):
                 return False
         except Cancelled:
             return False

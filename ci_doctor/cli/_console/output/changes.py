@@ -1,14 +1,13 @@
 """Showing what `agent install` and `agent uninstall` will do, and what they did.
 
-`plan`, `preview` and `show` print for flags and scripts; `files` and `summary` serve the
-framed, interactive flow.
+`plan`, `preview` and `show` print for flags and scripts; `summary` serves the framed,
+interactive flow.
 """
-
-from pathlib import Path
 
 from ci_doctor.agent.harness.install import Outcome
 from ci_doctor.agent.harness.targets.base import Location, Target
 from ci_doctor.cli._console.output.message import done, say, skipped
+from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import Mark, note, step
 from ci_doctor.errors import SetupError
 
@@ -24,7 +23,7 @@ def plan(agents: list[Target], location: Location, verb: str) -> None:
     say(f"This will {verb} ({location}):", "bold")
     for agent in agents:
         if location in agent.locations:
-            say(f"  {agent.name}: {', '.join(_short(p) for p in agent.paths(location))}")
+            say(f"  {agent.name}: {', '.join(short(p) for p in agent.paths(location))}")
         else:
             say(f"  {agent.name}: skipped, no {location} config", "dim")
 
@@ -43,7 +42,7 @@ def preview(agents: list[Target], location: Location) -> None:
             skipped(f"  skipped: no {location} config; use --location global")
             continue
         for path in agent.paths(location):
-            say(f"  {_short(path)}")
+            say(f"  {short(path)}")
         if agent.requires:
             say(f"  needs {agent.requires}", "yellow")
         say(agent.snippet(location))
@@ -68,11 +67,11 @@ def show(outcomes: list[Outcome], location: Location) -> None:
         for change in outcome.changes:
             if change.action == "skipped":
                 unsafe += 1
-                skipped(f"  left {_short(change.path)} as it was: {change.note}")
+                skipped(f"  left {short(change.path)} as it was: {change.note}")
             elif change.action in ("absent", "unchanged"):
-                skipped(f"  {change.action}: {_short(change.path)}")
+                skipped(f"  {change.action}: {short(change.path)}")
             else:
-                done(f"  {change.action} {_short(change.path)}")
+                done(f"  {change.action} {short(change.path)}")
         if outcome.target.requires:
             say(f"  needs {outcome.target.requires}", "yellow")
         if any(c.action == "skipped" for c in outcome.changes):
@@ -80,20 +79,6 @@ def show(outcomes: list[Outcome], location: Location) -> None:
             say(outcome.target.snippet(location))
     if unsafe:
         raise SetupError(f"{unsafe} file(s) were left as they were; add the config shown above by hand")
-
-
-def files(agents: list[Target], location: Location) -> list[str]:
-    """Every file the agents have at `location`, short and once each, for the one confirm.
-
-    Args:
-        agents: The agents.
-        location: `local` or `global`.
-
-    Returns:
-        The paths, in agent order.
-    """
-    paths = (_short(p) for a in agents if location in a.locations for p in a.paths(location))
-    return list(dict.fromkeys(paths))
 
 
 def summary(outcomes: list[Outcome], location: Location) -> None:
@@ -112,7 +97,7 @@ def summary(outcomes: list[Outcome], location: Location) -> None:
     for outcome in outcomes:
         for change in outcome.changes:
             if change.action in ("created", "updated", "removed"):
-                by_action.setdefault(change.action, []).append(_short(change.path))
+                by_action.setdefault(change.action, []).append(short(change.path))
     for action, paths in by_action.items():
         step(f"{action.capitalize()} {' · '.join(dict.fromkeys(paths))}")
     settled = [o.target.name for o in outcomes if not o.skipped and _settled(o)]
@@ -137,18 +122,8 @@ def _warn(outcome: Outcome, location: Location) -> int:
         step(name, f"needs {outcome.target.requires}", Mark.WARN)
     unsafe = [c for c in outcome.changes if c.action == "skipped"]
     for change in unsafe:
-        step(f"left {_short(change.path)} as it was", change.note or "", Mark.WARN)
+        step(f"left {short(change.path)} as it was", change.note or "", Mark.WARN)
     if unsafe:
         note("Add this by hand:")
         say(outcome.target.snippet(location))
     return len(unsafe)
-
-
-def _short(path: Path) -> str:
-    """A path relative to the project, or under `~`, for display."""
-    for base, label in ((Path.cwd(), "."), (Path.home(), "~")):
-        try:
-            return f"{label}/{path.relative_to(base).as_posix()}"
-        except ValueError:
-            continue
-    return str(path)

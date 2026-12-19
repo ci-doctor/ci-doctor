@@ -14,8 +14,9 @@ import yaml
 from mcp import Client
 
 from ci_doctor.agent.harness.entry import READ_ONLY_TOOLS, SERVER
-from ci_doctor.agent.harness.install import install, uninstall
+from ci_doctor.agent.harness.install import install, paths, uninstall
 from ci_doctor.agent.harness.registry import TARGETS, found, select
+from ci_doctor.agent.harness.targets.base import Location
 from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.errors import SetupError
@@ -552,3 +553,9 @@ def test_uninstall_with_no_flags_asks_before_removing(home, monkeypatch, keys, t
     config = home.parent / "project" / ".mcp.json"
     assert code == 0 and "Remove ci-doctor from" in out
     assert (SERVER in json.loads(config.read_text()).get("mcpServers", {})) is kept
+
+
+def test_paths_lists_each_file_once_and_skips_agents_without_that_config(home):
+    """What a confirm names: every file the agents write at a location, shared ones once."""
+    claude, codex = TARGETS["claude"], TARGETS["codex"]
+    assert paths([claude, codex, claude], Location.LOCAL) == claude.paths(Location.LOCAL)

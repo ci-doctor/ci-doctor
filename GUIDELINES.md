@@ -90,7 +90,7 @@ cli/
   _lib/             what commands share: command.py (the base), context.py (config read
                     and written)
   _console/         the terminal: terminal.py (--plain, --no-color), output/ (prints,
-                    never asks: message, table, pager, json_output, changes), tui/
+                    never asks: message, table, pager, json_output, changes, paths), tui/
                     (asks the user and frames it: theme, frame, prompts; generic only)
   analyze.py …      one module per command (mcp.py is `ci-doctor mcp`)
   matchers/ …       one package per group: matchers/, registry/, cache/, agent/

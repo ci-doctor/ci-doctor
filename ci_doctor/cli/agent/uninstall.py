@@ -6,11 +6,12 @@ import typer
 from typing_extensions import override
 
 from ci_doctor import __version__
-from ci_doctor.agent.harness.install import present, uninstall
+from ci_doctor.agent.harness.install import paths, present, uninstall
 from ci_doctor.agent.harness.registry import TARGETS, select
 from ci_doctor.agent.harness.targets.base import Location, Target
-from ci_doctor.cli._console.output.changes import files, plan, show, summary
+from ci_doctor.cli._console.output.changes import plan, show, summary
 from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import Cancelled, interactive, intro, outro, spinner, yes_no
 from ci_doctor.cli._lib.command import Command
 
@@ -58,10 +59,10 @@ class UninstallCommand(Command):
     def _ask(agents: list[Target], location: Location) -> None:
         """In a terminal: one framed confirm naming the files, then what was removed."""
         intro(f"ci-doctor {__version__} · remove from coding agents")
-        paths = files(agents, location)
+        shown = [short(p) for p in paths(agents, location)]
         try:
             if not yes_no(
-                f"Remove ci-doctor from {len(paths)} file{'s' * (len(paths) != 1)}?", detail=" · ".join(paths)
+                f"Remove ci-doctor from {len(shown)} file{'s' * (len(shown) != 1)}?", detail=" · ".join(shown)
             ):
                 outro("Nothing removed.")
                 return
