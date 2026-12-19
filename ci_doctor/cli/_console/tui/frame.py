@@ -23,7 +23,7 @@ def intro(title: str) -> None:
 
 def gap() -> None:
     """A bare rail, to space out groups of steps."""
-    console().print(_mark(Mark.RAIL))
+    console(soft_wrap=True).print(_mark(Mark.RAIL))
 
 
 def step(label: str, value: str = "", mark: Mark = Mark.DONE) -> None:
@@ -72,4 +72,4 @@ def _mark(mark: Mark) -> Text:
 
 
 def _line(mark: Mark, text: Text) -> None:
-    console().print(Text.assemble(_mark(mark), "  ", text))
+    console(soft_wrap=True).print(Text.assemble(_mark(mark), "  ", text))

@@ -10,10 +10,31 @@ from ci_doctor.agent.harness.entry import on_path
 from ci_doctor.agent.harness.install import install
 from ci_doctor.agent.harness.registry import TARGETS, found, select
 from ci_doctor.agent.harness.targets.base import Location, Target
-from ci_doctor.cli._console.output.changes import plan, preview, show
+from ci_doctor.cli._console.output.changes import files, plan, preview, show, summary
 from ci_doctor.cli._console.output.message import say
-from ci_doctor.cli._console.tui import Cancelled, Option, interactive, pick_many, pick_one, yes_no
+from ci_doctor.cli._console.tui import (
+    Cancelled,
+    Mark,
+    Option,
+    interactive,
+    intro,
+    note,
+    outro,
+    pick_many,
+    pick_one,
+    spinner,
+    step,
+    yes_no,
+)
 from ci_doctor.cli._lib.command import Command
+from ci_doctor.cli.telemetry.on import offer
+
+NOT_ON_PATH = (
+    "`ci-doctor` is not on your PATH, so agents cannot start it. "
+    "Install it with `uv tool install ci-doctorr` or `pipx install ci-doctorr`."
+)
+TOKENS = "To analyze live runs, set CI_DOCTOR_GITHUB_TOKEN or CI_DOCTOR_GITLAB_TOKEN where the agent runs."
+RESTART = "Done. Restart your agents to load ci-doctor."
 
 
 class InstallCommand(Command):
@@ -27,6 +48,7 @@ class InstallCommand(Command):
     """
 
     name = "install"
+    asks_consent = True
     examples = (
         "ci-doctor agent install   # asks which agents and where; from a script, the agents found here",
         "ci-doctor agent install --target claude,cursor --location global",
@@ -66,7 +88,13 @@ class InstallCommand(Command):
     ) -> None:
         no_flags = target is None and location is None and permissions is None and not dry_run
         if no_flags and interactive():
-            self.ask()
+            intro(f"ci-doctor {__version__} · connect coding agents")
+            if self.ask():
+                note(TOKENS)
+                offer()
+                outro(RESTART)
+            else:
+                outro("Nothing written.")
             return
         agents = select(target) if target else found()
         location = location or Location.LOCAL
@@ -76,25 +104,33 @@ class InstallCommand(Command):
         # Flags, or a script: the decision is made, so list the files and write them.
         plan(agents, location, "add ci-doctor to")
         self._install(agents, location, permissions=permissions is not False)
+        offer()
 
-    def ask(self) -> None:
-        """No flags in a terminal: ask which agents, where, and whether to auto-allow; then install."""
+    def ask(self) -> bool:
+        """Frame steps for a person: which agents, where, auto-allow, one confirm; then install.
+
+        The caller draws the intro and outro, so `init` can run these steps inside its own frame.
+
+        Returns:
+            Whether it installed; False when the person said no, picked nothing or cancelled.
+        """
         try:
-            say(f"ci-doctor {__version__} · connect coding agents", "bold")
             agents = self._agents()
             if not agents:
-                say("No agent selected; nothing written.")
-                return
+                return False
             location = self._location(agents)
             permissions = self._permissions(agents)
-            plan(agents, location, "add ci-doctor to")
-            if not yes_no("Go ahead?"):
-                say("Nothing written.")
-                return
+            paths = files(agents, location)
+            if not yes_no(f"Write {len(paths)} file{'s' * (len(paths) != 1)}? {' · '.join(paths)}"):
+                return False
         except Cancelled:
-            say("Cancelled; nothing written.")
-            return
-        self._install(agents, location, permissions=permissions)
+            return False
+        with spinner("Writing"):
+            outcomes = install(agents, location, permissions=permissions)
+        summary(outcomes, location)
+        if not on_path():
+            step(NOT_ON_PATH, mark=Mark.WARN)
+        return True
 
     def _agents(self) -> list[Target]:
         """Every agent, the ones found here ticked (Claude Code when none is)."""
@@ -118,7 +154,7 @@ class InstallCommand(Command):
     def _location(agents: list[Target]) -> Location:
         """This project (the default) or every project; not asked when no agent has a project config."""
         if all(Location.LOCAL not in a.locations for a in agents):
-            say("Writing your own config: these agents have no project config.", "dim")
+            step("Where", "all my projects (these agents have no project config)")
             return Location.GLOBAL
         options = [
             Option(Location.LOCAL, "Just this project", "./.mcp.json, ./AGENTS.md, ..."),
@@ -138,12 +174,5 @@ class InstallCommand(Command):
         """Write each agent's config, report every file, then say what is left to do."""
         show(install(agents, location, permissions=permissions), location)
         if not on_path():
-            say(
-                "Warning: `ci-doctor` is not on your PATH, so agents cannot start it. "
-                "Install it with `uv tool install ci-doctorr` or `pipx install ci-doctorr`.",
-                "yellow",
-            )
-        say(
-            "Restart your agents to load ci-doctor. To analyze live runs, set CI_DOCTOR_GITHUB_TOKEN "
-            "or CI_DOCTOR_GITLAB_TOKEN where the agent runs."
-        )
+            say(f"Warning: {NOT_ON_PATH}", "yellow")
+        say(f"Restart your agents to load ci-doctor. {TOKENS}")

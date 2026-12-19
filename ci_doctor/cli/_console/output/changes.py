@@ -1,10 +1,15 @@
-"""Showing what `agent install` and `agent uninstall` will do, and what they did."""
+"""Showing what `agent install` and `agent uninstall` will do, and what they did.
+
+`plan`, `preview` and `show` print for flags and scripts; `files` and `summary` serve the
+framed, interactive flow.
+"""
 
 from pathlib import Path
 
 from ci_doctor.agent.harness.install import Outcome
 from ci_doctor.agent.harness.targets.base import Location, Target
 from ci_doctor.cli._console.output.message import done, say, skipped
+from ci_doctor.cli._console.tui import Mark, note, step
 from ci_doctor.errors import SetupError
 
 
@@ -75,6 +80,68 @@ def show(outcomes: list[Outcome], location: Location) -> None:
             say(outcome.target.snippet(location))
     if unsafe:
         raise SetupError(f"{unsafe} file(s) were left as they were; add the config shown above by hand")
+
+
+def files(agents: list[Target], location: Location) -> list[str]:
+    """Every file the agents have at `location`, short and once each, for the one confirm.
+
+    Args:
+        agents: The agents.
+        location: `local` or `global`.
+
+    Returns:
+        The paths, in agent order.
+    """
+    paths = (_short(p) for a in agents if location in a.locations for p in a.paths(location))
+    return list(dict.fromkeys(paths))
+
+
+def summary(outcomes: list[Outcome], location: Location) -> None:
+    """Frame steps for what happened: one line per action, then anything that needs a person.
+
+    Agents whose files were all already right fold into one "Already set up" line.
+
+    Args:
+        outcomes: What happened, per agent.
+        location: Where, for the snippet to add by hand.
+
+    Raises:
+        SetupError: If any file was left as it was, so the command exits 1 after doing the rest.
+    """
+    by_action: dict[str, list[str]] = {}
+    for outcome in outcomes:
+        for change in outcome.changes:
+            if change.action in ("created", "updated", "removed"):
+                by_action.setdefault(change.action, []).append(_short(change.path))
+    for action, paths in by_action.items():
+        step(f"{action.capitalize()} {' · '.join(dict.fromkeys(paths))}")
+    settled = [o.target.name for o in outcomes if not o.skipped and _settled(o)]
+    if settled:
+        step("Already set up", ", ".join(settled))
+    unsafe = sum(_warn(o, location) for o in outcomes)
+    if unsafe:
+        raise SetupError(f"{unsafe} file(s) were left as they were; add the config shown above by hand")
+
+
+def _settled(outcome: Outcome) -> bool:
+    return all(c.action in ("absent", "unchanged") for c in outcome.changes)
+
+
+def _warn(outcome: Outcome, location: Location) -> int:
+    """Warn about one agent: skipped, a missing requirement, files left alone. Returns those files."""
+    name = outcome.target.name
+    if outcome.skipped:
+        step(name, f"skipped: {outcome.skipped}", Mark.WARN)
+        return 0
+    if outcome.target.requires:
+        step(name, f"needs {outcome.target.requires}", Mark.WARN)
+    unsafe = [c for c in outcome.changes if c.action == "skipped"]
+    for change in unsafe:
+        step(f"left {_short(change.path)} as it was", change.note or "", Mark.WARN)
+    if unsafe:
+        note("Add this by hand:")
+        note(outcome.target.snippet(location))
+    return len(unsafe)
 
 
 def _short(path: Path) -> str:

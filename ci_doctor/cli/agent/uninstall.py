@@ -5,12 +5,13 @@ from typing import Annotated
 import typer
 from typing_extensions import override
 
+from ci_doctor import __version__
 from ci_doctor.agent.harness.install import present, uninstall
 from ci_doctor.agent.harness.registry import TARGETS, select
-from ci_doctor.agent.harness.targets.base import Location
-from ci_doctor.cli._console.output.changes import plan, show
+from ci_doctor.agent.harness.targets.base import Location, Target
+from ci_doctor.cli._console.output.changes import files, plan, show, summary
 from ci_doctor.cli._console.output.message import say
-from ci_doctor.cli._console.tui import Cancelled, interactive, yes_no
+from ci_doctor.cli._console.tui import Cancelled, interactive, intro, outro, spinner, yes_no
 from ci_doctor.cli._lib.command import Command
 
 
@@ -47,13 +48,27 @@ class UninstallCommand(Command):
         if not agents:
             say(f"ci-doctor is not in any agent's {location} config; nothing to remove.")
             return
-        plan(agents, location, "remove ci-doctor from")
         if ask:
-            try:
-                if not yes_no("Go ahead?"):
-                    say("Nothing removed.")
-                    return
-            except Cancelled:
-                say("Cancelled; nothing removed.")
-                return
+            self._ask(agents, location)
+            return
+        plan(agents, location, "remove ci-doctor from")
         show(uninstall(agents, location), location)
+
+    @staticmethod
+    def _ask(agents: list[Target], location: Location) -> None:
+        """In a terminal: one framed confirm naming the files, then what was removed."""
+        intro(f"ci-doctor {__version__} · remove from coding agents")
+        paths = files(agents, location)
+        try:
+            if not yes_no(
+                f"Remove ci-doctor from {len(paths)} file{'s' * (len(paths) != 1)}? {' · '.join(paths)}"
+            ):
+                outro("Nothing removed.")
+                return
+        except Cancelled:
+            outro("Nothing removed.")
+            return
+        with spinner("Removing"):
+            outcomes = uninstall(agents, location)
+        summary(outcomes, location)
+        outro("Done.")
