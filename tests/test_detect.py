@@ -8,7 +8,7 @@ import yaml
 
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
-from ci_doctor.matchers.detect import suggest
+from ci_doctor.matchers.detect import share, suggest
 from ci_doctor.matchers.models import Detect
 from ci_doctor.matchers.registry.index import write_index
 from ci_doctor.service import matchers
@@ -56,6 +56,24 @@ def test_the_evidence_names_the_marker_and_counts_the_files():
     assert found["go"] == "go.mod, 2 .go files"
     assert found["container"] == "Dockerfile"
     assert found["any"] == "always"
+
+
+def test_the_share_ranks_languages_and_lists_marker_bundles():
+    """Bundles with files first, by their share of matched files; marker-only ones after, unranked."""
+    found = suggest(RULES, ("a.py", "b.py", "c.py", "web/app.ts", "Dockerfile"))
+    assert [s.files for s in found] == [3, 1, 0, 0]
+    assert share(found) == "python 75% · js 25% · container · any"
+
+
+def test_a_repo_with_only_markers_has_no_percentages():
+    """A lone Dockerfile: names only, no division by zero."""
+    assert share(suggest(RULES, ("Dockerfile",))) == "container · any"
+
+
+def test_a_tiny_share_is_not_rounded_to_nothing():
+    """One file in 300 still shows up as present."""
+    found = suggest(RULES, (*(f"{i}.py" for i in range(299)), "x.go"))
+    assert share(found) == "python 100% · go <1% · any"
 
 
 def test_a_rule_must_match_something():
@@ -115,10 +133,11 @@ def test_matchers_suggest_prints_the_add_command_and_json(registry, tmp_path, mo
     (tmp_path / ".ci-doctor.yml").write_text(yaml.safe_dump(official))
     (tmp_path / "main.py").write_text("")
     out = invoke("--plain", "matchers", "suggest").stdout
+    assert "This repo: python 100%" in out
     assert "official/python  1 .py files" in out
     assert "ci-doctor matchers add official/python" in out
     assert json.loads(invoke("matchers", "suggest", "--json").stdout) == [
-        {"bundle": "official/python", "why": "1 .py files"}
+        {"bundle": "official/python", "why": "1 .py files", "files": 1}
     ]
 
 

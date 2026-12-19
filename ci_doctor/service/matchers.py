@@ -242,7 +242,9 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
             index = index_for(cfg, alias, http, seen)
             rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
             found = detect(rules, paths) if rules else []
-            out += [Suggestion(f"{alias}/{s.bundle}", s.why) for s in found if s.bundle in index.bundles]
+            out += [
+                Suggestion(f"{alias}/{s.bundle}", s.why, s.files) for s in found if s.bundle in index.bundles
+            ]
     return out
 
 

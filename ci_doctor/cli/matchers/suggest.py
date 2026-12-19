@@ -12,6 +12,7 @@ from ci_doctor.cli._console.output.message import say
 from ci_doctor.cli._console.output.table import Row, table
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
+from ci_doctor.matchers.detect import share
 from ci_doctor.service.matchers import suggest
 
 
@@ -45,6 +46,7 @@ class SuggestCommand(Command):
         if not found:
             say("no suggestions: no configured registry publishes detect.yaml", "yellow")
             return
+        say(f"This repo: {share(found)}", "bold")
         table(self._Suggestion, [self._Suggestion(s.bundle, s.why) for s in found])
         say("To run only these (replaces the default official/all):", "bold")
         say(f"  ci-doctor matchers add {' '.join(s.bundle for s in found)}")
