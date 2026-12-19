@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ci_doctor.agent.harness.targets.base import Location, Target
 from ci_doctor.lib.edit import Change
@@ -47,6 +48,20 @@ def present(targets: list[Target], location: Location) -> list[Target]:
         Those `uninstall` would change.
     """
     return [t for t in targets if location in t.locations and t.present(location)]
+
+
+def paths(targets: list[Target], location: Location) -> list[Path]:
+    """Every file the targets have at `location`, once each, in target order.
+
+    Args:
+        targets: The agents; those without a `location` config add nothing.
+        location: `local` or `global`.
+
+    Returns:
+        The files `install` writes and `uninstall` edits.
+    """
+    found = (p for t in targets if location in t.locations for p in t.paths(location))
+    return list(dict.fromkeys(found))
 
 
 def uninstall(targets: list[Target], location: Location) -> list[Outcome]:

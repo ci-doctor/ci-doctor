@@ -1,11 +1,14 @@
 """`ci-doctor telemetry on`, and the same question asked once after another command."""
 
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done, say
-from ci_doctor.cli._console.tui import Cancelled, interactive, yes_no
+from ci_doctor.cli._console.tui import Cancelled, Mark, interactive, note, step, yes_no
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
@@ -23,6 +26,16 @@ ci-doctor's MCP server can send anonymous usage events, to learn how agents use 
   Never sent: arguments, results, logs, code, file or repo names, or anything about you.
   Change it any time: `ci-doctor telemetry off`. Every field: `ci-doctor telemetry schema`."""
 
+#: The same, in two lines, for the question asked inside another command's frame.
+IN_SHORT = """\
+ci-doctor's MCP server can send anonymous usage events: which tools ran, how long, your agent and model, and each failed job's category and evidence size.
+Never sent: logs, code, arguments, file or repo names, or anything about you. Every field: `ci-doctor telemetry schema`."""
+
+OVERRIDDEN = "It stays off here: DO_NOT_TRACK, CI or a config file says no."
+
+# Settled once the question is asked or skipped in this command run; `once` scopes it to the run.
+_SETTLED: ContextVar[bool] = ContextVar("ci_doctor_consent_settled", default=False)
+
 
 class OnCommand(Command):
     """Send anonymous usage events from the MCP server: which tools ran and how long; never logs or code.
@@ -37,28 +50,45 @@ class OnCommand(Command):
     @override
     def run(self) -> None:
         say(EXPLAINED)
-        _apply(True)
+        path = save(True, ConfigFiles([]))
+        done(f"Telemetry on, saved in {path}. Restart your agents to apply it.")
+        if not decision(files()).on:
+            say(OVERRIDDEN, "yellow")
+
+
+@contextmanager
+def once() -> Generator[None]:
+    """One command run: inside it, the question is asked or skipped at most once."""
+    token = _SETTLED.set(False)
+    try:
+        yield
+    finally:
+        _SETTLED.reset(token)
+
+
+def skip() -> None:
+    """Don't ask in this run: the person just left one of the command's questions."""
+    _SETTLED.set(True)
 
 
 def offer() -> None:
-    """After a command a person ran, ask once if nobody has answered (invariant #13).
+    """Ask once, if nobody has answered (invariant #13).
 
-    Never raises, so it never changes the command's exit code; Ctrl-C writes nothing.
+    A framed command calls it before its closing line; every command runs it after, where it
+    does nothing once settled. Never raises, so it never changes the exit code; Ctrl-C writes nothing.
     """
+    if _SETTLED.get():
+        return
+    _SETTLED.set(True)
     try:
         if interactive() and decision(files()).ask:
-            say("")
-            say(EXPLAINED)
-            _apply(yes_no("Send anonymous usage events?", default=False))
+            note(IN_SHORT)
+            yes = yes_no("Send anonymous usage events?", default=False)
+            restart = " Restart your agents to apply it." if yes else ""
+            note(f"Saved in {save(yes, ConfigFiles([]))}.{restart}")
+            if yes and not decision(files()).on:
+                step(OVERRIDDEN, mark=Mark.WARN)
     except Cancelled:
-        say("Not answered; nothing written.", "dim")
+        pass
     except Exception as err:  # noqa: BLE001 - telemetry never changes a command's outcome
         log.debug(f"telemetry question skipped: {err}")
-
-
-def _apply(yes: bool) -> None:
-    """Save the answer in the user config, and say if something else keeps it off here."""
-    path = save(yes, ConfigFiles([]))
-    done(f"Telemetry {'on' if yes else 'off'}, saved in {path}. Restart your agents to apply it.")
-    if yes and not decision(files()).on:
-        say("It stays off here: DO_NOT_TRACK, CI or a config file says no.", "yellow")

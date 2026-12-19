@@ -321,7 +321,7 @@ def test_ctrl_c_writes_nothing_and_keeps_the_exit_code(terminal, keys, _user_con
     """Leaving the question counts as no for this run, writes nothing, and the command still exits 0."""
     keys.close()
     result = invoke("config", "--schema")
-    assert result.exit_code == 0 and "nothing written" in result.stdout
+    assert result.exit_code == 0 and "cancelled" in result.stdout
     assert _saved(_user_config_dir) is None
 
 
@@ -340,5 +340,12 @@ def test_never_asked(terminal, keys, monkeypatch, _user_config_dir, argv, enviro
         monkeypatch.setenv(key, value)
     keys.close()
     result = invoke(*argv)
-    assert "Never sent" not in result.stdout and "nothing written" not in result.stdout
+    assert "Never sent" not in result.stdout and "cancelled" not in result.stdout
     assert _saved(_user_config_dir) is None
+
+
+def test_a_dry_run_in_a_terminal_is_still_asked(terminal, keys, _user_config_dir):
+    """`agent install` asks consent itself; its --dry-run path must too."""
+    keys.close()
+    result = invoke("agent", "install", "--target", "claude", "--dry-run")
+    assert result.exit_code == 0 and "Never sent" in result.stdout

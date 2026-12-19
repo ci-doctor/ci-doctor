@@ -3,7 +3,7 @@
 import fnmatch
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -20,10 +20,12 @@ class Suggestion:
     Attributes:
         bundle: Its name, or `alias/name` once the service qualifies it.
         why: The evidence: "go.mod, 214 .go files", or "always".
+        files: How many files its extensions matched; 0 for a marker, implied or `any`.
     """
 
     bundle: str
     why: str
+    files: int = 0
 
 
 def suggest(rules: Detect, paths: Iterable[str]) -> list[Suggestion]:
@@ -43,7 +45,33 @@ def suggest(rules: Detect, paths: Iterable[str]) -> list[Suggestion]:
         for implied in rules.bundles[bundle].implies:
             found.setdefault(implied, f"implied by {bundle}")
     found.setdefault(ALWAYS, "always")
-    return [Suggestion(b, why) for b, why in found.items()]
+    return [Suggestion(b, why, counts.get(b, Counter()).total()) for b, why in found.items()]
+
+
+def share(suggestions: Sequence[Suggestion]) -> str:
+    """The repo at a glance: `python 72% · js 20% · container · any`.
+
+    Bundles with files come first, by their share of all matched files; the rest follow by
+    name, in their order. A share under 1% shows as `<1%`, never as nothing.
+
+    Args:
+        suggestions: What `suggest` found, qualified or not.
+
+    Returns:
+        The line, without a label.
+    """
+    total = sum(s.files for s in suggestions)
+    ranked = sorted((s for s in suggestions if s.files), key=lambda s: -s.files)
+    parts = [f"{_name(s)} {_percent(s.files / total)}" for s in ranked]
+    return " · ".join(parts + [_name(s) for s in suggestions if not s.files])
+
+
+def _name(suggestion: Suggestion) -> str:
+    return suggestion.bundle.rsplit("/", 1)[-1]
+
+
+def _percent(fraction: float) -> str:
+    return f"{round(fraction * 100)}%" if fraction >= 0.005 else "<1%"
 
 
 def _scan(rules: Detect, paths: Iterable[str]) -> tuple[dict[str, str], dict[str, Counter[str]]]:

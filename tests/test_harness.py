@@ -14,8 +14,9 @@ import yaml
 from mcp import Client
 
 from ci_doctor.agent.harness.entry import READ_ONLY_TOOLS, SERVER
-from ci_doctor.agent.harness.install import install, uninstall
+from ci_doctor.agent.harness.install import install, paths, uninstall
 from ci_doctor.agent.harness.registry import TARGETS, found, select
+from ci_doctor.agent.harness.targets.base import Location
 from ci_doctor.agent.server import build
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.errors import SetupError
@@ -499,16 +500,42 @@ def test_a_global_only_pick_is_not_asked_where(home, monkeypatch, keys):
 @pytest.mark.parametrize(
     ("typed", "message"),
     [
-        (ENTER * 3 + "n", "Nothing written."),
-        (SPACE + ENTER, "No agent selected; nothing written."),
-        (ENTER, "Cancelled; nothing written."),
+        (
+            ENTER * 3 + "n",
+            "◇  Write 3 files? · no",
+        ),
+        (SPACE + ENTER, "◇  Which agents should ci-doctor configure? · none"),
+        (ENTER, "■  Where? · cancelled"),
     ],
 )
 def test_saying_no_picking_nothing_or_cancelling_writes_nothing(home, monkeypatch, keys, typed, message):
     """No at the end, an empty pick, or end of input: exit 0 and no file anywhere."""
     code, out = _answer(monkeypatch, keys, typed)
-    assert code == 0 and message in out
+    assert code == 0 and message in out and out.rstrip().endswith("└  Nothing written.")
     assert not [p for p in home.parent.rglob("*") if p.is_file()]
+
+
+def test_the_answers_end_in_one_line_per_action(home, monkeypatch, keys):
+    """One frame: the answers, one line for what was created, then the outro."""
+    code, out = _answer(monkeypatch, keys, ENTER * 4)
+    assert code == 0 and out.startswith("┌  ci-doctor")
+    assert "◇  Created ./.mcp.json · ./.claude/CLAUDE.md · ./.claude/settings.json" in out
+    assert out.rstrip().endswith("└  Done. Restart your agents to load ci-doctor.")
+
+
+def test_running_it_again_is_already_set_up(home, monkeypatch, keys):
+    """Unchanged files fold into one line naming the agents."""
+    TARGETS["claude"].install("local", permissions=True)
+    _, out = _answer(monkeypatch, keys, ENTER * 4)
+    assert "◇  Already set up · Claude Code" in out and "Created" not in out
+
+
+def test_a_file_it_cannot_edit_still_shows_the_snippet(home, monkeypatch, keys):
+    """A config it can't parse is left alone, flagged, with the snippet to add by hand; exit 1."""
+    (home.parent / "project" / ".mcp.json").write_text("{ not json")
+    code, out = _answer(monkeypatch, keys, ENTER * 4)
+    assert code == 1 and "▲  left ./.mcp.json as it was" in out and "Add this by hand" in out
+    assert '\n{\n  "mcpServers"' in out, "the snippet is pasted as is: no rail in front of it"
 
 
 def test_any_flag_skips_the_questions(home, monkeypatch, keys):
@@ -524,5 +551,11 @@ def test_uninstall_with_no_flags_asks_before_removing(home, monkeypatch, keys, t
     TARGETS["claude"].install("local", permissions=True)
     code, out = _answer(monkeypatch, keys, typed, "uninstall")
     config = home.parent / "project" / ".mcp.json"
-    assert code == 0 and "This will remove ci-doctor from" in out
+    assert code == 0 and "Remove ci-doctor from" in out
     assert (SERVER in json.loads(config.read_text()).get("mcpServers", {})) is kept
+
+
+def test_paths_lists_each_file_once_and_skips_agents_without_that_config(home):
+    """What a confirm names: every file the agents write at a location, shared ones once."""
+    claude, codex = TARGETS["claude"], TARGETS["codex"]
+    assert paths([claude, codex, claude], Location.LOCAL) == claude.paths(Location.LOCAL)

@@ -134,6 +134,78 @@ def test_remove_of_an_absent_ref_exits_1(cfg):
     assert _run("matchers", "remove", "official/pytest")[0] == 1
 
 
+DOWN, SPACE, ENTER = "\x1b[B", " ", "\r"
+
+
+def _pick(monkeypatch, keys, typed, module, *argv):
+    """Run `argv` with no names, in a terminal, typing `typed`; returns (exit code, stdout)."""
+    monkeypatch.setattr(f"ci_doctor.cli.{module}.interactive", lambda: True)
+    keys.send_text(typed)
+    keys.close()
+    code, out, _ = _run(*argv, plain=False)
+    return code, out
+
+
+def test_add_with_no_names_in_a_terminal_picks_from_the_bundles(cfg, monkeypatch, keys):
+    """Every bundle but `all` is a row; the ones ticked are added."""
+    code, out = _pick(monkeypatch, keys, SPACE + ENTER, "matchers.add", "matchers", "add")
+    assert code == 0 and out.startswith("┌  ci-doctor")
+    assert "◇  Which matchers should run? · python" in out
+    assert _block(cfg) == {"include": ["official/python"]}
+
+
+def test_add_picking_nothing_writes_nothing(cfg, monkeypatch, keys):
+    """Enter with nothing ticked is an answer: no file."""
+    code, out = _pick(monkeypatch, keys, ENTER, "matchers.add", "matchers", "add")
+    assert code == 0 and out.rstrip().endswith("└  Nothing written.")
+    assert not cfg.exists()
+
+
+def test_remove_with_no_names_in_a_terminal_picks_from_the_include_list(cfg, monkeypatch, keys):
+    """Nothing is ticked to begin with; the ones ticked are removed."""
+    _write(cfg, "matchers:\n  include: [official/pytest, official/python_traceback]\n")
+    code, out = _pick(monkeypatch, keys, DOWN + SPACE + ENTER, "matchers.remove", "matchers", "remove")
+    assert code == 0 and "◇  Removed official/python_traceback" in out
+    assert _block(cfg)["include"] == ["official/pytest"]
+
+
+def test_registry_remove_with_no_names_in_a_terminal_picks_from_the_file(cfg, monkeypatch, keys, fx_registry):
+    """The file's own registries are the rows."""
+    _write(cfg, f"matchers:\n  registries:\n    fx: {fx_registry}\n")
+    code, out = _pick(monkeypatch, keys, SPACE + ENTER, "registry.remove", "registry", "remove")
+    assert code == 0 and "◇  Removed fx" in out
+    assert not _block(cfg)
+
+
+@pytest.fixture
+def consent(monkeypatch):
+    """The telemetry question can be asked: a terminal, not CI."""
+    monkeypatch.setattr("ci_doctor.cli.telemetry.on.interactive", lambda: True)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+
+
+def test_a_framed_command_asks_consent_once_inside_its_frame(cfg, monkeypatch, keys, consent):
+    """Before the closing line, not after it, and not again once the command is done."""
+    _, out = _pick(monkeypatch, keys, ENTER + ENTER, "matchers.add", "matchers", "add")
+    assert out.count("Send anonymous usage events?") == 1
+    assert out.index("Send anonymous usage events?") < out.index("└")
+
+
+def test_leaving_with_ctrl_c_is_not_followed_by_the_consent_question(cfg, monkeypatch, keys, consent):
+    """Someone who left the command's question isn't asked another one."""
+    _, out = _pick(monkeypatch, keys, "", "matchers.add", "matchers", "add")
+    assert "■  Which matchers should run? · cancelled" in out
+    assert "Send anonymous" not in out
+
+
+@pytest.mark.parametrize("argv", [("matchers", "add"), ("matchers", "remove"), ("registry", "remove")])
+def test_no_names_from_a_script_exits_1_and_says_what_to_pass(cfg, argv):
+    """A script gets no question: it is told what the command needs."""
+    code, _, err = _run(*argv)
+    assert code == 1 and "run it in a terminal to pick" in " ".join(err.split())
+
+
 # --- list / search / info ------------------------------------------------------------
 
 

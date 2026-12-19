@@ -1,22 +1,29 @@
 """`ci-doctor init`: one guided setup, made of the commands that do each part."""
 
-from pathlib import Path
-
 from typing_extensions import override
 
-from ci_doctor.cli._console.output.message import done, say
-from ci_doctor.cli._console.tui import Cancelled, Option, interactive, pick_one
+from ci_doctor import __version__
+from ci_doctor.cli._console.tui import (
+    Cancelled,
+    Mark,
+    gap,
+    interactive,
+    intro,
+    outro,
+    step,
+)
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable, files
-from ci_doctor.cli.agent.install import InstallCommand
+from ci_doctor.cli.agent.install import RESTART, InstallCommand
+from ci_doctor.cli.matchers.add import AddCommand
+from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import REPO_CONFIG
 from ci_doctor.errors import SetupError
-from ci_doctor.service.matchers import add, suggest
 from ci_doctor.service.setup import token_status
 
 DEFAULT_INCLUDE = ["official/all"]
-KEPT = "Matchers: every official matcher runs (official/all)."
+EVERY = "every official matcher runs (official/all)"
 SCRIPTED = (
     "init asks questions, so it needs a terminal. From a script, run the steps it would: "
     "`ci-doctor agent install --target ...`, `ci-doctor matchers suggest`, "
@@ -39,35 +46,33 @@ class InitCommand(Command):
     def run(self) -> None:
         if not interactive():
             raise SetupError(SCRIPTED)
-        InstallCommand().ask()
+        intro(f"ci-doctor {__version__} · set up this repo")
+        try:
+            installed = InstallCommand().ask()
+            gap()
+            self._token()
+            self._matchers()
+            gap()
+        except Cancelled:
+            skip()
+            outro("Stopped. What was saved above stays.")
+            return
+        offer()
+        outro(RESTART if installed else "Done.")
+
+    @staticmethod
+    def _token() -> None:
         cfg = editable()
         if status := token_status(cfg):
-            say(f"CI: {cfg.ci}. {status}", "green" if status.endswith("set.") else "yellow")
-        try:
-            self._matchers()
-        except Cancelled:
-            say("Cancelled; matchers unchanged.")
+            step("CI token", f"{cfg.ci}: {status}", Mark.DONE if status.endswith("set.") else Mark.WARN)
+            gap()
 
     @staticmethod
     def _matchers() -> None:
-        """Keep every official matcher, or run only the bundles this repo's files call for."""
-        cfg = editable().matchers
-        if cfg.include != DEFAULT_INCLUDE:
-            say(f"Matchers: keeping your include list ({', '.join(cfg.include) or 'empty'}).")
-            return
-        found = suggest(cfg, Path())
-        bundles = [s.bundle for s in found]
-        if not bundles:
-            say(KEPT)
-            return
-        options = [
-            Option(False, "Every official matcher", "the default, official/all"),
-            Option(True, "Only the bundles for this repo", ", ".join(bundles)),
-        ]
-        if not pick_one("Which matchers should run?", options):
-            say(KEPT)
+        """`matchers add`'s list, into this repo's file; an empty pick keeps every official matcher."""
+        if (include := editable().matchers.include) != DEFAULT_INCLUDE:
+            step("Matchers", f"keeping your include list ({', '.join(include) or 'empty'})")
             return
         # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
-        repo = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
-        result = add(repo, bundles)
-        done(f"Matchers: only {', '.join(result.added)} run, saved in {repo.target()}.")
+        if not AddCommand.ask(ConfigFiles(files().files, files().write_to or REPO_CONFIG)):
+            step("Matchers", EVERY)
