@@ -157,3 +157,15 @@ def test_a_detail_shows_while_asking_but_not_once_answered(keys, capsys):
     keys.send_text("n")
     yes_no("Write 2 files?", detail="./a · ./b")
     assert capsys.readouterr().out.splitlines() == ["◇  Write 2 files? · no"]
+
+
+def test_without_utf8_the_ticks_are_ascii(monkeypatch, keys):
+    """Questionary's own ●/○ would print as `?`, hiding which agents are ticked."""
+    from questionary.prompts import common
+
+    monkeypatch.setattr(common, "INDICATOR_SELECTED", common.INDICATOR_SELECTED)
+    monkeypatch.setattr(common, "INDICATOR_UNSELECTED", common.INDICATOR_UNSELECTED)
+    monkeypatch.setattr(theme, "unicode", lambda: False)
+    keys.send_text(ENTER)
+    pick_many("Which?", OPTIONS, [0])
+    assert (common.INDICATOR_SELECTED, common.INDICATOR_UNSELECTED) == ("[x]", "[ ]")

@@ -140,7 +140,7 @@ def _warn(outcome: Outcome, location: Location) -> int:
         step(f"left {_short(change.path)} as it was", change.note or "", Mark.WARN)
     if unsafe:
         note("Add this by hand:")
-        note(outcome.target.snippet(location))
+        say(outcome.target.snippet(location))
     return len(unsafe)
 
 

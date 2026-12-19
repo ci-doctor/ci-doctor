@@ -26,6 +26,7 @@ class Mark(Enum):
 
 
 _POINTER = ("›", ">")
+_TICKS = (("●", "○"), ("[x]", "[ ]"))
 _SPINNER = ("◒◐◓◑", "|/-\\")
 
 
@@ -47,6 +48,11 @@ def colour(mark: Mark) -> str:
 def pointer() -> str:
     """The cursor in a list of choices."""
     return _POINTER[0] if unicode() else _POINTER[1]
+
+
+def ticks() -> tuple[str, str]:
+    """A ticked and an unticked row in a list of checkboxes."""
+    return _TICKS[0] if unicode() else _TICKS[1]
 
 
 def spinner_frames() -> str:

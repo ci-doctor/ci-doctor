@@ -100,6 +100,7 @@ class InstallCommand(Command):
         location = location or Location.LOCAL
         if dry_run:
             preview(agents, location)
+            offer()
             return
         # Flags, or a script: the decision is made, so list the files and write them.
         plan(agents, location, "add ci-doctor to")

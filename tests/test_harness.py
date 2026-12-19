@@ -534,6 +534,7 @@ def test_a_file_it_cannot_edit_still_shows_the_snippet(home, monkeypatch, keys):
     (home.parent / "project" / ".mcp.json").write_text("{ not json")
     code, out = _answer(monkeypatch, keys, ENTER * 4)
     assert code == 1 and "▲  left ./.mcp.json as it was" in out and "Add this by hand" in out
+    assert '\n{\n  "mcpServers"' in out, "the snippet is pasted as is: no rail in front of it"
 
 
 def test_any_flag_skips_the_questions(home, monkeypatch, keys):

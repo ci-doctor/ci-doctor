@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from ci_doctor.cli._console.terminal import plain
 from ci_doctor.cli._console.tui import frame
-from ci_doctor.cli._console.tui.theme import Mark, glyph, pointer, prompt_style
+from ci_doctor.cli._console.tui.theme import Mark, glyph, pointer, prompt_style, ticks
 
 if TYPE_CHECKING:
     from questionary import Choice, Question
@@ -60,7 +60,11 @@ def pick_many(question: str, options: Sequence[Option[T]], selected: Sequence[in
         Cancelled: On Ctrl-C or end of input.
     """
     import questionary
+    from questionary.prompts import common
 
+    # questionary takes no argument for its ticks; it reads these module globals on every redraw.
+    ticked, unticked = ticks()
+    vars(common).update(INDICATOR_SELECTED=ticked, INDICATOR_UNSELECTED=unticked)
     choices = [_choice(o, checked=i in selected) for i, o in enumerate(options)]
     prompt = questionary.checkbox(
         question, choices, pointer=pointer(), instruction="(space to tick, enter to go on)", **_look()
