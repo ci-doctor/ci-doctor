@@ -1,10 +1,21 @@
 """The shared TUI pieces in `cli/_console/tui/`, answered with real keystrokes."""
 
 import io
+import re
 
 import pytest
 
-from ci_doctor.cli._console.tui import Cancelled, Option, components, pick_many, pick_one, yes_no
+from ci_doctor.cli._console.tui import (
+    Cancelled,
+    Mark,
+    Option,
+    components,
+    frame,
+    pick_many,
+    pick_one,
+    theme,
+    yes_no,
+)
 
 OPTIONS = [Option("a", "Alpha"), Option("b", "Beta", "detected"), Option("c", "Gamma")]
 DOWN, SPACE, ENTER, CTRL_C = "\x1b[B", " ", "\r", "\x03"
@@ -71,3 +82,45 @@ def test_end_of_input_cancels(keys):
     keys.close()
     with pytest.raises(Cancelled):
         yes_no("Go?")
+
+
+def test_the_frame_draws_marks_and_rails(capsys):
+    """Each kind of line has its mark; a note keeps the rail on every line."""
+    frame.intro("ci-doctor init")
+    frame.step("Where", "just this project")
+    frame.step("CI token", "not set", Mark.WARN)
+    frame.note("line one\nline two")
+    frame.outro("Done.")
+    assert capsys.readouterr().out.splitlines() == [
+        "┌  ci-doctor init",
+        "│",
+        "◇  Where · just this project",
+        "▲  CI token · not set",
+        "│  line one",
+        "│  line two",
+        "└  Done.",
+    ]
+
+
+def test_without_utf8_the_marks_are_ascii(monkeypatch, capsys):
+    """A terminal that can't print the box characters gets plain ones, never mojibake."""
+    monkeypatch.setattr(theme, "unicode", lambda: False)
+    frame.step("Where", "here")
+    frame.step("Oops", "", Mark.CANCEL)
+    assert capsys.readouterr().out.splitlines() == ["+  Where · here", "-  Oops"]
+
+
+def test_no_color_prints_no_colour_codes(monkeypatch, capsys):
+    """`--no-color` in a real terminal: bold and dim may stay, colours go."""
+    monkeypatch.setattr("ci_doctor.cli._console.terminal.no_color", lambda: True)
+    monkeypatch.setattr("rich.console.Console.is_terminal", property(lambda self: True))
+    frame.step("Where", "here", Mark.WARN)
+    codes = {c for seq in re.findall(r"\x1b\[([\d;]*)m", capsys.readouterr().out) for c in seq.split(";")}
+    assert not codes & {str(n) for n in [*range(30, 39), *range(90, 98)]}
+
+
+def test_the_spinner_leaves_nothing_behind(capsys):
+    """The caller prints the settled step; the spinner itself is gone."""
+    with frame.spinner("Looking at this repo"):
+        pass
+    assert capsys.readouterr().out == ""
