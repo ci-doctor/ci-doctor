@@ -1,16 +1,19 @@
 """Asking the user: pick several, pick one, yes or no. Inline `questionary` prompts, no full-screen UI.
 
 questionary is imported on first use: it costs ~150ms, and most commands never ask.
-Every question raises `Cancelled` on Ctrl-C or end of input; the command decides what
-cancelling means (for an edit: nothing written, exit 0).
+Once answered, a question is erased and redrawn as one `frame.step` line. Every question
+raises `Cancelled` on Ctrl-C or end of input; the command decides what cancelling means
+(for an edit: nothing written, exit 0).
 """
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
-from ci_doctor.cli._console.terminal import no_color, plain
+from ci_doctor.cli._console.terminal import plain
+from ci_doctor.cli._console.tui import frame
+from ci_doctor.cli._console.tui.theme import Mark, glyph, pointer, prompt_style
 
 if TYPE_CHECKING:
     from questionary import Choice, Question
@@ -59,7 +62,10 @@ def pick_many(question: str, options: Sequence[Option[T]], selected: Sequence[in
     import questionary
 
     choices = [_choice(o, checked=i in selected) for i, o in enumerate(options)]
-    return _ask(questionary.checkbox(question, choices, **_style()))
+    prompt = questionary.checkbox(
+        question, choices, pointer=pointer(), instruction="(space to tick, enter to go on)", **_look()
+    )
+    return _ask(question, prompt, lambda picked: ", ".join(_labels(options, picked)) or "none")
 
 
 def pick_one(question: str, options: Sequence[Option[T]], default: int = 0) -> T:
@@ -79,7 +85,15 @@ def pick_one(question: str, options: Sequence[Option[T]], default: int = 0) -> T
     import questionary
 
     choices = [_choice(o) for o in options]
-    return _ask(questionary.select(question, choices, default=choices[default], **_style()))
+    prompt = questionary.select(
+        question,
+        choices,
+        default=choices[default],
+        pointer=pointer(),
+        instruction="(arrows to move, enter to pick)",
+        **_look(),
+    )
+    return _ask(question, prompt, lambda picked: _labels(options, [picked])[0])
 
 
 def yes_no(question: str, *, default: bool = True) -> bool:
@@ -97,7 +111,8 @@ def yes_no(question: str, *, default: bool = True) -> bool:
     """
     import questionary
 
-    return _ask(questionary.confirm(question, default=default, **_style()))
+    prompt = questionary.confirm(question, default=default, **_look())
+    return _ask(question, prompt, lambda yes: "yes" if yes else "no")
 
 
 def _choice(option: Option, *, checked: bool = False) -> "Choice":
@@ -107,18 +122,23 @@ def _choice(option: Option, *, checked: bool = False) -> "Choice":
     return Choice(title, value=option.value, checked=checked)
 
 
-def _style() -> dict[str, Any]:
-    """No colour under `--no-color`."""
-    from prompt_toolkit.output import ColorDepth
-
-    return {"color_depth": ColorDepth.MONOCHROME} if no_color() else {}
+def _labels(options: Sequence[Option[T]], values: Sequence[T]) -> list[str]:
+    return [o.label for o in options if o.value in values]
 
 
-def _ask(question: "Question") -> Any:  # noqa: ANN401 - the prompt's own answer type
+def _look() -> dict[str, Any]:
+    return {"qmark": glyph(Mark.ASK), **prompt_style()}
+
+
+def _ask(question: str, prompt: "Question", render: Callable[[Any], str]) -> Any:  # noqa: ANN401 - the prompt's own answer type
+    """Ask, then replace the prompt with one step line: `render` turns the answer into its value."""
+    prompt.application.erase_when_done = True
     try:
-        answer = question.unsafe_ask()
+        answer = prompt.unsafe_ask()
     except (KeyboardInterrupt, EOFError):
-        raise Cancelled from None
+        answer = None
     if answer is None:
+        frame.step(question, "cancelled", Mark.CANCEL)
         raise Cancelled
+    frame.step(question, render(answer))
     return answer

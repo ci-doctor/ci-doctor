@@ -10,7 +10,8 @@ Generic only: no command's flow lives here. A command builds its flow from these
 pieces in its own private members (`agent install` is the example).
 """
 
-from ci_doctor.cli._console.tui.components import (
+from ci_doctor.cli._console.tui.frame import gap, intro, note, outro, spinner, step
+from ci_doctor.cli._console.tui.prompts import (
     Cancelled,
     Option,
     interactive,
@@ -18,7 +19,6 @@ from ci_doctor.cli._console.tui.components import (
     pick_one,
     yes_no,
 )
-from ci_doctor.cli._console.tui.frame import gap, intro, note, outro, spinner, step
 from ci_doctor.cli._console.tui.theme import Mark
 
 __all__ = [

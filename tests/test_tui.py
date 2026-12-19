@@ -9,10 +9,10 @@ from ci_doctor.cli._console.tui import (
     Cancelled,
     Mark,
     Option,
-    components,
     frame,
     pick_many,
     pick_one,
+    prompts,
     theme,
     yes_no,
 )
@@ -72,9 +72,9 @@ def test_interactive_needs_a_terminal_on_both_ends(monkeypatch):
 
     monkeypatch.setattr("sys.stdin", Tty(True))
     monkeypatch.setattr("sys.stdout", Tty(True))
-    assert components.interactive()
+    assert prompts.interactive()
     monkeypatch.setattr("sys.stdout", Tty(False))
-    assert not components.interactive()
+    assert not prompts.interactive()
 
 
 def test_end_of_input_cancels(keys):
@@ -124,3 +124,29 @@ def test_the_spinner_leaves_nothing_behind(capsys):
     with frame.spinner("Looking at this repo"):
         pass
     assert capsys.readouterr().out == ""
+
+
+def test_an_answer_collapses_into_one_step_line(keys, capsys):
+    """Once answered, a question is one line: the question, then what was picked."""
+    keys.send_text(DOWN + DOWN + SPACE + ENTER)
+    pick_many("Which?", OPTIONS, [1])
+    keys.send_text("n")
+    yes_no("Go?")
+    keys.send_text(DOWN + ENTER)
+    pick_one("Where?", OPTIONS)
+    keys.send_text(SPACE + ENTER)
+    pick_many("Which?", OPTIONS, [0])
+    assert capsys.readouterr().out.splitlines() == [
+        "◇  Which? · Beta, Gamma",
+        "◇  Go? · no",
+        "◇  Where? · Beta",
+        "◇  Which? · none",
+    ]
+
+
+def test_a_cancel_is_marked(keys, capsys):
+    """A cancelled question stays on screen, marked, so the person sees where it stopped."""
+    keys.send_text(CTRL_C)
+    with pytest.raises(Cancelled):
+        yes_no("Go?")
+    assert capsys.readouterr().out.splitlines() == ["■  Go? · cancelled"]
