@@ -20,6 +20,8 @@ class Command(ABC):
     name: ClassVar[str]
     #: Command lines shown under "Examples" in `--help`, each with an optional `# note`.
     examples: ClassVar[Sequence[str]] = ()
+    #: True for a command that asks the telemetry question itself, inside its own frame.
+    asks_consent: ClassVar[bool] = False
 
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - each command declares its own
@@ -35,26 +37,27 @@ def register(app: typer.Typer, commands: Sequence[Command]) -> None:
     """
     for command in commands:
         app.command(command.name, help=inspect.getdoc(command), epilog=_examples(command.examples))(
-            _exit_one_on_failure(command.run)
+            _exit_one_on_failure(command)
         )
 
 
-def _exit_one_on_failure(run: Callable[..., None]) -> Callable[..., None]:
+def _exit_one_on_failure(command: Command) -> Callable[..., None]:
     """Any failure is one log line and exit 1, not a traceback; `analyze` keeps invariant #3 itself."""
 
-    @functools.wraps(run)
+    @functools.wraps(command.run)
     def guarded(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - the command's own parameters
         try:
-            run(*args, **kwargs)
+            command.run(*args, **kwargs)
         except SetupError as exc:
             log.error(exc)
             raise typer.Exit(1) from None
         except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
             log.error(f"internal error: {type(exc).__name__}: {exc}")
             raise typer.Exit(1) from None
-        from ci_doctor.cli.telemetry.on import offer  # here, not at the top: it imports this module
+        if not command.asks_consent:
+            from ci_doctor.cli.telemetry.on import offer  # here, not at the top: it imports this module
 
-        offer()
+            offer()
 
     return guarded
 
