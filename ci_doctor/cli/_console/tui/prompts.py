@@ -123,7 +123,8 @@ def yes_no(question: str, *, default: bool = True, detail: str = "") -> bool:
 def _choice(option: Option, *, checked: bool = False) -> "Choice":
     from questionary import Choice
 
-    title = [("", option.label), ("class:instruction", f"  {option.hint}")] if option.hint else option.label
+    # Always styled pieces: questionary greens a plain-string label when ticked, a styled one never.
+    title = [("", option.label)] + ([("class:instruction", f"  {option.hint}")] if option.hint else [])
     return Choice(title, value=option.value, checked=checked)
 
 

@@ -169,3 +169,9 @@ def test_without_utf8_the_ticks_are_ascii(monkeypatch, keys):
     keys.send_text(ENTER)
     pick_many("Which?", OPTIONS, [0])
     assert (common.INDICATOR_SELECTED, common.INDICATOR_UNSELECTED) == ("[x]", "[ ]")
+
+
+def test_every_row_is_styled_alike_with_or_without_a_hint():
+    """A ticked row: questionary greens a plain-text label when ticked but not a styled one: rows must not mix."""
+    plain_row, hinted_row = prompts._choice(Option("a", "Alpha")), prompts._choice(Option("b", "Beta", "x"))
+    assert isinstance(plain_row.title, list) and isinstance(hinted_row.title, list)
