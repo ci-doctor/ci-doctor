@@ -23,7 +23,6 @@ class AddCommand(Command):
     name = "add"
     examples = (
         "ci-doctor registry add acme=https://matchers.acme.internal/",
-        "ci-doctor registry add acme=git+https://github.com/acme/matchers@main   # private repos too",
         "ci-doctor registry add mine=./my-matchers   # a folder, relative to the config file",
     )
 

@@ -89,7 +89,6 @@ matchers:
     official: https://matchers.cidoc.dev/   # shipped; override it, or add your own:
     # acme: ./ci/matchers                   # a path, relative to this file
     # pinned: https://raw.githubusercontent.com/acme/matchers/<tag-or-sha>/
-    # private: git+https://github.com/acme/matchers@main   # any git host; #subdirectory=folder
   include: [official/all]        # alias/name of a matcher or bundle; yours replaces it, [] exits 1
   # include: [official/python, acme/mytool]
   exclude: []                    # alias/matcher.output to drop; one that names nothing exits 1
@@ -370,7 +369,7 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
             >
             <tr
                 ><td><code>matchers.cache</code></td><td><code>true</code></td><td
-                    >Keep fetched files from <code>http(s)://</code> and <code>git+https://</code> registries, stored
+                    >Keep fetched files from <code>http(s)://</code> registries, stored
                     by the sha256 their index lists. A run revalidates each index (no
                     request at all while the server's <code>max-age</code> holds) and
                     fetches only files whose hash changed. Local registries are never
@@ -403,10 +402,9 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
                 ><td><code>https://matchers.cidoc.dev/</code></td></tr
             >
             <tr
-                ><td>A git repository, which can be
-                    <a href={url("/reference/registry/#git")}>private</a>:
-                    <code>git+https://host/path/repo[@ref][#subdirectory=folder]</code></td
-                ><td><code>git+https://github.com/acme/matchers@v1.4.0</code></td></tr
+                ><td><code>git+https://</code>, <a href={url("/reference/registry/#git")}>private repositories</a>
+                    included</td
+                ><td><code>git+https://github.com/acme/matchers@main</code></td></tr
             >
         </tbody>
     </table>

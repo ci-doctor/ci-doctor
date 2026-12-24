@@ -29,13 +29,6 @@ const config = `matchers:
   registries:
     acme: https://matchers.acme.dev/
   include: [official/python, acme/deploy_cli]`;
-
-const gitForms = `ci-doctor registry add acme=git+https://github.com/acme/matchers          # the default branch
-ci-doctor registry add acme=git+https://gitlab.com/acme/matchers@v1.4.0   # a branch, a tag or a full commit hash
-ci-doctor registry add 'acme=git+https://git.acme.dev/ci/tools@main#subdirectory=matchers'   # a folder in it`;
-
-const gitActions = `env:
-  CI_DOCTOR_MATCHERS_TOKEN: \${{ secrets.MATCHERS_TOKEN }}`;
 ---
 
 <Base
@@ -116,7 +109,7 @@ const gitActions = `env:
         <tbody>
             <tr><td>Local disk or NFS</td><td>nothing</td><td><code>acme=/mnt/nfs/matchers</code> or <code>acme=file:///mnt/nfs/matchers</code></td></tr>
             <tr><td>A public GitHub repository</td><td>push</td><td><code>acme=https://raw.githubusercontent.com/acme/matchers/main/</code>, or a tag in place of <code>main</code> to pin</td></tr>
-            <tr><td>Any git repository, private or public</td><td>push</td><td><code>acme=git+https://github.com/acme/matchers@main</code>: see <a href="#git">below</a></td></tr>
+            <tr><td>Any git repository, private or public</td><td>push</td><td><code>acme=git+https://github.com/acme/matchers@main</code>, see <a href="#git">below</a></td></tr>
             <tr><td>A web server, GitHub Pages, an S3 bucket over HTTPS</td><td>copy the tree</td><td><code>acme=https://matchers.acme.dev/</code></td></tr>
         </tbody>
     </table>
@@ -128,36 +121,22 @@ const gitActions = `env:
         <li><strong>Air-gapped:</strong> run <code>ci-doctor registry mirror official DIR</code> where the official registry is reachable, copy <code>DIR</code> inside the network, and register its path (or a server serving it) as <code>official</code> to replace the built-in one. A plain clone of <code>ci-doctor/matchers</code> works as <code>official</code> too.</li>
     </ul>
 
-    <h2 id="git">A git repository, private or public</h2>
+    <h2 id="git">A git repository</h2>
     <p>
-        A private repository's raw URL answers 404, so register the repository itself,
-        in the form pip uses:
-        <code>git+https://host/path/repo[@ref][#subdirectory=folder]</code>. It works with
-        GitHub, GitLab and any other host that serves git over HTTPS, self-hosted ones
-        included.
+        <code>git+https://host/repo[@ref][#subdirectory=folder]</code> clones the
+        repository with the machine's <code>git</code>, from any host. The ref is a
+        branch or a tag. <code>python:*-slim</code> images have no <code>git</code>;
+        install it there.
     </p>
-    <Code code={gitForms} lang="sh" theme="github-dark" />
-    <p>
-        ci-doctor runs the <code>git</code> on the machine, so it must be installed. The
-        <code>python:*-slim</code> images don't have it: use the full image, or
-        <code>apt-get install git</code>. Each run asks the host which commit the ref points
-        at, and downloads it, without history, only when that changed.
-    </p>
-
-    <h3>Credentials</h3>
-    <table>
-        <thead><tr><th>Where it runs</th><th>What to do</th></tr></thead>
-        <tbody>
-            <tr><td>Your machine</td><td>Nothing, if <code>git clone</code> of that URL works: git finds the same credentials.</td></tr>
-            <tr><td>A GitLab job, registry on the same GitLab</td><td>No token to create: the job's <code>CI_JOB_TOKEN</code> is used. In the matchers project, add this project to the <a href="https://docs.gitlab.com/ci/jobs/ci_job_token/">job token allowlist</a>. Whoever triggers the pipeline needs access to it too.</td></tr>
-            <tr><td>A GitHub Actions job</td><td>Set <code>CI_DOCTOR_MATCHERS_TOKEN</code> to a fine-grained token with read-only <strong>Contents</strong> access to that one repository. The job's own <code>github.token</code> can't read another private repository.</td></tr>
-            <tr><td>Anywhere else, or a registry on another host</td><td>Set <code>CI_DOCTOR_MATCHERS_TOKEN</code>, and <code>CI_DOCTOR_MATCHERS_TOKEN_HOST</code> to the host it is for, such as <code>gitlab.com</code>.</td></tr>
-        </tbody>
-    </table>
-    <Code code={gitActions} lang="yaml" theme="github-dark" />
+    <p>For a private repository:</p>
     <ul>
-        <li><strong>A token goes to one host only:</strong> the server running the job, or the one <code>CI_DOCTOR_MATCHERS_TOKEN_HOST</code> names. Neither is read from the config, so a pull request that edits a registry's location can't send the token elsewhere.</li>
-        <li><strong>git gets it only when that host asks</strong>, through a credential helper. It is never in the URL, a command line, a file or a log.</li>
-        <li><strong>A location with a token in it is refused</strong>, so one can't be committed by mistake.</li>
+        <li><strong>On your machine</strong> there is nothing to set: git uses the credentials it already has.</li>
+        <li><strong>In GitHub Actions</strong>, set <code>CI_DOCTOR_MATCHERS_TOKEN</code> to a token with read-only Contents access to the registry's repository. The job's own <code>github.token</code> can't read another private one.</li>
+        <li><strong>In GitLab CI</strong>, set <code>CI_DOCTOR_MATCHERS_TOKEN: $CI_JOB_TOKEN</code>, and add your project to the registry project's <a href="https://docs.gitlab.com/ci/jobs/ci_job_token/">job token allowlist</a>.</li>
     </ul>
+    <p>
+        The token is sent only to the server running the job, so editing a registry's
+        location can't leak it. For a registry on another host, configure git's
+        credentials in the job.
+    </p>
 </Base>

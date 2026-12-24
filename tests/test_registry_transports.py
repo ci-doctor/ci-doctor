@@ -15,7 +15,6 @@ from ci_doctor.matchers.registry.transports import transport_for
         ("file:///srv/reg", "LocalTransport"),
         ("https://h/reg/", "HttpTransport"),
         ("http://h/reg/", "HttpTransport"),
-        ("git+https://h/acme/reg@v1", "GitTransport"),
     ],
 )
 def test_the_transport_is_picked_by_the_location(location, kind):

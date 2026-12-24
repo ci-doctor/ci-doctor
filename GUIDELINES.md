@@ -336,7 +336,7 @@ parametrized over `support.PROVIDERS` then covers the format.
 
 Pure data — no Python, and not in this repo. Matchers live in **registries**: the
 [official one](https://github.com/ci-doctor/matchers), or your own (a directory or an
-`https://` folder, or a `git+https://` repository) listed under `matchers.registries`. A config selects them with
+`https://` folder) listed under `matchers.registries`. A config selects them with
 `matchers.include` (`official/pytest`, `acme/mytool`) and drops single outputs with
 `matchers.exclude` (`official/ruff.format`); `defaults.yml` ships no matchers, only the
 `official` registry's address. In a registry, one file per matcher at

@@ -89,8 +89,7 @@ class MatchersConfig(Strict):
         default_factory=dict,
         description=(
             "Registry alias -> its folder (the one holding index.yaml): a path (relative to the "
-            "config file), `file://`, `http://`, `https://`, or a git repository, private or public: "
-            "`git+https://host/path/repo[@ref][#subdirectory=folder]`. Merged onto the defaults, so "
+            "config file), `file://`, `http://`, `https://` or `git+https://`. Merged onto the defaults, so "
             "`official` stays unless you override it."
         ),
     )
