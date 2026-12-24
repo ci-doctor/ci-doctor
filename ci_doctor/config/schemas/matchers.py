@@ -89,8 +89,8 @@ class MatchersConfig(Strict):
         default_factory=dict,
         description=(
             "Registry alias -> its folder (the one holding index.yaml): a path (relative to the "
-            "config file), `file://`, `http://` or `https://`. Merged onto the defaults, so "
-            "`official` stays unless you override it."
+            "config file), `file://`, `http://`, `https://` or `git+https://`. Merged onto the "
+            "defaults, so `official` stays unless you override it."
         ),
     )
     include: list[Annotated[str, AfterValidator(_ref)]] = Field(
@@ -122,7 +122,7 @@ class MatchersConfig(Strict):
     cache: bool = Field(
         default=True,
         description=(
-            "Keep fetched http(s) registry files in a local cache, so a run fetches only the index "
+            "Keep files fetched from remote registries in a local cache, so a run fetches only the index "
             "and what changed. Files are stored by the sha256 their index lists."
         ),
     )

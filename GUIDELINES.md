@@ -47,7 +47,7 @@ ci_doctor/
                     (examine, verify, schema, logs)
     registry/       where matchers come from: resolve (include → matchers), cache,
                     index and mirror (building and copying a registry)
-      transports/   local, http: how a registry's files are read
+      transports/   local, http, git: how a registry's files are read
   providers/
     registry.py     vendor name -> adapter / segmenter, imported on demand
     api_client.py   the HTTP client every provider calls its API through
