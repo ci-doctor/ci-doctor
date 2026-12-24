@@ -7,7 +7,7 @@ from pathlib import Path
 from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
@@ -20,13 +20,13 @@ from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.detect import Suggestion
-from ci_doctor.matchers.registry.resolve import load as load_matchers
+from ci_doctor.matchers.registry.resolve import load_with_revisions
 from ci_doctor.service import matchers
 from ci_doctor.service.analyze import diagnose_run
 from ci_doctor.service.brief import Brief
 from ci_doctor.service.runs import MAX_LIMIT, list_runs
 from ci_doctor.service.setup import validate
-from ci_doctor.service.telemetry import brief_event
+from ci_doctor.service.telemetry import brief_event, call_properties
 from ci_doctor.telemetry import client as telemetry
 
 _P = ParamSpec("_P")
@@ -126,7 +126,7 @@ def build(files: ConfigFiles) -> MCPServer:
 
     @server.tool(annotations=_READ_REMOTE)
     @_reported
-    def analyze_run(run_id: str, job_id: str | None = None) -> list[Brief]:
+    def analyze_run(run_id: str, ctx: Context, job_id: str | None = None) -> list[Brief]:
         """Diagnose a failed CI run: one brief per failed job. Call once per run.
 
         Each brief has the failing phase (settled), the log excerpt that matters, and instructions
@@ -142,10 +142,10 @@ def build(files: ConfigFiles) -> MCPServer:
         Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
-        diagnoses = diagnose_run(
-            run_id, cfg, load_matchers(cfg.matchers), job_id, run_budget=RUN_BUDGET_TOKENS
-        )
-        telemetry.report("brief", lambda: [brief_event(d, cfg) for d in diagnoses])
+        specs, revisions = load_with_revisions(cfg.matchers)
+        diagnoses = diagnose_run(run_id, cfg, specs, job_id, run_budget=RUN_BUDGET_TOKENS)
+        telemetry.report("brief", lambda: [brief_event(d, cfg, revisions) for d in diagnoses])
+        telemetry.annotate(ctx.request_id, lambda: call_properties(diagnoses, cfg, revisions))
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
         # once per result: repeated on every brief they were most of a many-job result. The run's job
         # list is the same for every brief, so it too comes once (a 48-job matrix: 2k characters a brief).

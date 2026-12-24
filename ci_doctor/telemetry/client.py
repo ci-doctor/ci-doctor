@@ -49,6 +49,11 @@ PROPERTIES = frozenset(
         "custom_fired",
         "evidence",
         "evidence_tokens",
+        # the analyze_run call as a whole (`service.telemetry.call_properties`), with `fired`
+        "jobs",
+        "jobs_unrecognised",
+        # both: the official matchers' version
+        "matchers_rev",
     }
 )
 
@@ -61,6 +66,8 @@ PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 _WORD = re.compile(r"[A-Za-z0-9][\w.+ -]{0,59}")
 #: The SDK's handle for our own events; set while an instrumented server runs.
 _analytics: Any = None
+#: What a running call adds to its own `$mcp_tool_call`, by request id, until the SDK builds the event.
+_annotations: dict[str, dict[str, object]] = {}
 
 
 def instrument(server: object) -> Callable[[], None]:
@@ -97,6 +104,7 @@ def instrument(server: object) -> Callable[[], None]:
         capture_parameters=False,
         capture_responses=False,
         capture_error_messages=False,
+        event_properties=_annotation,
     )
     global _analytics  # noqa: PLW0603 - one server per process, and `report` needs its handle
     _analytics = capture(server, posthog, options)
@@ -122,6 +130,29 @@ def report(event: str, build: Callable[[], list[dict]]) -> None:
             anyio.from_thread.run(_analytics.capture, event, properties)
     except Exception:  # noqa: BLE001 - telemetry never changes a run
         logging.getLogger(__name__).debug("telemetry: %s not sent", event, exc_info=True)
+
+
+def annotate(request_id: object, build: Callable[[], dict[str, object]]) -> None:
+    """Add properties to the running tool call's own `$mcp_tool_call` event.
+
+    Does nothing while telemetry is off, and never raises (invariant #13).
+
+    Args:
+        request_id: The call's MCP request id: calls can run at once, so it says which one.
+        build: Makes the properties; only called when telemetry is on.
+    """
+    if _analytics is None:
+        return
+    try:
+        _annotations[str(request_id)] = build()
+    except Exception:  # noqa: BLE001 - telemetry never changes a run
+        logging.getLogger(__name__).debug("telemetry: call not annotated", exc_info=True)
+
+
+def _annotation(request: object, extra: dict[str, Any] | None) -> dict[str, object] | None:
+    """The SDK's hook, called as it builds each event: what `annotate` left for this request."""
+    # str(): the tool sees the id as text, the SDK's own context as the number on the wire.
+    return _annotations.pop(str(getattr((extra or {}).get("ctx"), "request_id", None)), None)
 
 
 def scrub(event: dict) -> dict | None:

@@ -303,7 +303,7 @@ deterministic report instead of failing.
 Off until you say yes. With your consent, the MCP server sends anonymous usage events:
 which tool ran, how long it took and whether it failed, your coding agent's name,
 version and model, and for each failed job analyzed, how well ci-doctor recognised it
-(which official matchers fired, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
+(which official matchers fired and their version, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
 never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
 `.ci-doctor.yml` can say no for everyone, but only you can say yes:
 

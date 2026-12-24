@@ -37,6 +37,8 @@ log = logging.getLogger("ci_doctor.matchers.registry")
 
 INDEX_CAP = 1024 * 1024
 FILE_CAP = 64 * 1024
+#: How much of an index's sha256 names its revision.
+REVISION_CHARS = 12
 EMPTY_INCLUDE = (
     "no matchers or bundles selected: `matchers.include` is empty. Remove it to run every "
     "official matcher, or run `ci-doctor matchers add official/<name>`"
@@ -294,6 +296,8 @@ class Resolved:
     Attributes:
         locations: Each referenced registry's directory, by alias.
         indexes: Each referenced registry's index, by alias.
+        revisions: The start of each index's sha256, by alias: which version of the
+            registry this is.
         matchers: Every selected `alias/name`, in include order, mapped to how it
             got in: `"direct"`, or the top-level bundle that pulled it in.
         cache: Where registry files are cached, or None to always fetch.
@@ -301,6 +305,7 @@ class Resolved:
 
     locations: dict[str, str] = field(default_factory=dict)
     indexes: dict[str, Index] = field(default_factory=dict)
+    revisions: dict[str, str] = field(default_factory=dict)
     matchers: dict[str, str] = field(default_factory=dict)
     cache: Cache | None = None
 
@@ -353,7 +358,9 @@ def index_for(cfg: MatchersConfig, alias: str, http: httpx.Client, seen: Resolve
         if alias not in cfg.registries:
             raise unknown_registry(alias, cfg.registries)
         seen.locations[alias] = registry_dir(alias, cfg.registries[alias])
-        seen.indexes[alias] = fetch_index(alias, seen.locations[alias], http, seen.cache)
+        text = index_text(alias, seen.locations[alias], http, seen.cache)
+        seen.indexes[alias] = parse_index(alias, seen.locations[alias], text)
+        seen.revisions[alias] = hashlib.sha256(text.encode()).hexdigest()[:REVISION_CHARS]
     return seen.indexes[alias]
 
 
@@ -624,6 +631,24 @@ def load(cfg: MatchersConfig, client: httpx.Client | None = None) -> list[Spec]:
             can't be fetched or fails a load-time rule, or a `matchers.exclude`
             entry that names no output of an included matcher.
     """
+    return load_with_revisions(cfg, client)[0]
+
+
+def load_with_revisions(
+    cfg: MatchersConfig, client: httpx.Client | None = None
+) -> tuple[list[Spec], dict[str, str]]:
+    """:func:`load`, and which revision of each registry the matchers came from.
+
+    Args:
+        cfg: The `matchers:` config block.
+        client: The run's HTTP client, or None for a fresh one.
+
+    Returns:
+        The matchers, and each registry's index revision by alias.
+
+    Raises:
+        SetupError: As :func:`load`.
+    """
     start = time.perf_counter()
     with session(cfg, client) as http:
         resolved = resolve(cfg, http)
@@ -638,7 +663,7 @@ def load(cfg: MatchersConfig, client: httpx.Client | None = None) -> list[Spec]:
     # `alias/id` keeps the same bare id from two registries apart.
     specs = [m.model_copy(update={"id": key}) for key, m in zip(keys, fetched, strict=True)]
     _check_exclude(cfg.exclude, specs)
-    return specs
+    return specs, resolved.revisions
 
 
 def _check_exclude(exclude: list[str], specs: list[Spec]) -> None:
