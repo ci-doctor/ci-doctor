@@ -191,7 +191,10 @@ imports the MCP SDK.
   LLM; an MCP tool returns the input model. Neither asks which surface called it.
 - **A tool is a nested function in `build`**, its docstring the description the agent
   reads, its return annotation the output schema. Wrap it in `_reported` so a failure
-  comes back as a message, and give it the annotation that says whether it writes.
+  comes back as a message, and give it a `title` and the annotation that says whether it writes.
+- **A slow tool says what it is doing.** `analyze_run` passes `diagnose_run` a `tell`, and
+  `_teller` sends each step as an MCP progress notification, redacted. Call `tell` from the
+  tool's own thread, never from a pool worker. Whether steps are shown is up to the harness.
 - **Finding a run is MCP only.** `list_runs` calls `service/runs.py`, which checks
   the filter and redacts the titles; there is no CLI command for it. The filter is in
   neutral words (`RunStatus`, `RunEvent` in `core/models.py`); each adapter turns it into

@@ -204,6 +204,10 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 | `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 
+While `analyze_run` works it reports each step (fetching the run, reading logs, the phase each job
+failed in) as MCP progress; whether you see it is up to your agent. In Claude Code, `Ctrl+O` expands
+the folded tool calls.
+
 Ask the agent to "pick ci-doctor matchers for this project": it reads the repository,
 searches the registries and adds what fits. Only the two edit tools write anything, and
 only the `matchers:` block; the CI system and the repository are never touched.
