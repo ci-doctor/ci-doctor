@@ -626,11 +626,9 @@ publishes the next release candidate. Only the rc counter moves:
 ```
 
 The stages so far: alphas `0.0.1a1` to `0.0.1a21`, betas from 2026-11-20 to `0.0.1b3`
-(E16, the last one), then release candidates. The first release after the last beta
-opens the cycle with `uv version --bump major --bump rc` (`0.0.1b3` → `1.0.0rc1`); every
-one after runs `uv version --bump rc`. Until 1.0.0 the alpha-era rules still hold: no
-back-compat or aliases for breaking changes, and matcher format changes go into schema 1
-(invariant #11).
+(E16, the last one), then release candidates from `1.0.0rc1`. Every release runs
+`uv version --bump rc`. Until 1.0.0 the alpha-era rules still hold: no back-compat or
+aliases for breaking changes, and matcher format changes go into schema 1 (invariant #11).
 
 `.github/workflows/release.yml` does the whole thing, ordered so that a failure before
 the push leaves nothing public: the bump in the working tree, `uv build`,

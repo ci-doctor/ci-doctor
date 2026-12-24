@@ -44,15 +44,11 @@ jobs:
           enable-cache: false
 
       # Working tree only: nothing is committed until everything below has built.
-      # The first run after the last beta opens the 1.0.0 cycle; every run after only counts.
       - name: Bump to the next release candidate
         id: bump
         if: steps.gate.outputs.release == 'true'
         run: |
-          case "$(uv version --short)" in
-            *b*) uv version --bump major --bump rc --no-sync ;;  # 0.0.1b3 -> 1.0.0rc1
-            *) uv version --bump rc --no-sync ;;                 # 1.0.0rc1 -> 1.0.0rc2
-          esac
+          uv version --bump rc --no-sync   # 1.0.0rc1 -> 1.0.0rc2
           echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
 
       - name: Build the distributions
