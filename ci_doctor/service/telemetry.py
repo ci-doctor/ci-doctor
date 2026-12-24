@@ -1,4 +1,4 @@
-"""Whether telemetry is on, from every config layer read on its own, saving an answer, and the `brief` event.
+"""Whether telemetry is on, from every config layer read on its own, saving an answer, and what `analyze_run` reports.
 
 The merged config can't decide it: a repo's `.ci-doctor.yml` is shared, so it may say no
 for everyone but never yes for anyone. Only a person's own config or environment consents.
@@ -28,8 +28,10 @@ if TYPE_CHECKING:
 KEY = "telemetry"
 #: Matcher ids are sent only from this registry; any other's are counted, never named.
 OFFICIAL_HOST = "matchers.cidoc.dev"
-#: The most official outputs one `brief` names.
+OFFICIAL = "official"
+#: The most official outputs one `brief` names, and one whole `analyze_run` call.
 MAX_FIRED = 20
+MAX_CALL_FIRED = 50
 SPECIFIC = frozenset({"issue", "tool", "gate"})
 
 
@@ -102,19 +104,19 @@ def _read(source: str, block: object) -> TelemetryConfig:
         raise SetupError(f"{source}: invalid telemetry config: {err}") from None
 
 
-def brief_event(diagnosis: "Diagnosis", cfg: Config) -> dict[str, object]:
+def brief_event(diagnosis: "Diagnosis", cfg: Config, revisions: Mapping[str, str]) -> dict[str, object]:
     """What one failed job's brief was like, without anything it said.
 
     Args:
         diagnosis: The job, as `analyze_run` returns it.
         cfg: The effective config.
+        revisions: Each registry's index revision, by alias.
 
     Returns:
         The `brief` event's properties: enums, counts rounded to two figures, and official ids.
     """
     brief, outputs = diagnosis.brief, diagnosis.bundle.matchers
-    official = urlparse(cfg.matchers.registries.get("official", "")).hostname == OFFICIAL_HOST
-    fired = [o.id.removeprefix("official/") for o in outputs if official and o.id.startswith("official/")]
+    fired = _official(outputs, cfg)
     return {
         "ci": cfg.ci,
         "phase": brief.failure_phase.value,
@@ -126,7 +128,48 @@ def brief_event(diagnosis: "Diagnosis", cfg: Config) -> dict[str, object]:
         "custom_fired": len(outputs) - len(fired),
         "evidence": _evidence(diagnosis),
         "evidence_tokens": two_figures(estimate_tokens(brief.excerpt)),
+        **_revision(cfg, revisions),
     }
+
+
+def call_properties(
+    diagnoses: Sequence["Diagnosis"], cfg: Config, revisions: Mapping[str, str]
+) -> dict[str, object]:
+    """What one `analyze_run` call recognised, for its own `$mcp_tool_call` event.
+
+    Args:
+        diagnoses: Every job the call returns.
+        cfg: The effective config.
+        revisions: Each registry's index revision, by alias.
+
+    Returns:
+        The call's job counts, and each official id that fired in any job, once.
+    """
+    outputs = [d.bundle.matchers for d in diagnoses]
+    fired = dict.fromkeys(name for found in outputs for name in _official(found, cfg))
+    return {
+        "jobs": len(outputs),
+        "jobs_unrecognised": sum(coverage(found) == "none" for found in outputs),
+        "fired": list(fired)[:MAX_CALL_FIRED],
+        **_revision(cfg, revisions),
+    }
+
+
+def _is_official(cfg: Config) -> bool:
+    """Whether `official` still names the public registry, whose ids are safe to send."""
+    return urlparse(cfg.matchers.registries.get(OFFICIAL, "")).hostname == OFFICIAL_HOST
+
+
+def _official(outputs: Sequence[Output], cfg: Config) -> list[str]:
+    """The ids of the outputs from the public registry, without its alias."""
+    prefix = f"{OFFICIAL}/"
+    return [o.id.removeprefix(prefix) for o in outputs if _is_official(cfg) and o.id.startswith(prefix)]
+
+
+def _revision(cfg: Config, revisions: Mapping[str, str]) -> dict[str, object]:
+    """The public registry's revision, the same for everyone reading it; nothing for any other."""
+    revision = revisions.get(OFFICIAL) if _is_official(cfg) else None
+    return {"matchers_rev": revision} if revision else {}
 
 
 def coverage(outputs: Sequence[Output]) -> Literal["specific", "generic", "none"]:
