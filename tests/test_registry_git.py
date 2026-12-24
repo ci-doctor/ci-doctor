@@ -42,10 +42,8 @@ class Host:
         auth = environ.get("HTTP_AUTHORIZATION")
         self.seen.append(auth and base64.b64decode(auth.removeprefix("Basic ")).decode())
         if self.redirect:
-            start_response(
-                "302 Found",
-                [("Location", f"{self.redirect}{environ['PATH_INFO']}?{environ['QUERY_STRING']}")],
-            )
+            location = f"{self.redirect}/repo/info/refs?service=git-upload-pack"
+            start_response("302 Found", [("Location", location)])
             return []
         if self.private and not auth:
             start_response("401 Unauthorized", [("WWW-Authenticate", "Basic")])
