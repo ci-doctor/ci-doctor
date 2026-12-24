@@ -16,6 +16,7 @@ from ci_doctor.matchers.registry.transports import transport_for
         ("https://h/reg/", "HttpTransport"),
         ("http://h/reg/", "HttpTransport"),
         ("github://acme/matchers@v1", "GitHubTransport"),
+        ("gitlab://acme/matchers@v1", "GitLabTransport"),
     ],
 )
 def test_the_transport_is_picked_by_the_location(location, kind):
@@ -25,7 +26,7 @@ def test_the_transport_is_picked_by_the_location(location, kind):
 
 @pytest.mark.parametrize("location", ["ftp://h/x", "git+https://h/r.git", "ssh://h/r"])
 def test_an_unsupported_scheme_is_refused(location):
-    """Only paths, `file://`, `http(s)://` and `github://`."""
+    """Only paths, `file://`, `http(s)://`, `github://` and `gitlab://`."""
     with pytest.raises(SetupError, match="unsupported scheme"):
         registry_dir("r", location)
 

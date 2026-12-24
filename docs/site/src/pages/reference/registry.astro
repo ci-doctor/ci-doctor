@@ -37,6 +37,9 @@ ci-doctor registry add acme=github://acme/tools/ci/matchers@main   # a folder in
 const privateEnv = `env:
   CI_DOCTOR_MATCHERS_TOKEN: \${{ secrets.MATCHERS_TOKEN }}`;
 
+const gitlabRepo = `ci-doctor registry add acme=gitlab://acme/matchers@main             # groups can nest: acme/ci/matchers
+ci-doctor registry add acme=gitlab://acme/tools//ci/matchers@v1.4.0  # a folder comes after //`;
+
 const checkout = `- uses: actions/checkout@v4
   with:
     repository: acme/matchers
@@ -124,6 +127,7 @@ const checkout = `- uses: actions/checkout@v4
             <tr><td>Local disk or NFS</td><td>nothing</td><td><code>acme=/mnt/nfs/matchers</code> or <code>acme=file:///mnt/nfs/matchers</code></td></tr>
             <tr><td>A public GitHub repository</td><td>push</td><td><code>acme=https://raw.githubusercontent.com/acme/matchers/main/</code>, or a tag in place of <code>main</code> to pin</td></tr>
             <tr><td>A private GitHub repository</td><td>push</td><td><code>acme=github://acme/matchers@main</code>, with a token: see <a href="#private">below</a></td></tr>
+            <tr><td>A GitLab project, private or public</td><td>push</td><td><code>acme=gitlab://acme/matchers@main</code>: see <a href="#gitlab">below</a></td></tr>
             <tr><td>A web server, GitHub Pages, an S3 bucket over HTTPS</td><td>copy the tree</td><td><code>acme=https://matchers.acme.dev/</code></td></tr>
         </tbody>
     </table>
@@ -155,6 +159,29 @@ const checkout = `- uses: actions/checkout@v4
         <li><strong>It is sent only to <code>api.github.com</code></strong>, so changing a registry's location can't send it to another server.</li>
         <li><strong>GitHub Enterprise Server isn't supported</strong> by <code>github://</code>. Check the repository out instead.</li>
     </ul>
+
+    <h2 id="gitlab">A private GitLab project</h2>
+    <p>Register it as <code>gitlab://group/project[//folder][@ref]</code>, read through GitLab's API:</p>
+    <Code code={gitlabRepo} lang="sh" theme="github-dark" />
+    <p>
+        In a GitLab CI job there is no token to create: ci-doctor uses the job's own
+        <code>CI_JOB_TOKEN</code>. In the matchers project, add the project that runs
+        ci-doctor to the
+        <a href="https://docs.gitlab.com/ci/jobs/ci_job_token/">job token allowlist</a>.
+        Whoever triggers the pipeline must also have access to the matchers project.
+    </p>
+    <p>
+        Anywhere else, put a token with the <code>read_repository</code> scope in
+        <code>CI_DOCTOR_MATCHERS_GITLAB_TOKEN</code>. When it is set, it is used in
+        jobs too. <code>matchers.gitlab_token_env</code> and
+        <code>matchers.gitlab_token_file</code> work like their GitHub counterparts.
+    </p>
+    <ul>
+        <li><strong>Self-hosted GitLab:</strong> a job uses the server it runs on (<code>CI_SERVER_URL</code>). Elsewhere, set <code>CI_DOCTOR_MATCHERS_GITLAB_URL</code>; the default is <code>https://gitlab.com</code>. It must be <code>https://</code>. For a private CA, set <code>SSL_CERT_FILE</code>.</li>
+        <li><strong>The server is not a config value</strong>, and <code>gitlab.base_url</code> doesn't apply here: the token goes to that server, so a merge request that edits the config can't redirect it.</li>
+    </ul>
+
+    <h2>Checking the repository out instead</h2>
     <p>Or check the repository out in the job and register the folder, which works with any git host:</p>
     <Code code={checkout} lang="yaml" theme="github-dark" />
 </Base>

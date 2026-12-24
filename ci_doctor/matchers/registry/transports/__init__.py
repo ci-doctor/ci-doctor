@@ -26,6 +26,7 @@ TRANSPORTS: dict[str, str] = {
     "local": "ci_doctor.matchers.registry.transports.local:LocalTransport",
     "http": "ci_doctor.matchers.registry.transports.http:HttpTransport",
     "github": "ci_doctor.matchers.registry.transports.github:GitHubTransport",
+    "gitlab": "ci_doctor.matchers.registry.transports.gitlab:GitLabTransport",
 }
 
 #: Possessive, so a long run with no `@` after it fails once instead of backtracking.
@@ -164,11 +165,13 @@ def _kind(location: str) -> str:
     scheme = urlsplit(location).scheme
     if scheme in ("http", "https"):
         return "http"
-    if scheme == "github":
-        return "github"
+    if scheme in ("github", "gitlab"):
+        return scheme
     if scheme == "file" or len(scheme) <= 1:  # one letter is a Windows drive, not a scheme
         return "local"
-    raise SetupError(f"unsupported scheme {scheme!r}: use a path, file://, http(s):// or github://")
+    raise SetupError(
+        f"unsupported scheme {scheme!r}: use a path, file://, http(s)://, github:// or gitlab://"
+    )
 
 
 def transport_for(location: str) -> Transport:
