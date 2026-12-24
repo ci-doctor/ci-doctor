@@ -47,7 +47,7 @@ ci_doctor/
                     (examine, verify, schema, logs)
     registry/       where matchers come from: resolve (include → matchers), cache,
                     index and mirror (building and copying a registry)
-      transports/   local, http: how a registry's files are read
+      transports/   local, http, github: how a registry's files are read
   providers/
     registry.py     vendor name -> adapter / segmenter, imported on demand
     api_client.py   the HTTP client every provider calls its API through
@@ -333,7 +333,7 @@ parametrized over `support.PROVIDERS` then covers the format.
 
 Pure data — no Python, and not in this repo. Matchers live in **registries**: the
 [official one](https://github.com/ci-doctor/matchers), or your own (a directory or an
-`https://` folder) listed under `matchers.registries`. A config selects them with
+`https://` folder, or a `github://` repository) listed under `matchers.registries`. A config selects them with
 `matchers.include` (`official/pytest`, `acme/mytool`) and drops single outputs with
 `matchers.exclude` (`official/ruff.format`); `defaults.yml` ships no matchers, only the
 `official` registry's address. In a registry, one file per matcher at

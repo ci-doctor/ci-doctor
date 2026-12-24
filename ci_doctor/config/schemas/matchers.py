@@ -89,7 +89,8 @@ class MatchersConfig(Strict):
         default_factory=dict,
         description=(
             "Registry alias -> its folder (the one holding index.yaml): a path (relative to the "
-            "config file), `file://`, `http://` or `https://`. Merged onto the defaults, so "
+            "config file), `file://`, `http://`, `https://`, or `github://owner/repo[/folder][@ref]`, "
+            "which can be private. Merged onto the defaults, so "
             "`official` stays unless you override it."
         ),
     )
@@ -106,6 +107,16 @@ class MatchersConfig(Strict):
             "Outputs to drop from the included matchers, as `<registry>/<matcher>.<output>` "
             "(e.g. `official/ruff.format`). Each must name an output of an included matcher."
         ),
+    )
+    github_token_env: str = Field(
+        default="CI_DOCTOR_MATCHERS_TOKEN",
+        description=(
+            "Name of the env var holding a read-only token for private `github://` registries. "
+            "The token itself is never a config value, and is sent only to api.github.com."
+        ),
+    )
+    github_token_file: str | None = Field(
+        default=None, description="Path to a file holding that token. Wins over github_token_env."
     )
     timeout_seconds: float = Field(
         default=10.0,

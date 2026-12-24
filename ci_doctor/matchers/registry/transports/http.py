@@ -2,6 +2,7 @@
 
 import logging
 import re
+from typing import ClassVar
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -19,6 +20,8 @@ class HttpTransport(Transport):
     """GET a registry's files through the run's shared client."""
 
     cacheable = True
+    #: Sent with every request.
+    headers: ClassVar[dict[str, str]] = {}
 
     def locate(self, value: str) -> str:
         """The URL as a directory, so relative paths join under it.
@@ -59,20 +62,51 @@ class HttpTransport(Transport):
             SetupError: On a refused redirect, any other answer than 200 (or 304 to a
                 conditional request), or an oversized body.
         """
-        url = urljoin(location, rel)
-        if not url.startswith(location):
-            raise SetupError(f"{rel} resolves outside the registry")
-        host = urlsplit(location).hostname
-        headers = _conditional(since)
+        url = self._url(location, rel)
+        host = urlsplit(url).hostname
+        headers = {**self.headers, **_conditional(since)}
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 with client.stream("GET", url, headers=headers, follow_redirects=False) as resp:
                     if not resp.has_redirect_location:  # a 304 is 3xx too, but no redirect
+                        if resp.status_code != 200 and not (resp.status_code == 304 and since):
+                            raise self._refused(rel, resp)
                         return _fetched(rel, resp, cap, since)
                     url = _follow(alias, rel, url, resp, host)
             except httpx.HTTPError as err:
                 raise Unreachable(f"GET {rel}: {str(err) or type(err).__name__}") from None
         raise SetupError(f"{rel}: more than {MAX_REDIRECTS} redirects")
+
+    def _url(self, location: str, rel: str) -> str:
+        """The URL one registry file is read from.
+
+        Args:
+            location: The registry's directory, from :meth:`locate`.
+            rel: The file, relative to it.
+
+        Returns:
+            The absolute URL.
+
+        Raises:
+            SetupError: If the file is outside the registry.
+        """
+        url = urljoin(location, rel)
+        if not url.startswith(location):
+            raise SetupError(f"{rel} resolves outside the registry")
+        return url
+
+    def _refused(self, rel: str, resp: httpx.Response) -> SetupError:
+        """The error for a final answer that carries no file.
+
+        Args:
+            rel: The file being read.
+            resp: The response.
+
+        Returns:
+            The error, for the caller to raise: `Unreachable` on a 5xx.
+        """
+        kind = Unreachable if resp.status_code >= 500 else SetupError
+        return kind(f"GET {rel}: HTTP {resp.status_code}")
 
 
 def _follow(alias: str, rel: str, url: str, resp: httpx.Response, host: str | None) -> str:
@@ -139,7 +173,7 @@ def _fetched(rel: str, resp: httpx.Response, cap: int, since: Validators | None)
 
     Args:
         rel: The file being read, for messages.
-        resp: The non-redirect response.
+        resp: The response, a 200 or a `304` to a conditional request.
         cap: The most bytes accepted.
         since: The validators the request was conditional on, if any.
 
@@ -147,7 +181,7 @@ def _fetched(rel: str, resp: httpx.Response, cap: int, since: Validators | None)
         The file, or `body=None` on a `304` to a conditional request.
 
     Raises:
-        SetupError: On any other non-200 answer or a body over `cap`.
+        SetupError: On a body over `cap`.
     """
     validators = Validators(etag=resp.headers.get("etag"), last_modified=resp.headers.get("last-modified"))
     if resp.status_code == 304 and since is not None:
@@ -162,19 +196,15 @@ def _body(rel: str, resp: httpx.Response, cap: int) -> bytes:
 
     Args:
         rel: The file being read, for messages.
-        resp: The non-redirect response.
+        resp: The 200 response.
         cap: The most bytes accepted.
 
     Returns:
         The body.
 
     Raises:
-        SetupError: On a non-200 answer or a body over `cap`.
+        SetupError: On a body over `cap`.
     """
-    if resp.status_code >= 500:
-        raise Unreachable(f"GET {rel}: HTTP {resp.status_code}")
-    if resp.status_code != 200:
-        raise SetupError(f"GET {rel}: HTTP {resp.status_code}")
     body = bytearray()
     for chunk in resp.iter_bytes():
         body += chunk

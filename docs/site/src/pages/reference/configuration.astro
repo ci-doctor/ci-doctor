@@ -89,9 +89,12 @@ matchers:
     official: https://matchers.cidoc.dev/   # shipped; override it, or add your own:
     # acme: ./ci/matchers                   # a path, relative to this file
     # pinned: https://raw.githubusercontent.com/acme/matchers/<tag-or-sha>/
+    # private: github://acme/matchers@main  # owner/repo[/folder][@ref]; token below
   include: [official/all]        # alias/name of a matcher or bundle; yours replaces it, [] exits 1
   # include: [official/python, acme/mytool]
   exclude: []                    # alias/matcher.output to drop; one that names nothing exits 1
+  github_token_env: CI_DOCTOR_MATCHERS_TOKEN   # the variable holding a github:// registry's token
+  github_token_file: null        # or a file holding it; wins over the variable
   timeout_seconds: 10            # per registry request
   fetch_workers: 8               # registry files fetched at once; 1 fetches in order
   cache: true                    # keep http(s) registry files; a run fetches only what changed
@@ -356,6 +359,20 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
                 ></tr
             >
             <tr
+                ><td><code>matchers.github_token_env</code></td><td
+                    ><code>CI_DOCTOR_MATCHERS_TOKEN</code></td
+                ><td
+                    >Name of the env var holding a read-only token for private
+                    <code>github://</code> registries. Sent only to
+                    <code>api.github.com</code>.</td
+                ></tr
+            >
+            <tr
+                ><td><code>matchers.github_token_file</code></td><td>none</td><td
+                    >Path to a file holding that token. Wins over the variable.</td
+                ></tr
+            >
+            <tr
                 ><td><code>matchers.timeout_seconds</code></td><td><code>10</code></td><td
                     >Seconds to wait on each registry request before failing the
                     setup. Raise it for a slow mirror.</td
@@ -369,7 +386,7 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
             >
             <tr
                 ><td><code>matchers.cache</code></td><td><code>true</code></td><td
-                    >Keep fetched files from <code>http(s)://</code> registries, stored
+                    >Keep fetched files from <code>http(s)://</code> and <code>github://</code> registries, stored
                     by the sha256 their index lists. A run revalidates each index (no
                     request at all while the server's <code>max-age</code> holds) and
                     fetches only files whose hash changed. Local registries are never
@@ -400,6 +417,11 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
                 ><td><code>https://</code> (<code>http://</code> works, with a
                     warning)</td
                 ><td><code>https://matchers.cidoc.dev/</code></td></tr
+            >
+            <tr
+                ><td><code>github://owner/repo[/folder][@ref]</code>, which can be a
+                    <a href={url("/reference/registry/#private")}>private repository</a></td
+                ><td><code>github://acme/matchers@v1.4.0</code></td></tr
             >
         </tbody>
     </table>

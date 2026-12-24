@@ -29,6 +29,20 @@ const config = `matchers:
   registries:
     acme: https://matchers.acme.dev/
   include: [official/python, acme/deploy_cli]`;
+
+const privateRepo = `ci-doctor registry add acme=github://acme/matchers          # the default branch
+ci-doctor registry add acme=github://acme/matchers@v1.4.0   # a tag, branch or commit
+ci-doctor registry add acme=github://acme/tools/ci/matchers@main   # a folder in the repository`;
+
+const privateEnv = `env:
+  CI_DOCTOR_MATCHERS_TOKEN: \${{ secrets.MATCHERS_TOKEN }}`;
+
+const checkout = `- uses: actions/checkout@v4
+  with:
+    repository: acme/matchers
+    path: acme-matchers
+    token: \${{ secrets.MATCHERS_TOKEN }}
+# then, in .ci-doctor.yml:  registries: { acme: ./acme-matchers }`;
 ---
 
 <Base
@@ -108,7 +122,8 @@ const config = `matchers:
         <thead><tr><th>Host</th><th>Publish</th><th>Register</th></tr></thead>
         <tbody>
             <tr><td>Local disk or NFS</td><td>nothing</td><td><code>acme=/mnt/nfs/matchers</code> or <code>acme=file:///mnt/nfs/matchers</code></td></tr>
-            <tr><td>A git repository</td><td>push</td><td><code>acme=https://raw.githubusercontent.com/acme/matchers/main/</code>, or a tag in place of <code>main</code> to pin</td></tr>
+            <tr><td>A public GitHub repository</td><td>push</td><td><code>acme=https://raw.githubusercontent.com/acme/matchers/main/</code>, or a tag in place of <code>main</code> to pin</td></tr>
+            <tr><td>A private GitHub repository</td><td>push</td><td><code>acme=github://acme/matchers@main</code>, with a token: see <a href="#private">below</a></td></tr>
             <tr><td>A web server, GitHub Pages, an S3 bucket over HTTPS</td><td>copy the tree</td><td><code>acme=https://matchers.acme.dev/</code></td></tr>
         </tbody>
     </table>
@@ -119,4 +134,27 @@ const config = `matchers:
         <li><strong>A presigned URL can't be a registry</strong>: it signs one file, and ci-doctor fetches many relative to the folder.</li>
         <li><strong>Air-gapped:</strong> run <code>ci-doctor registry mirror official DIR</code> where the official registry is reachable, copy <code>DIR</code> inside the network, and register its path (or a server serving it) as <code>official</code> to replace the built-in one. A plain clone of <code>ci-doctor/matchers</code> works as <code>official</code> too.</li>
     </ul>
+
+    <h2 id="private">A private GitHub repository</h2>
+    <p>
+        GitHub answers 404 for a private repository's raw URL, so register it as
+        <code>github://owner/repo[/folder][@ref]</code>. ci-doctor then reads it
+        through GitHub's API:
+    </p>
+    <Code code={privateRepo} lang="sh" theme="github-dark" />
+    <p>
+        Create a fine-grained personal access token limited to that repository, with
+        read-only <strong>Contents</strong> permission, and put it in
+        <code>CI_DOCTOR_MATCHERS_TOKEN</code>. A GitHub Actions job's own
+        <code>github.token</code> can't read another private repository, so store the
+        token as a secret:
+    </p>
+    <Code code={privateEnv} lang="yaml" theme="github-dark" />
+    <ul>
+        <li><strong>The token is never a config value.</strong> <code>matchers.github_token_env</code> names another variable, and <code>matchers.github_token_file</code> reads a mounted secret instead.</li>
+        <li><strong>It is sent only to <code>api.github.com</code></strong>, so changing a registry's location can't send it to another server.</li>
+        <li><strong>GitHub Enterprise Server isn't supported</strong> by <code>github://</code>. Check the repository out instead.</li>
+    </ul>
+    <p>Or check the repository out in the job and register the folder, which works with any git host:</p>
+    <Code code={checkout} lang="yaml" theme="github-dark" />
 </Base>
