@@ -69,13 +69,13 @@ class HttpTransport(Transport):
                 with client.stream("GET", url, headers=headers, follow_redirects=False) as resp:
                     if not resp.has_redirect_location:  # a 304 is 3xx too, but no redirect
                         return _fetched(rel, resp, cap, since)
-                    url = _follow(alias, rel, url, resp, host)
+                    url = follow(alias, rel, url, resp, host)
             except httpx.HTTPError as err:
                 raise Unreachable(f"GET {rel}: {str(err) or type(err).__name__}") from None
         raise SetupError(f"{rel}: more than {MAX_REDIRECTS} redirects")
 
 
-def _follow(alias: str, rel: str, url: str, resp: httpx.Response, host: str | None) -> str:
+def follow(alias: str, rel: str, url: str, resp: httpx.Response, host: str | None) -> str:
     """The next URL of a redirect, refusing an https downgrade and warning on another host.
 
     Args:

@@ -4,17 +4,19 @@ Only the matcher files are downloaded, not the history or the fixtures, so a reg
 size hardly matters. dulwich speaks git's protocol, so git need not be installed.
 """
 
+import io
 import os
 import re
 import stat
 import subprocess
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
-from dulwich.client import HttpGitClient, HTTPUnauthorized
-from dulwich.errors import GitProtocolError, NotGitRepository
+from dulwich.client import HttpGitClient, HTTPUnauthorized, default_user_agent_string
+from dulwich.errors import NotGitRepository
 from dulwich.object_store import MemoryObjectStore, ObjectStoreGraphWalker, peel_sha
 from dulwich.objects import Commit, ObjectID
 
@@ -22,6 +24,7 @@ from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.models import INDEX
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators
+from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS, follow
 
 TOKEN_ENV = "CI_DOCTOR_MATCHERS_TOKEN"  # noqa: S105 - a variable name
 DOWNLOAD_CAP = 64 * 1024 * 1024
@@ -84,23 +87,23 @@ class GitTransport(Transport):
         """Read a file at the commit the ref points at.
 
         Args:
-            alias: Unused; nothing here to warn about.
+            alias: The registry's alias, for the cross-host warning.
             location: The repository, ref and folder.
             rel: The file, relative to the folder.
             cap: The most bytes accepted.
-            client: Only its timeout is used; dulwich has its own HTTP client.
+            client: The run's shared HTTP client.
             since: A cached copy's validators; the ETag is the commit it came from.
 
         Returns:
             The file, or `body=None` if the ref still points at that commit.
 
         Raises:
-            Unreachable: If the host doesn't answer.
+            Unreachable: On a connection error, a timeout or a 5xx.
             SetupError: If the repository, ref or file isn't there, or is over a cap.
         """
         url = urlsplit(location.removeprefix("git+"))
         path, _, ref = url.path.partition("@")
-        git = HttpGitClient(f"https://{url.netloc}", timeout=client.timeout.read, auth_callback=_credentials)
+        git = HttpGitClient(f"https://{url.netloc}", pool_manager=_Http(alias, client))  # ty: ignore[invalid-argument-type]
         try:
             with _LOCK:
                 snapshot = _SNAPSHOTS.get(location)
@@ -114,10 +117,12 @@ class GitTransport(Transport):
                     snapshot.files = _download(
                         git, path, snapshot.commit, url.fragment.removeprefix("subdirectory=")
                     )
+        except SetupError:
+            raise
         except (NotGitRepository, HTTPUnauthorized):
             raise SetupError(f"no such repository, or it is private and {TOKEN_ENV} can't read it") from None
-        except GitProtocolError as err:
-            raise Unreachable(f"git: {err}") from None
+        except Exception as err:  # noqa: BLE001 - dulwich has no one type for an answer it can't read
+            raise SetupError(f"git: {str(err) or type(err).__name__}") from None
         if rel not in snapshot.files:
             raise SetupError(f"{rel} is not in the repository at {snapshot.commit[:12]}")
         body = snapshot.files[rel]
@@ -163,7 +168,7 @@ def _download(git: HttpGitClient, path: str, commit: str, folder: str) -> dict[s
         Each regular `.yaml` file under the folder, by its path from there.
 
     Raises:
-        SetupError: If it isn't a commit, or is over `DOWNLOAD_CAP`.
+        SetupError: If it isn't a commit.
     """
     store = MemoryObjectStore()
     _fetch(git, path, store, [ObjectID(commit.encode())], only_names=True)
@@ -191,7 +196,7 @@ def _fetch(
     *,
     only_names: bool = False,
 ) -> None:
-    """Fetch objects into the store, refusing an oversized answer while it streams.
+    """Fetch objects into the store.
 
     Args:
         git: The host's client.
@@ -199,23 +204,15 @@ def _fetch(
         store: Where they go.
         wants: Their hashes.
         only_names: Leave out the file contents. A server that can't sends them too.
-
-    Raises:
-        SetupError: If the answer is over `DOWNLOAD_CAP`.
     """
     pack, commit, abort = store.add_pack()
-
-    def write(data: bytes) -> int:
-        if pack.tell() + len(data) > DOWNLOAD_CAP:
-            raise SetupError(f"the repository's files are over the {DOWNLOAD_CAP}-byte cap")
-        return pack.write(data)
 
     try:
         git.fetch_pack(
             path.encode(),
             lambda *_args, **_kwargs: wants,
             ObjectStoreGraphWalker([], lambda _sha: []),
-            write,
+            pack.write,
             depth=1,
             filter_spec=b"blob:none" if only_names else None,
         )
@@ -225,36 +222,142 @@ def _fetch(
     commit()
 
 
-def _credentials(url: str, _challenge: str, attempt: int) -> dict[str, str] | None:
-    """Answer a host that asks for a password.
+class _Response(io.BytesIO):
+    """An answer in the shape dulwich reads: urllib3's."""
+
+    def __init__(self, url: str, status: int, headers: httpx.Headers, body: bytes) -> None:
+        """Hold a whole answer.
+
+        Args:
+            url: The URL that gave it, after redirects.
+            status: Its HTTP status.
+            headers: Its headers.
+            body: Its body.
+        """
+        super().__init__(body)
+        self.url, self.status, self.headers = url, status, headers
+
+    def geturl(self) -> str:
+        """The URL that answered; dulwich sends its later requests there."""
+        return self.url
+
+
+class _Http:
+    """Sends dulwich's requests through the run's HTTP client, under the `https://` transport's rules.
+
+    So proxies, certificates, timeouts and redirects work alike for both kinds of registry.
+    """
+
+    def __init__(self, alias: str, client: httpx.Client) -> None:
+        """Serve one registry.
+
+        Args:
+            alias: Its alias, for the cross-host warning.
+            client: The run's shared HTTP client.
+        """
+        self.headers = {"User-Agent": default_user_agent_string()}
+        self._alias, self._client = alias, client
+        self._auth: dict[str, tuple[str, str]] = {}  # by origin, so no other host gets them
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        body: bytes | Iterable[bytes] = b"",
+        **_urllib3: object,
+    ) -> _Response:
+        """Send a request, answering a 401 with credentials once.
+
+        Args:
+            method: GET or POST.
+            url: Where to.
+            headers: Its headers.
+            body: Its body.
+
+        Returns:
+            The final answer.
+
+        Raises:
+            Unreachable: On a connection error, a timeout or a 5xx.
+            SetupError: On a refused redirect or an answer over `DOWNLOAD_CAP`.
+        """
+        content = body if isinstance(body, bytes) else b"".join(body)
+        host = urlsplit(url).hostname
+        for _ in range(MAX_REDIRECTS + 2):  # and one 401
+            origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
+            auth = self._auth.get(origin)
+            try:
+                with self._client.stream(
+                    method,
+                    url,
+                    headers=headers,
+                    content=content,
+                    auth=auth or httpx.USE_CLIENT_DEFAULT,
+                    follow_redirects=False,
+                ) as resp:
+                    if resp.status_code >= 500:
+                        raise Unreachable(f"{method} {url}: HTTP {resp.status_code}")
+                    if resp.status_code == 401 and not auth and (found := _credentials(url)):
+                        self._auth[origin] = found
+                    elif (
+                        method == "GET" and resp.has_redirect_location
+                    ):  # git redirects the first request only
+                        url = follow(self._alias, "git", url, resp, host)
+                    else:
+                        return _Response(url, resp.status_code, resp.headers, _capped(resp))
+            except httpx.HTTPError as err:
+                raise Unreachable(f"{method} {url}: {str(err) or type(err).__name__}") from None
+        raise SetupError(f"more than {MAX_REDIRECTS} redirects")
+
+
+def _capped(resp: httpx.Response) -> bytes:
+    """An answer's body, streamed under `DOWNLOAD_CAP`.
+
+    Args:
+        resp: The answer.
+
+    Returns:
+        The body.
+
+    Raises:
+        SetupError: If it is over the cap.
+    """
+    # ponytail: counts what is downloaded; a pack made to inflate enormously still can. It
+    # takes a hostile host that the config itself names, and costs that job its memory.
+    body = bytearray()
+    for chunk in resp.iter_bytes():
+        body += chunk
+        if len(body) > DOWNLOAD_CAP:
+            raise SetupError(f"the repository's answer is over the {DOWNLOAD_CAP}-byte cap")
+    return bytes(body)
+
+
+def _credentials(url: str) -> tuple[str, str] | None:
+    """The username and password for a host that asks for them.
 
     `CI_DOCTOR_MATCHERS_TOKEN` is for the server running the job only: a pull request can
     edit the registry's location, and must not get the token sent elsewhere.
 
     Args:
         url: The URL that asked.
-        attempt: 1 the first time; a second means the answer was refused.
 
     Returns:
         A username and password, or None.
     """
-    if attempt > 1:
-        return None
     server = os.environ.get("CI_SERVER_URL") or os.environ.get("GITHUB_SERVER_URL")
     token = os.environ.get(TOKEN_ENV)
     if token and server and url.startswith(f"{server.rstrip('/')}/"):
-        return {
-            "username": "gitlab-ci-token",
-            "password": token,
-        }  # the name a GitLab job token needs; others take any
-    return _saved(url)
+        return "gitlab-ci-token", token  # the name a GitLab job token needs; others take any
+    return _saved(re.sub(r"/(info/refs\?.*|git-upload-pack)$", "", url))
 
 
-def _saved(url: str) -> dict[str, str] | None:
-    """The credentials the user's own git has for a URL, without prompting.
+def _saved(url: str) -> tuple[str, str] | None:
+    """The credentials the user's own git has for a repository, without prompting.
 
     Args:
-        url: The URL that asked.
+        url: The repository.
 
     Returns:
         A username and password, or None when git has none or isn't installed.
@@ -272,4 +375,4 @@ def _saved(url: str) -> dict[str, str] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     found = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
-    return found if {"username", "password"} <= found.keys() else None
+    return (found["username"], found["password"]) if {"username", "password"} <= found.keys() else None
