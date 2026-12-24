@@ -21,6 +21,7 @@ def repo(tmp_path, monkeypatch):
     config.write_text(
         f'[url "{tmp_path.as_uri()}/"]\n\tinsteadOf = https://git.test/\n'
         "[user]\n\tname = t\n\temail = t@example.test\n"
+        "[core]\n\tautocrlf = true\n"  # Git for Windows' default; the clone must not follow it
     )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     root = tmp_path / "repo"
@@ -34,7 +35,7 @@ def repo(tmp_path, monkeypatch):
         ["tag", "v1"],
         ["checkout", "--quiet", "main"],
     ):
-        subprocess.run(["git", *args], cwd=root, check=True)  # noqa: S607
+        subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=root, check=True)  # noqa: S607
 
 
 @pytest.mark.parametrize("ref", ["feat/x", "v1"])
