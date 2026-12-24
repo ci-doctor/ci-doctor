@@ -5,4 +5,4 @@
 
 #: The version of the event list a yes covers. Raise it when a new *kind* of data is sent:
 #: a yes saved by `telemetry on` names the version, so everyone is asked again.
-TELEMETRY_CONTRACT_VERSION = 1
+TELEMETRY_CONTRACT_VERSION = 2

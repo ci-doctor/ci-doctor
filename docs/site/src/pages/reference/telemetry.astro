@@ -17,6 +17,10 @@ const example = `{
     "$mcp_tool_name": "analyze_run",
     "$mcp_duration_ms": 1843.2,
     "$mcp_is_error": false,
+    "jobs": 3,
+    "jobs_unrecognised": 1,
+    "fired": ["pytest.summary", "ruff.check"],
+    "matchers_rev": "9f2c41d07ab3",
     "$mcp_client_name": "claude-code",
     "$mcp_client_version": "2.1.0",
     "$mcp_llm_model": "claude-opus-5-5",
@@ -30,7 +34,7 @@ const example = `{
     "$python_version": "3.13",
     "$os": "Linux",
     "$geoip_disable": true,
-    "contract": 1
+    "contract": 2
   }
 }`;
 
@@ -49,13 +53,14 @@ const brief = `{
     "custom_fired": 0,
     "evidence": "full",
     "evidence_tokens": 1200,
-    "contract": 1
+    "matchers_rev": "9f2c41d07ab3",
+    "contract": 2
   }
 }`;
 
 const config = `telemetry:
   enabled: true      # true, false, or unset (never asked: nothing is sent)
-  contract: 1        # the event list version the yes was for; telemetry on writes it`;
+  contract: 2        # the event list version the yes was for; telemetry on writes it`;
 ---
 
 <Base
@@ -79,7 +84,11 @@ const config = `telemetry:
     <ul>
         <li>which tool ran, how long it took, and whether it failed;</li>
         <li>your coding agent's name and version, and the model it reports;</li>
-        <li>the ci-doctor, Python, OS and MCP protocol versions.</li>
+        <li>the ci-doctor, Python, OS and MCP protocol versions;</li>
+        <li>
+            for <code>analyze_run</code>: how many failed jobs it returned, how many no
+            matcher recognised, and which official matchers fired in any of them.
+        </li>
     </ul>
     <p>
         A model is kept only when it belongs to a known family (Claude, GPT, Gemini, Qwen,
@@ -101,6 +110,10 @@ const config = `telemetry:
         <li>
             which official matchers fired, by name (at most 20); matchers from any other
             registry only as a count;
+        </li>
+        <li>
+            the version of the official matchers, as the start of their index's hash: the
+            same for everyone using them, and left out for any other registry;
         </li>
         <li>
             whether the excerpt was whole, cut by the budget, left out as a matrix

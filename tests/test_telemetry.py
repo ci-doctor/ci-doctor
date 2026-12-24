@@ -1,5 +1,6 @@
 """Telemetry (invariant #13): consent decides, and only the listed names leave."""
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -203,13 +204,74 @@ def test_each_failed_job_sends_a_brief_in_the_tool_calls_session(sent, tmp_path,
     }
     assert {k: props[k] for k in expected} == expected
     assert props["evidence_tokens"] > 0
+    assert "matchers_rev" not in props  # a private index's hash would say whose it is
+    call_props = call_event["properties"]
+    assert (call_props["jobs"], call_props["jobs_unrecognised"], call_props["fired"]) == (2, 0, [])
+    assert "matchers_rev" not in call_props
     assert "assert 1 == 2" not in json.dumps(events)
     assert not result.is_error
+
+
+@pytest.fixture
+def official(tmp_path, monkeypatch, fx_registry):
+    """A project whose matchers come from the public registry, served from a folder."""
+    from tests.test_mcp import _wire
+
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / ".ci-doctor.yml"
+    config.write_text(
+        yaml.safe_dump(
+            {"matchers": {"registries": {"official": str(fx_registry)}, "include": ["official/pytest"]}}
+        )
+    )
+    monkeypatch.setattr(service, "_is_official", lambda cfg: True)
+    _wire(monkeypatch, config, names="ab")
+    return config
+
+
+def test_each_tool_call_names_its_own_matchers(sent, official, fx_registry):
+    """Two `analyze_run` calls at once: each event has its own job count, the official ids and their version."""
+    server = build(ConfigFiles([], official))
+    flush = client.instrument(server)
+
+    async def calls():
+        async with Client(server) as mcp, anyio.create_task_group() as group:
+            group.start_soon(mcp.call_tool, "analyze_run", {"run_id": "42"})
+            group.start_soon(mcp.call_tool, "analyze_run", {"run_id": "42", "job_id": "b"})
+
+    anyio.run(calls)
+    flush()
+    events = [e["properties"] | {"event": e["event"]} for batch in sent for e in batch["batch"]]
+    calls_sent = [e for e in events if e["event"] == "$mcp_tool_call"]
+    assert sorted(e["jobs"] for e in calls_sent) == [1, 2]
+    assert [e["fired"] for e in calls_sent] == [["pytest"], ["pytest"]]  # once, though two jobs fired it
+    revision = hashlib.sha256((fx_registry / "index.yaml").read_bytes()).hexdigest()[:12]
+    reported = [e for e in events if e["event"] in ("$mcp_tool_call", "brief")]
+    assert {e["matchers_rev"] for e in reported} == {revision}
+    assert client._annotations == {}
+
+
+def test_a_failed_call_says_nothing_about_matchers(sent, official, monkeypatch):
+    """A call that fails is only an error: no job counts, no matchers."""
+    monkeypatch.setattr("ci_doctor.agent.server.diagnose_run", lambda *a, **k: 1 / 0)
+    server = build(ConfigFiles([], official))
+    flush = client.instrument(server)
+
+    async def call():
+        async with Client(server) as mcp:
+            await mcp.call_tool("analyze_run", {"run_id": "42"})
+
+    anyio.run(call)
+    flush()
+    [event] = [e for batch in sent for e in batch["batch"] if e["event"] == "$mcp_tool_call"]
+    assert event["properties"]["$mcp_is_error"] is True
+    assert not {"jobs", "jobs_unrecognised", "fired", "matchers_rev"} & set(event["properties"])
 
 
 def test_report_does_nothing_while_telemetry_is_off():
     """No instrumented server: the properties aren't even built."""
     client.report("brief", lambda: pytest.fail("built while off"))
+    client.annotate(1, lambda: pytest.fail("built while off"))
 
 
 @pytest.mark.parametrize(
