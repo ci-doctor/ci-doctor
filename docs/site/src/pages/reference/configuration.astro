@@ -369,7 +369,7 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
             >
             <tr
                 ><td><code>matchers.cache</code></td><td><code>true</code></td><td
-                    >Keep fetched files from <code>http(s)://</code> registries, stored
+                    >Keep fetched files from remote registries, stored
                     by the sha256 their index lists. A run revalidates each index (no
                     request at all while the server's <code>max-age</code> holds) and
                     fetches only files whose hash changed. Local registries are never
@@ -400,6 +400,11 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
                 ><td><code>https://</code> (<code>http://</code> works, with a
                     warning)</td
                 ><td><code>https://matchers.cidoc.dev/</code></td></tr
+            >
+            <tr
+                ><td><code>git+https://</code>, <a href={url("/reference/registry/#git")}>private
+                    repositories</a> included</td
+                ><td><code>git+https://github.com/acme/matchers@main</code></td></tr
             >
         </tbody>
     </table>
