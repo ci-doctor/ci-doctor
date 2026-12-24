@@ -93,10 +93,6 @@ def _config(environ: Mapping[str, str]) -> list[str]:
         helper = f"credential.{server}.helper"
         # A GitLab job token needs this username; other tokens work with any.
         answer = '!f() { echo username=gitlab-ci-token; echo "password=$CI_DOCTOR_MATCHERS_TOKEN"; }; f'
-        options += [
-            "-c",
-            f"{helper}=",
-            "-c",
-            f"{helper}={answer}",
-        ]  # the empty one drops the machine's helpers
+        options += ["-c", f"{helper}="]  # drops the machine's helpers, which would also store the token
+        options += ["-c", f"{helper}={answer}"]
     return options
