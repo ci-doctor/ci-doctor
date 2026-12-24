@@ -24,9 +24,11 @@ from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.models import INDEX
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators
-from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS, follow
+from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS, capped, follow
 
 TOKEN_ENV = "CI_DOCTOR_MATCHERS_TOKEN"  # noqa: S105 - a variable name
+#: ponytail: counts what is downloaded; a pack made to inflate enormously still can. It takes
+#: a hostile host that the config itself names, and costs that job its memory.
 DOWNLOAD_CAP = 64 * 1024 * 1024
 
 _LOCATION = re.compile(r"git\+https://[^/@#?\s]+/[^@#?\s]+(@[^@#?\s]+)?(#subdirectory=[^#?\s]+)?")
@@ -171,7 +173,7 @@ def _download(git: HttpGitClient, path: str, commit: str, folder: str) -> dict[s
         SetupError: If it isn't a commit.
     """
     store = MemoryObjectStore()
-    _fetch(git, path, store, [ObjectID(commit.encode())], only_names=True)
+    _fetch(git, path, store, [ObjectID(commit.encode())])
     target = peel_sha(store, ObjectID(commit.encode()))[1]
     if not isinstance(target, Commit):
         raise SetupError(f"{commit[:12]} is not a commit")
@@ -188,37 +190,25 @@ def _download(git: HttpGitClient, path: str, commit: str, folder: str) -> dict[s
     return {name: store[sha].as_raw_string() for name, sha in blobs.items()}
 
 
-def _fetch(
-    git: HttpGitClient,
-    path: str,
-    store: MemoryObjectStore,
-    wants: list[ObjectID],
-    *,
-    only_names: bool = False,
-) -> None:
-    """Fetch objects into the store.
+def _fetch(git: HttpGitClient, path: str, store: MemoryObjectStore, wants: list[ObjectID]) -> None:
+    """Fetch objects into the store: a commit with its trees but no file contents, or the blobs asked for.
 
     Args:
         git: The host's client.
         path: The repository.
         store: Where they go.
         wants: Their hashes.
-        only_names: Leave out the file contents. A server that can't sends them too.
     """
-    pack, commit, abort = store.add_pack()
-
-    try:
-        git.fetch_pack(
-            path.encode(),
-            lambda *_args, **_kwargs: wants,
-            ObjectStoreGraphWalker([], lambda _sha: []),
-            pack.write,
-            depth=1,
-            filter_spec=b"blob:none" if only_names else None,
-        )
-    except BaseException:
-        abort()
-        raise
+    pack, commit, _ = store.add_pack()
+    git.fetch_pack(
+        path.encode(),
+        lambda *_args, **_kwargs: wants,
+        ObjectStoreGraphWalker([], lambda _sha: []),
+        pack.write,
+        depth=1,
+        ref_prefix=[b"HEAD"],  # the wants are hashes, so don't list every branch and tag
+        filter_spec=b"blob:none",  # a server that can't filter sends the contents too
+    )
     commit()
 
 
@@ -257,7 +247,9 @@ class _Http:
         """
         self.headers = {"User-Agent": default_user_agent_string()}
         self._alias, self._client = alias, client
-        self._auth: dict[str, tuple[str, str]] = {}  # by origin, so no other host gets them
+        self._auth: dict[
+            tuple[str, str], tuple[str, str]
+        ] = {}  # by scheme and host, so no other host gets them
 
     def request(
         self,
@@ -286,7 +278,7 @@ class _Http:
         content = body if isinstance(body, bytes) else b"".join(body)
         host = urlsplit(url).hostname
         for _ in range(MAX_REDIRECTS + 2):  # and one 401
-            origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
+            origin = urlsplit(url)[:2]
             auth = self._auth.get(origin)
             try:
                 with self._client.stream(
@@ -301,37 +293,18 @@ class _Http:
                         raise Unreachable(f"{method} {url}: HTTP {resp.status_code}")
                     if resp.status_code == 401 and not auth and (found := _credentials(url)):
                         self._auth[origin] = found
-                    elif (
-                        method == "GET" and resp.has_redirect_location
-                    ):  # git redirects the first request only
+                    elif method == "GET" and resp.has_redirect_location:  # as git: never a POST
                         url = follow(self._alias, "git", url, resp, host)
                     else:
-                        return _Response(url, resp.status_code, resp.headers, _capped(resp))
+                        return _Response(
+                            url,
+                            resp.status_code,
+                            resp.headers,
+                            capped("the repository's answer", resp, DOWNLOAD_CAP),
+                        )
             except httpx.HTTPError as err:
                 raise Unreachable(f"{method} {url}: {str(err) or type(err).__name__}") from None
         raise SetupError(f"more than {MAX_REDIRECTS} redirects")
-
-
-def _capped(resp: httpx.Response) -> bytes:
-    """An answer's body, streamed under `DOWNLOAD_CAP`.
-
-    Args:
-        resp: The answer.
-
-    Returns:
-        The body.
-
-    Raises:
-        SetupError: If it is over the cap.
-    """
-    # ponytail: counts what is downloaded; a pack made to inflate enormously still can. It
-    # takes a hostile host that the config itself names, and costs that job its memory.
-    body = bytearray()
-    for chunk in resp.iter_bytes():
-        body += chunk
-        if len(body) > DOWNLOAD_CAP:
-            raise SetupError(f"the repository's answer is over the {DOWNLOAD_CAP}-byte cap")
-    return bytes(body)
 
 
 def _credentials(url: str) -> tuple[str, str] | None:

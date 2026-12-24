@@ -175,9 +175,26 @@ def _body(rel: str, resp: httpx.Response, cap: int) -> bytes:
         raise Unreachable(f"GET {rel}: HTTP {resp.status_code}")
     if resp.status_code != 200:
         raise SetupError(f"GET {rel}: HTTP {resp.status_code}")
+    return capped(rel, resp, cap)
+
+
+def capped(what: str, resp: httpx.Response, cap: int) -> bytes:
+    """A response's bytes, refused as soon as they pass a cap.
+
+    Args:
+        what: What is being read, for the message.
+        resp: The response.
+        cap: The most bytes accepted.
+
+    Returns:
+        The body.
+
+    Raises:
+        SetupError: If it is over `cap`.
+    """
     body = bytearray()
     for chunk in resp.iter_bytes():
         body += chunk
         if len(body) > cap:
-            raise SetupError(f"{rel} is over the {cap}-byte cap")
+            raise SetupError(f"{what} is over the {cap}-byte cap")
     return bytes(body)
