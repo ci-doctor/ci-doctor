@@ -123,14 +123,14 @@ const config = `matchers:
 
     <h2 id="git">A git repository</h2>
     <p>
-        <code>git+https://host/repo[@ref][#subdirectory=folder]</code> clones the
-        repository with the machine's <code>git</code>, from any host. The ref is a
-        branch or a tag. <code>python:*-slim</code> images have no <code>git</code>;
-        install it there.
+        <code>git+https://host/repo[@ref][#subdirectory=folder]</code> works with any git
+        host. The ref is a branch, a tag or a full commit hash. ci-doctor downloads only
+        the registry's YAML files, not the history or the rest of the repository, and
+        caches them until the ref moves. <code>git</code> need not be installed.
     </p>
     <p>For a private repository:</p>
     <ul>
-        <li><strong>On your machine</strong> there is nothing to set: git uses the credentials it already has.</li>
+        <li><strong>On your machine</strong> there is nothing to set: ci-doctor asks <code>git credential</code> for the ones you already have.</li>
         <li><strong>In GitHub Actions</strong>, set <code>CI_DOCTOR_MATCHERS_TOKEN</code> to a token with read-only Contents access to the registry's repository. The job's own <code>github.token</code> can't read another private one.</li>
         <li><strong>In GitLab CI</strong>, set <code>CI_DOCTOR_MATCHERS_TOKEN: $CI_JOB_TOKEN</code>, and add your project to the registry project's <a href="https://docs.gitlab.com/ci/jobs/ci_job_token/">job token allowlist</a>.</li>
     </ul>
