@@ -1,12 +1,15 @@
 """The MCP server and its tools, one per thing an agent can ask of ci-doctor."""
 
 import functools
+import itertools
+import logging
 from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 from string import Template
 from typing import Annotated, ParamSpec, TypeVar
 
+import anyio.from_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -15,6 +18,7 @@ from pydantic import BaseModel, Field
 from ci_doctor import __version__
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import load_config
+from ci_doctor.config.schemas import Config
 from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
@@ -22,7 +26,7 @@ from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.registry.resolve import load_with_revisions
 from ci_doctor.service import matchers
-from ci_doctor.service.analyze import diagnose_run
+from ci_doctor.service.analyze import Tell, diagnose_run
 from ci_doctor.service.brief import Brief
 from ci_doctor.service.runs import MAX_LIMIT, list_runs
 from ci_doctor.service.setup import validate
@@ -81,6 +85,31 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     return reported
 
 
+def _teller(ctx: Context, cfg: Config) -> Tell:
+    """Pass a tool's steps to the agent's harness as MCP progress, redacted (invariant #5).
+
+    Only a harness that asked for progress gets it. Call the result from a sync tool's own
+    thread, the one the SDK runs it in.
+
+    Args:
+        ctx: The running tool call.
+        cfg: The effective config, for its redaction rules.
+
+    Returns:
+        What takes one line per step.
+    """
+    steps = itertools.count(1)
+
+    def tell(step: str) -> None:
+        """Send one step."""
+        try:
+            anyio.from_thread.run(ctx.report_progress, next(steps), None, redact_text(step, cfg.redaction))
+        except Exception:  # noqa: BLE001 - an unsent step never costs the diagnosis
+            logging.getLogger(__name__).debug("progress not sent", exc_info=True)
+
+    return tell
+
+
 # Excerpt tokens for one analyze_run result, all jobs together. Coding agents save a large tool result
 # to a file instead of showing it (Claude Code: about 50,000 characters) and then spend their turns
 # parsing it; 7,000 tokens of excerpt plus the briefs' other fields aims to stay well under that
@@ -124,7 +153,7 @@ def build(files: ConfigFiles) -> MCPServer:
         .read_text(encoding=ENCODING),
     )
 
-    @server.tool(annotations=_READ_REMOTE)
+    @server.tool(title="Diagnose a CI run", annotations=_READ_REMOTE)
     @_reported
     def analyze_run(run_id: str, ctx: Context, job_id: str | None = None) -> list[Brief]:
         """Diagnose a failed CI run: one brief per failed job. Call once per run.
@@ -142,8 +171,10 @@ def build(files: ConfigFiles) -> MCPServer:
         Empty when the run has no failed job.
         """
         cfg = load_config(files.paths())
+        tell = _teller(ctx, cfg)
+        tell("Loading matchers")
         specs, revisions = load_with_revisions(cfg.matchers)
-        diagnoses = diagnose_run(run_id, cfg, specs, job_id, run_budget=RUN_BUDGET_TOKENS)
+        diagnoses = diagnose_run(run_id, cfg, specs, job_id, run_budget=RUN_BUDGET_TOKENS, tell=tell)
         telemetry.report("brief", lambda: [brief_event(d, cfg, revisions) for d in diagnoses])
         telemetry.annotate(ctx.request_id, lambda: call_properties(diagnoses, cfg, revisions))
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
@@ -161,7 +192,7 @@ def build(files: ConfigFiles) -> MCPServer:
             for i, d in enumerate(diagnoses)
         ]
 
-    @server.tool(name="list_runs", annotations=_READ_REMOTE)
+    @server.tool(name="list_runs", title="List CI runs", annotations=_READ_REMOTE)
     @_reported
     def list_runs_tool(
         status: Annotated[RunStatus | None, Field(description="Only runs in this state.")] = None,
@@ -185,7 +216,7 @@ def build(files: ConfigFiles) -> MCPServer:
         run_filter = RunFilter(status, branch, sha, actor, event, since, until, limit)
         return list_runs(load_config(files.paths()), run_filter)
 
-    @server.tool(annotations=_READ_REMOTE)
+    @server.tool(title="Search matchers", annotations=_READ_REMOTE)
     @_reported
     def search_matchers(term: str = "", registry: str | None = None) -> list[matchers.Hit]:
         """Find matchers and bundles by name, description or tag; an empty term lists everything.
@@ -196,7 +227,7 @@ def build(files: ConfigFiles) -> MCPServer:
         """
         return matchers.search(files.editable().matchers, term, registry)
 
-    @server.tool(annotations=_READ_REMOTE)
+    @server.tool(title="List selected matchers", annotations=_READ_REMOTE)
     @_reported
     def list_matchers() -> Selected:
         """Show the matchers the config selects now, and which bundle brought each one in.
@@ -206,7 +237,7 @@ def build(files: ConfigFiles) -> MCPServer:
         cfg = files.editable().matchers
         return Selected(included=matchers.included(cfg), excluded=cfg.exclude)
 
-    @server.tool(annotations=_READ_REMOTE)
+    @server.tool(title="Suggest matchers", annotations=_READ_REMOTE)
     @_reported
     def suggest_matchers() -> list[Suggestion]:
         """Suggest the matcher bundles this repo needs, judged by its file names.
@@ -218,7 +249,7 @@ def build(files: ConfigFiles) -> MCPServer:
         """
         return matchers.suggest(files.editable().matchers, Path.cwd())
 
-    @server.tool(annotations=_EDIT)
+    @server.tool(title="Add matchers", annotations=_EDIT)
     @_reported
     def add_matchers(refs: list[str]) -> Change:
         """Add matchers or bundles (`registry/name`) to `matchers.include` in the config file.
@@ -230,7 +261,7 @@ def build(files: ConfigFiles) -> MCPServer:
             file=str(files.target()), changed=result.added, skipped=result.skipped, note=result.note
         )
 
-    @server.tool(annotations=_EDIT)
+    @server.tool(title="Remove matchers", annotations=_EDIT)
     @_reported
     def remove_matchers(refs: list[str]) -> Change:
         """Remove entries from `matchers.include` in the config file.
@@ -239,7 +270,7 @@ def build(files: ConfigFiles) -> MCPServer:
         """
         return Change(file=str(files.target()), changed=matchers.remove(files, refs))
 
-    @server.tool(annotations=_READ_REMOTE)
+    @server.tool(title="Check ci-doctor setup", annotations=_READ_REMOTE)
     @_reported
     def check_setup() -> str:
         """Validate the config, load every selected matcher, and say whether the CI API token is set.

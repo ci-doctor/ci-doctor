@@ -465,3 +465,53 @@ def test_two_failures_behind_a_shared_preamble_are_not_twins(project, monkeypatc
     )
     a, b = _result(project, "analyze_run", run_id="42")
     assert b["same_failure_as"] is None and "test_connect" in b["excerpt"]
+
+
+def test_analyze_run_reports_its_steps_as_it_goes(project, monkeypatch):
+    """The harness hears each step, redacted, in order, whichever pool thread did the work."""
+    _wire(monkeypatch, project, names=["build", f"test {SECRET}"])
+    steps = []
+
+    async def heard(progress, total, message):
+        steps.append((progress, message))
+
+    async def call():
+        async with Client(build(ConfigFiles([], project))) as client:
+            return await client.call_tool("analyze_run", {"run_id": "42"}, progress_callback=heard)
+
+    assert not anyio.run(call).is_error
+    assert [n for n, _ in steps] == list(range(1, len(steps) + 1))
+    said = [message for _, message in steps]
+    assert said == [
+        "Loading matchers",
+        "Fetching run 42",
+        "2 of 2 jobs to explain; reading 2 log(s)",
+        "build: log read",
+        "test [REDACTED:glpat]: log read",
+        "build: failed in the script phase",
+        "test [REDACTED:glpat]: failed in the script phase",
+    ]
+
+
+def test_an_unsent_step_never_costs_the_diagnosis(project, monkeypatch):
+    """A harness that stops listening still gets its briefs."""
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("stream closed")
+
+    monkeypatch.setattr("mcp.server.mcpserver.Context.report_progress", broken)
+    _wire(monkeypatch, project, names="a")
+    assert len(_result(project, "analyze_run", run_id="42")) == 1
+
+
+def test_every_tool_has_a_title_and_hides_the_context():
+    """A harness shows the title; the SDK's context argument must not reach the agent's schema."""
+
+    async def tools():
+        async with Client(build(ConfigFiles([]))) as client:
+            return (await client.list_tools()).tools
+
+    listed = anyio.run(tools)
+    assert all(t.title for t in listed)
+    [analyze] = [t for t in listed if t.name == "analyze_run"]
+    assert set(analyze.input_schema["properties"]) == {"run_id", "job_id"}
