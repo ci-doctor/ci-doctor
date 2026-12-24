@@ -191,7 +191,10 @@ imports the MCP SDK.
   LLM; an MCP tool returns the input model. Neither asks which surface called it.
 - **A tool is a nested function in `build`**, its docstring the description the agent
   reads, its return annotation the output schema. Wrap it in `_reported` so a failure
-  comes back as a message, and give it the annotation that says whether it writes.
+  comes back as a message, and give it a `title` and the annotation that says whether it writes.
+- **A slow tool says what it is doing.** `analyze_run` passes `diagnose_run` a `tell`, and
+  `_teller` sends each step as an MCP progress notification, redacted. Call `tell` from the
+  tool's own thread, never from a pool worker. Whether steps are shown is up to the harness.
 - **Finding a run is MCP only.** `list_runs` calls `service/runs.py`, which checks
   the filter and redacts the titles; there is no CLI command for it. The filter is in
   neutral words (`RunStatus`, `RunEvent` in `core/models.py`); each adapter turns it into
@@ -626,11 +629,9 @@ publishes the next release candidate. Only the rc counter moves:
 ```
 
 The stages so far: alphas `0.0.1a1` to `0.0.1a21`, betas from 2026-11-20 to `0.0.1b3`
-(E16, the last one), then release candidates. The first release after the last beta
-opens the cycle with `uv version --bump major --bump rc` (`0.0.1b3` → `1.0.0rc1`); every
-one after runs `uv version --bump rc`. Until 1.0.0 the alpha-era rules still hold: no
-back-compat or aliases for breaking changes, and matcher format changes go into schema 1
-(invariant #11).
+(E16, the last one), then release candidates from `1.0.0rc1`. Every release runs
+`uv version --bump rc`. Until 1.0.0 the alpha-era rules still hold: no back-compat or
+aliases for breaking changes, and matcher format changes go into schema 1 (invariant #11).
 
 `.github/workflows/release.yml` does the whole thing, ordered so that a failure before
 the push leaves nothing public: the bump in the working tree, `uv build`,

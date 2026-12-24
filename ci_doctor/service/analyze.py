@@ -11,7 +11,7 @@ pure and provider-neutral (invariant #2). This is the layer that knows both.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple, TypeVar
@@ -33,6 +33,10 @@ from ci_doctor.service.logs import WHOLE_LOG_BYTES, read_job_log
 log = logging.getLogger("ci_doctor.service.analyze")
 
 _R = TypeVar("_R")
+
+#: Takes one line about the step under way, for a reader who is waiting. Not redacted: the receiver
+#: scrubs it before showing it (invariant #5). Always called from the caller's own thread.
+Tell = Callable[[str], None]
 
 
 class Diagnosis(NamedTuple):
@@ -176,13 +180,20 @@ def _ordered(jobs: list[Job]) -> list[Job]:
     return sorted(jobs, key=lambda j: (j.status == "cancelled", j.started_at is not None, j.started_at or ""))
 
 
-def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvider, list[Job]]:
+def _silent(_: str) -> None:
+    """The default `Tell`: nobody is waiting for steps."""
+
+
+def _fetch(
+    run_id: str, cfg: Config, job_id: str | None, tell: Tell = _silent
+) -> tuple[Run, CIProvider, list[Job]]:
     """Fetch a run and the logs of its failed jobs.
 
     Args:
         run_id: The provider's run/pipeline id.
         cfg: The effective config.
         job_id: Restrict to a single job id, or None for all failed ones.
+        tell: Told each step as it starts or ends.
 
     Returns:
         A ``(run, provider, jobs)`` tuple, the jobs in pipeline order with logs attached.
@@ -191,12 +202,15 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
 
     provider = make_ci_provider(cfg)
     segmenter = make_segmenter(cfg)
+    tell(f"Fetching run {run_id}")
     run = provider.fetch_run(run_id)
     jobs = select_failed_jobs(run.jobs, cfg.analysis.include_allowed_failures)
     if job_id is not None:
         jobs = [j for j in jobs if j.id == job_id]
     selected = _ordered(jobs)[: cfg.analysis.max_jobs_analyzed]
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
+    if selected:
+        tell(f"{len(jobs)} of {len(run.jobs)} jobs to explain; reading {len(selected)} log(s)")
     # One download for every log the CI system can serve together (optional on the port); worth it
     # for two jobs or more. A log too big to hold whole is left to `read_job_log`, which reads its tail.
     together = provider.fetch_run_logs(run, selected, WHOLE_LOG_BYTES) if len(selected) > 1 else {}
@@ -216,12 +230,22 @@ def _fetch(run_id: str, cfg: Config, job_id: str | None) -> tuple[Run, CIProvide
             job.log_error = str(exc)
 
     # The rest one per job, `analysis.max_parallel_jobs` at a time: the client is thread-safe.
-    _each(selected, cfg, read)
+    _each(
+        selected,
+        cfg,
+        read,
+        lambda job, _: tell(f"{job.name}: log {'unavailable' if job.log_error else 'read'}"),
+    )
     return run, provider, selected
 
 
 def diagnose_run(
-    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None, run_budget: int | None = None
+    run_id: str,
+    cfg: Config,
+    matchers: list[Spec],
+    job_id: str | None = None,
+    run_budget: int | None = None,
+    tell: Tell = _silent,
 ) -> list[Diagnosis]:
     """Fetch a run from the provider and diagnose its failed jobs. No model is called.
 
@@ -233,13 +257,22 @@ def diagnose_run(
         run_budget: Excerpt tokens for all the jobs together, for a reader that sees every
             brief at once; matrix duplicates lose their excerpt first (see `fit.fit_run`).
             None budgets each job on its own.
+        tell: Told each step as it starts or ends.
 
     Returns:
         One diagnosis per failed job, in pipeline order; empty when none failed.
     """
-    run, _, jobs = _fetch(run_id, cfg, job_id)
+    run, _, jobs = _fetch(run_id, cfg, job_id, tell)
     plan = compile_plan(matchers, cfg.matchers.exclude)
-    diagnoses = _each(jobs, cfg, lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs))
+    diagnoses = _each(
+        jobs,
+        cfg,
+        lambda job: diagnose_job(job, cfg, plan, run_jobs=run.jobs),
+        lambda job, d: tell(
+            f"{job.name}: {'cancelled' if job.status == 'cancelled' else 'failed'}"
+            f" in the {d.attribution.phase} phase"
+        ),
+    )
     if run_budget is None:
         return diagnoses
     return fit_run(diagnoses, cfg, plan, run.jobs, run_budget)
@@ -264,7 +297,12 @@ def analyze_run(
     return run, provider, _analyze(jobs, cfg, matchers, run_jobs=run.jobs)
 
 
-def _each(jobs: list[Job], cfg: Config, step: Callable[[Job], _R]) -> list[_R]:
+def _each(
+    jobs: list[Job],
+    cfg: Config,
+    step: Callable[[Job], _R],
+    done: Callable[[Job, _R], None] = lambda job, result: None,
+) -> list[_R]:
     """Run one step over every job, concurrently when the config allows it.
 
     Order is preserved regardless of which job finishes first — the reader expects
@@ -274,18 +312,28 @@ def _each(jobs: list[Job], cfg: Config, step: Callable[[Job], _R]) -> list[_R]:
         jobs: The selected jobs, logs already attached.
         cfg: The effective config; `analysis.max_parallel_jobs` sets the width.
         step: What to do with one job.
+        done: Called with each job and its result, in order, from the calling thread.
 
     Returns:
         One result per job, in the order given.
     """
     workers = min(cfg.analysis.max_parallel_jobs, len(jobs))
+
+    def collect(finished: Iterable[_R]) -> list[_R]:
+        """Report each result as it arrives."""
+        results = []
+        for job, result in zip(jobs, finished, strict=True):
+            done(job, result)
+            results.append(result)
+        return results
+
     if workers <= 1:
-        return [step(job) for job in jobs]
+        return collect(map(step, jobs))
     log.debug(f"analyzing {len(jobs)} job(s) across {workers} workers")
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ci-doctor") as pool:
         # `map` yields in submission order, so the report reads chronologically even
         # though the jobs finished in whatever order the endpoint answered them.
-        return list(pool.map(step, jobs))
+        return collect(pool.map(step, jobs))
 
 
 def _analyze(

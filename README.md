@@ -204,6 +204,10 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 | `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 
+While `analyze_run` works it reports each step (fetching the run, reading logs, the phase each job
+failed in) as MCP progress; whether you see it is up to your agent. In Claude Code, `Ctrl+O` expands
+the folded tool calls.
+
 Ask the agent to "pick ci-doctor matchers for this project": it reads the repository,
 searches the registries and adds what fits. Only the two edit tools write anything, and
 only the `matchers:` block; the CI system and the repository are never touched.
@@ -303,7 +307,7 @@ deterministic report instead of failing.
 Off until you say yes. With your consent, the MCP server sends anonymous usage events:
 which tool ran, how long it took and whether it failed, your coding agent's name,
 version and model, and for each failed job analyzed, how well ci-doctor recognised it
-(which official matchers fired, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
+(which official matchers fired and their version, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
 never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
 `.ci-doctor.yml` can say no for everyone, but only you can say yes:
 

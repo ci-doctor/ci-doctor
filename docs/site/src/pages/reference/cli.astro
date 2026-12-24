@@ -277,6 +277,11 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         cancelled after another job failed, keeps its verdict but not its excerpt.
     </p>
     <p>
+        While it works, <code>analyze_run</code> reports each step (loading matchers,
+        fetching the run, reading each log, the phase each job failed in) as MCP progress,
+        redacted. Whether the steps show is up to the agent's app.
+    </p>
+    <p>
         <code>ci-doctor agent install</code> connects it to Claude Code, Cursor, Codex CLI,
         opencode, Hermes Agent, Gemini CLI, Antigravity, Kiro and pi (which needs its
         <code>pi-mcp-adapter</code> extension for MCP). For each it writes the MCP
