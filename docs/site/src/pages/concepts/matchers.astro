@@ -190,8 +190,7 @@ ci-doctor matchers examine official/ruff ./job.log --framing gitlab`;
 
     <h2>The cache</h2>
     <p>
-        Files from an <code>http(s)://</code>, <code>github://</code> or
-        <code>gitlab://</code> registry are kept in a local cache,
+        Files from an <code>http(s)://</code> or <code>git+https://</code> registry are kept in a local cache,
         stored by the <code>sha256</code> their index lists. A run revalidates each
         index with a conditional request (none at all while the server's
         <code>max-age</code> holds; GitHub Pages sends 10 minutes) and fetches only

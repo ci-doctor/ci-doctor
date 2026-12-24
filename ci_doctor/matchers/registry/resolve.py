@@ -31,7 +31,6 @@ from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import DETECT, INDEX, MAX_BUNDLE_DEPTH, Bundle, Detect, Index, Ref
 from ci_doctor.matchers.registry.cache import Cache, ago
 from ci_doctor.matchers.registry.transports import Unreachable, decode, redact, transport_for
-from ci_doctor.matchers.registry.transports.forge import authorize
 from ci_doctor.matchers.validate import bundle_from, matcher_from, parse_yaml
 
 log = logging.getLogger("ci_doctor.matchers.registry")
@@ -69,7 +68,7 @@ def registry_dir(alias: str, value: str) -> str:
 
     Returns:
         The location its transport reads from: an `http(s)://` URL ending in `/`,
-        a `github://` or `gitlab://` location, or a local directory path.
+        a `git+https://` location, or a local directory path.
 
     Raises:
         SetupError: On a location naming the index file, or one no transport accepts.
@@ -276,7 +275,7 @@ def session(cfg: MatchersConfig, client: httpx.Client | None = None) -> Generato
     """The caller's HTTP client, or a fresh one closed afterwards.
 
     Args:
-        cfg: The `matchers:` block, for its timeout, how many fetches run at once and the git hosts' tokens.
+        cfg: The `matchers:` block, for its timeout and how many fetches run at once.
         client: A client to reuse (tests pass one over `httpx.MockTransport`).
 
     Yields:
@@ -286,8 +285,7 @@ def session(cfg: MatchersConfig, client: httpx.Client | None = None) -> Generato
         yield client
         return
     limits = httpx.Limits(max_connections=max(cfg.fetch_workers, 10))
-    hooks = {"request": [authorize(cfg)]}
-    with httpx.Client(timeout=cfg.timeout_seconds, limits=limits, event_hooks=hooks) as fresh:
+    with httpx.Client(timeout=cfg.timeout_seconds, limits=limits) as fresh:
         yield fresh
 
 
