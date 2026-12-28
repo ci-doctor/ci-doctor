@@ -21,6 +21,8 @@ dependencies = [
     "questionary>=2.1",  # `agent install`'s inline prompts; imported only when a command asks
     "rich>=13",  # every terminal print; typer brings it too, but cli/ uses it directly
     "posthog>=8.17,<9",  # telemetry/client.py, imported only once someone has said yes
+    "dulwich>=1.2",  # `git+https://` registries: reads single files, with no git and no clone
+    "urllib3>=2.2",  # the HTTP client dulwich takes; transports/git.py sets its redirects and proxy
 ]
 classifiers = [
     "License :: OSI Approved :: MIT License",

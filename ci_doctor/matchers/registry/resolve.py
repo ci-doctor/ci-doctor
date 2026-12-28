@@ -1,7 +1,7 @@
 """The user's side of a registry: resolving `matchers.include` and loading what it selects.
 
 Every `analyze` resolves `matchers.include` against the registries' indexes and
-fetches what it selected. An http(s) registry goes through the cache (`cache.py`):
+fetches what it selected. A remote registry goes through the cache (`cache.py`):
 its index is revalidated, and only files whose hash changed are fetched.
 What comes back is someone else's file, so every fetch is bounded (scheme,
 redirects, size, path containment, in `transports/`), every matcher and bundle

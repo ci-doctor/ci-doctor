@@ -100,6 +100,7 @@ def configure_logging(level: str | None, *, colour: bool = True) -> None:
     )
     logging.basicConfig(level=logging.INFO, format="%(message)s", force=True, handlers=[handler])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per registry file fetched
+    logging.getLogger("urllib3").setLevel(logging.WARNING)  # one INFO line per git redirect
     LOG_CONSOLE.no_color = not colour or "NO_COLOR" in os.environ
     name = (level or os.environ.get("CI_DOCTOR_LOG_LEVEL") or "info").upper()
     logging.getLogger("ci_doctor").setLevel(logging.getLevelNamesMapping().get(name, logging.INFO))

@@ -2,8 +2,8 @@
 
 Matchers and bundles are stored by the sha256 their index lists (`blobs/sha256/ab/abcd…`):
 a file whose hash is unchanged is never fetched again, from any registry, and a
-blob is trusted because its name is its hash. Each http(s) registry's `index.yaml`
-is kept with its HTTP validators and how long the server
+blob is trusted because its name is its hash. Each remote registry's `index.yaml`
+is kept with its validators and how long the server
 said it stays fresh, so it is reused without a request while fresh and
 revalidated with a conditional GET after that. Local registries aren't cached: reading them is already a disk read.
 
