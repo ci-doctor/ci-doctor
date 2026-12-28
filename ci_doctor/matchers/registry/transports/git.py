@@ -88,11 +88,11 @@ class GitTransport(Transport):
         """
         url = urlsplit(location.removeprefix("git+"))
         path, _, ref = url.path.partition("@")
-        git = _connect(url.netloc, client.timeout.read)
         try:
             with _LOCK:
                 commit, files = _SNAPSHOTS.get(location, ("", {}))
                 if rel == INDEX or not commit:
+                    git = _connect(url.netloc, client.timeout.read)
                     head = _resolve(git, path, ref)
                     if head != commit:
                         _SNAPSHOTS.pop(location, None)
@@ -106,10 +106,11 @@ class GitTransport(Transport):
             raise
         except (NotGitRepository, HTTPUnauthorized):
             raise SetupError(
-                f"no such repository, or it is private and {TOKEN_ENV} is not set for {url.netloc}"
+                f"no such repository, or it is private and {TOKEN_ENV} is missing or not accepted for {url.netloc}"
             ) from None
         except Exception as err:  # noqa: BLE001 - dulwich has no one type for an answer it can't read
-            outage = isinstance(err.__cause__, urllib3.exceptions.HTTPError)
+            cause = err.__cause__
+            outage = isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError)
             raise (Unreachable if outage else SetupError)(f"git: {str(err) or type(err).__name__}") from None
         if rel not in files:
             raise SetupError(f"{rel} is not in the repository at {commit[:12]}")
@@ -129,22 +130,23 @@ def _connect(host: str, timeout: float | None) -> HttpGitClient:
         The client. dulwich sends the token to `host` only, not where it redirects.
     """
     retries = urllib3.Retry(
-        total=None,
+        total=MAX_REDIRECTS,
         connect=0,
         read=0,
         other=0,
         status=0,
-        redirect=MAX_REDIRECTS,
         status_forcelist=range(500, 600),  # raises, like any other outage
+        allowed_methods=None,  # on a POST too
         respect_retry_after_header=False,  # it may ask for hours
     )
     headers = {"User-Agent": default_user_agent_string()}
-    proxy = None if proxy_bypass(host) else getproxies().get("https")
-    pool = (
-        urllib3.ProxyManager(proxy, headers=headers, retries=retries)
-        if proxy
-        else urllib3.PoolManager(headers=headers, retries=retries)
-    )
+    proxies = {} if proxy_bypass(host) else getproxies()
+    if address := proxies.get("https") or proxies.get("all"):
+        proxy = httpx.Proxy(address if "://" in address else f"http://{address}")
+        auth = urllib3.make_headers(proxy_basic_auth=":".join(proxy.auth)) if proxy.auth else None
+        pool = urllib3.ProxyManager(str(proxy.url), proxy_headers=auth, headers=headers, retries=retries)
+    else:
+        pool = urllib3.PoolManager(headers=headers, retries=retries)
     pool.key_fn_by_scheme = {"https": pool.key_fn_by_scheme["https"]}  # refuses a redirect to http
     token = _token(host)
     username = "gitlab-ci-token" if token else None  # what a GitLab job token needs; others take any
@@ -238,9 +240,14 @@ def _fetch(git: HttpGitClient, path: str, store: MemoryObjectStore, wants: list[
         wants: Their hashes.
 
     Raises:
-        SetupError: If the answer is over `PACK_CAP`.
+        SetupError: If the answer is over `PACK_CAP`, or the host only serves a repository's files.
     """
     pack, commit, _ = store.add_pack()
+
+    def want(*_args: object, **_kwargs: object) -> list[ObjectID]:
+        if git.dumb:  # dulwich would download the whole history, past `PACK_CAP`
+            raise SetupError("the host serves the repository as plain files, not over git's protocol")
+        return wants
 
     def write(data: bytes) -> int:
         if pack.tell() + len(data) > PACK_CAP:
@@ -249,7 +256,7 @@ def _fetch(git: HttpGitClient, path: str, store: MemoryObjectStore, wants: list[
 
     git.fetch_pack(
         path,
-        lambda *_args, **_kwargs: wants,
+        want,
         ObjectStoreGraphWalker([], lambda _sha: []),
         write,
         depth=1,
