@@ -29,7 +29,7 @@ which `release.yml` uses, opens the release PRs and pushes the tags.
 | Event | Workflows |
 |---|---|
 | PR into `master` | `ci` · `conventions` · `security` · `release-gate` |
-| push to `master` | `ci` · `security`, then `release` when `ci` finishes |
+| push to `master` | `ci` · `security`, then `release` once `all-green` passed |
 | a stable release | `docs` |
 | weekly cron | `security` |
 
@@ -109,9 +109,9 @@ These three stay on PRs because they are cheap and name the PR that broke packag
 
 ## `release.yml`
 
-The process is [GUIDELINES §8](../GUIDELINES.md#8-releases); this is how it runs. It starts when
-`ci` finishes on `master`, and does nothing unless `all-green` passed on that commit. The run's own
-result is not enough: it is red when GitHub had no Mac.
+The process is [GUIDELINES §8](../GUIDELINES.md#8-releases); this is how it runs. The last job of
+`ci` starts it for each `master` commit whose `all-green` passed. Started by hand, it checks the
+same: a commit that is not on `master`, or didn't pass, is refused.
 
 1. **`publish`.** `scripts/release_plan.py` reads the version in `pyproject.toml`. If it has no
    GitHub Release yet, a release PR was just merged, so it is published: build → tag → PyPI →
@@ -132,9 +132,9 @@ merged, an old promote PR conflicts until the bot updates it.
 GitHub App. It also opens the PRs: CI would not start by itself on PRs opened with `GITHUB_TOKEN`.
 It needs *contents* and *pull requests*, read and write.
 
-**The trigger.** PyPI refuses Trusted Publishing from `pull_request_target` and `issue_comment`, and
-says [the list may grow](https://docs.pypi.org/trusted-publishers/troubleshooting/). If it ever
-includes `workflow_run`, start on push and wait for `all-green` instead.
+**The trigger.** `ci.yml` starts this workflow, instead of `workflow_run` watching for `ci` to
+finish: that trigger also reacts to runs from forks, and PyPI may
+[stop trusting it](https://docs.pypi.org/trusted-publishers/troubleshooting/).
 
 **Caching is off here.** A restored cache is writable by any branch's workflow; in a job that
 publishes, that trades a few seconds for a wider supply chain.

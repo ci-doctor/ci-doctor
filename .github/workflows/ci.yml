@@ -183,3 +183,16 @@ jobs:
           echo "$NEEDS" | jq -e 'to_entries | all(
             .value.result == "success" or .value.result == "skipped"
             or (.key == "test-macos" and .value.result == "abandoned"))' >/dev/null
+
+  # Re-running a job re-runs this one too, so a Mac that was missing can be retried.
+  release:
+    # always(): otherwise a job skipped or left without a Mac further up skips this one.
+    if: always() && needs.all-green.result == 'success' && github.event_name == 'push'
+    needs: all-green
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write   # start release.yml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref master -f sha="$GITHUB_SHA"

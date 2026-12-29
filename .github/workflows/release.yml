@@ -4,11 +4,12 @@ name: release
 # releases: the next release candidate, and the last candidate as stable. See GUIDELINES.md §8.
 # Safe to re-run: a version is done only when its GitHub Release exists, which is the last step.
 on:
-  # Safe: only pushes to this repo's master count (the job's `if`); a fork's PR run is ignored.
-  workflow_run:  # zizmor: ignore[dangerous-triggers]
-    workflows: [ci]
-    types: [completed]
-    branches: [master]
+  # ci.yml's last job starts it, for each master commit that passed.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The master commit to release from. Empty means the latest.
+        type: string
 
 concurrency:
   group: release
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.event.workflow_run.event == 'push'
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the GitHub Release and upload its assets
@@ -27,37 +28,33 @@ jobs:
       id-token: write       # PyPI Trusted Publishing (OIDC)
       attestations: write   # build provenance for the distributions
     outputs:
-      green: ${{ steps.ci.outputs.green }}
       docs: ${{ steps.release.outputs.docs }}
     env:
       GH_TOKEN: ${{ github.token }}
-      SHA: ${{ github.event.workflow_run.head_sha }}
+      SHA: ${{ inputs.sha || github.sha }}
     steps:
-      # The run as a whole is red when GitHub had no Mac; `all-green` is the verdict.
-      - name: Did this commit pass CI?
-        id: ci
+      # ci.yml starts this only for such a commit; checked here too, for a run started by hand.
+      - name: Is this commit on master, and did it pass CI?
         run: |
+          place=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...master" --jq .status)
           verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=all-green" \
             --jq '.check_runs[0].conclusion')
-          echo "all-green: $verdict"
-          [[ "$verdict" != success ]] || echo "green=true" >> "$GITHUB_OUTPUT"
+          echo "master, compared to $SHA: $place. all-green: $verdict"
+          [[ "$place" == ahead || "$place" == identical ]] && [[ "$verdict" == success ]]
 
       - uses: actions/checkout@v7
-        if: steps.ci.outputs.green
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ inputs.sha || github.sha }}
           fetch-depth: 0               # the plan reads every commit since the last stable tag
           persist-credentials: false   # the tag push authenticates as the release App
 
       # No cache: this job publishes, and a restored cache is writable by any branch's workflow.
       - uses: astral-sh/setup-uv@v10.4.2
-        if: steps.ci.outputs.green
         with:
           enable-cache: false
 
       - name: Is there a version to publish?
         id: plan
-        if: steps.ci.outputs.green
         run: |
           plan="$RUNNER_TEMP/plan.txt"   # not in the checkout: the sdist would pack it
           uv run --locked python scripts/release_plan.py > "$plan"
@@ -185,7 +182,6 @@ jobs:
   # candidate is merged, an old promote PR conflicts until this job updates it.
   pull-requests:
     needs: publish
-    if: needs.publish.outputs.green
     runs-on: ubuntu-latest
     permissions:
       contents: read
