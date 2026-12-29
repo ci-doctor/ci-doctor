@@ -26,10 +26,14 @@ def _classifier_versions() -> list[str]:
     return [m.group(1) for m in found if m]
 
 
+def _ci_jobs() -> dict:
+    """The jobs in ci.yml."""
+    return yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+
+
 def _ci_matrix_versions() -> list[str]:
     """The versions the `test` job in ci.yml actually runs."""
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    return list(workflow["jobs"]["test"]["strategy"]["matrix"]["python-version"])
+    return list(_ci_jobs()["test"]["strategy"]["matrix"]["python-version"])
 
 
 def _mise_task_versions() -> list[str]:
@@ -44,6 +48,14 @@ def _mise_task_versions() -> list[str]:
 def test_ci_matrix_matches_the_classifiers():
     """A version claimed on PyPI is a version CI has to prove."""
     assert _ci_matrix_versions() == _classifier_versions()
+
+
+def test_macos_runs_the_newest_claimed_version():
+    """The one macOS job runs the version least proven elsewhere."""
+    steps = _ci_jobs()["test-macos"]["steps"]
+    pinned = [s["with"]["python-version"] for s in steps if "python-version" in s.get("with", {})]
+    newest = max(_classifier_versions(), key=lambda v: tuple(int(p) for p in v.split(".")))
+    assert pinned == [newest]
 
 
 def test_mise_task_matches_the_ci_matrix():

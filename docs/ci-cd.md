@@ -39,16 +39,18 @@ requires it.
 
 It also runs on every push to `master`. "Branch must be up to date" is off, so what lands
 can differ from what the PR tested; the push run checks the result and is the baseline
-Sonar compares PRs against.
+Sonar compares PRs against. Each master commit runs to the end; on a PR, a new commit cancels
+the older run.
 
 | Job | Does | Notes |
 |---|---|---|
-| `test` | `pytest --cov` on Python 3.11–3.14 | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
+| `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
+| `test-macos` | `pytest` on macOS, newest Python only | One job, because GitHub is short of Macs. A failure blocks the merge. When no Mac turns up, GitHub gives up after about 15 minutes, reports the job as `abandoned`, and `all-green` lets it through. |
 | `lint` | `ruff check` (incl. `S`), `ruff format --check`, markdown formatting, `ty` | `ty` runs over `ci_doctor` only: a type error in the shipped package is what reaches a user. |
 | `docs` | `npm run build` of the site | Build only. Publishing is `docs.yml`, so a PR cannot touch what is live. |
 | `leaks` | `gitleaks` over the PR's whole history | `fetch-depth: 0` — a secret added and then removed is still a leak. |
 | `sonar` | SonarQube Cloud analysis via `sonarqube-scan-action`, with the coverage from `test`; configured by `sonar-project.properties` | Skipped on fork PRs, which get no secrets; `all-green` counts a skip as a pass. Dependabot PRs read `SONAR_TOKEN` from the Dependabot secrets. Its quality gate is informational for now. |
-| `all-green` | Fails unless every job above succeeded or was skipped | `if: always()`, so a failed or cancelled job turns it red instead of leaving it pending. |
+| `all-green` | Fails unless every job above succeeded or was skipped; `test-macos` may also be `abandoned` (no Mac was free) | `if: always()`, so a failed or cancelled job turns it red instead of leaving it pending. |
 
 ## `conventions.yml`
 
