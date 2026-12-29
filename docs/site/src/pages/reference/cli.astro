@@ -141,6 +141,10 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
             <code>matchers suggest</code> finds. They are written to
             <code>./.ci-doctor.yml</code>, or to the <code>--write-to</code> file.
         </li>
+        <li>
+            only when the official registry can't be read: the address of your own copy,
+            see <a href={url("/cicd/local/")}>Local &amp; air-gapped</a>.
+        </li>
     </ul>
     <p>
         It's not asked when the repo already picked its matchers. Then comes the

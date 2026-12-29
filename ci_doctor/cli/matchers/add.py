@@ -72,6 +72,8 @@ class AddCommand(Command):
     def ask(target: ConfigFiles) -> list[str]:
         """Frame steps: list every bundle not included yet, this repo's ticked; add what stays ticked.
 
+        Registries that serve no bundle at all have their matchers listed instead.
+
         The caller draws the intro and outro, so `init` can run this step inside its own frame.
 
         Args:
@@ -86,10 +88,12 @@ class AddCommand(Command):
         cfg = target.editable().matchers
         with spinner("Looking at this repo's files"):
             found = suggest(cfg, Path())
+            hits = search(cfg, "")
+            kind = "bundle" if any(h.kind == "bundle" for h in hits) else "matcher"
             served = {
                 h.name: h
-                for h in search(cfg, "")
-                if h.kind == "bundle" and _short(h.name) != "all" and h.name not in cfg.include
+                for h in hits
+                if h.kind == kind and _short(h.name) != "all" and h.name not in cfg.include
             }
         why = {s.bundle: s.why for s in found if s.bundle in served}
         rows = [*why, *(name for name in served if name not in why)]

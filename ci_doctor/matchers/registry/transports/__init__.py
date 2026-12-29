@@ -9,7 +9,9 @@ A transport raises a bare `SetupError(cause)`; `registry.py` wraps it once with 
 registry's alias and location, so every loading error has the same shape.
 """
 
+import os
 import re
+import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -20,6 +22,7 @@ import httpx
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.tls import tls_verify
 
 #: Transport name -> its class.
 TRANSPORTS: dict[str, str] = {
@@ -116,6 +119,21 @@ class Transport(ABC):
         Raises:
             SetupError: If it can't be read, is over `cap`, or leaves the registry.
         """
+
+
+def trust() -> ssl.SSLContext | bool:
+    """What a registry's certificate is checked against, for httpx's `verify=`.
+
+    Returns:
+        A context trusting `REQUESTS_CA_BUNDLE` or `CURL_CA_BUNDLE`; True when neither is set.
+
+    Raises:
+        SetupError: If the file it names cannot be read.
+    """
+    try:
+        return tls_verify(None, True, os.environ)
+    except ValueError as err:
+        raise SetupError(str(err)) from None
 
 
 def redact(text: str) -> str:

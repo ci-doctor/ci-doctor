@@ -3,6 +3,7 @@
 Runs on `FakeApi`, so nothing touches the network, and `sleep` records waits instead of waiting.
 """
 
+import contextlib
 import ssl
 
 import certifi
@@ -10,7 +11,13 @@ import httpx
 import pytest
 
 from ci_doctor.config.schemas._api import ApiLimits
-from ci_doctor.providers.api_client import ApiClient, ApiError, tls_verify
+from ci_doctor.config.schemas.matchers import MatchersConfig
+from ci_doctor.errors import SetupError
+from ci_doctor.lib.tls import tls_verify
+from ci_doctor.matchers.registry import transports
+from ci_doctor.matchers.registry.resolve import session
+from ci_doctor.matchers.registry.transports import git
+from ci_doctor.providers.api_client import ApiClient, ApiError
 from tests.support import FakeApi, json_reply
 
 BASE = "https://git.example.com/api/v4"
@@ -338,6 +345,25 @@ def test_a_configured_ca_bundle_is_trusted():
 def test_requests_ca_bundle_is_still_honoured():
     """`REQUESTS_CA_BUNDLE` is honoured, as the docs say."""
     assert isinstance(tls_verify(None, True, {"REQUESTS_CA_BUNDLE": certifi.where()}), ssl.SSLContext)
+
+
+def test_registries_trust_requests_ca_bundle_too(monkeypatch, tmp_path):
+    """Over HTTPS and over git: the same context, and a file that can't be read is a setup error."""
+    monkeypatch.delenv("CURL_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
+    assert transports.trust() is True
+    seen = {}
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", certifi.where())
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: seen.update(kwargs) or contextlib.nullcontext())
+    with session(MatchersConfig()):
+        assert isinstance(seen["verify"], ssl.SSLContext)
+    for proxies in ({}, {"https": "http://proxy.test:3128"}):
+        monkeypatch.setattr(git, "getproxies", lambda found=proxies: found)
+        pool = git._connect("git.test", 1).pool_manager
+        assert isinstance(pool.connection_pool_kw["ssl_context"], ssl.SSLContext)
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(tmp_path / "gone.pem"))
+    with pytest.raises(SetupError, match="gone.pem cannot be read"):
+        transports.trust()
 
 
 def test_an_unreadable_ca_bundle_fails_naming_it(tmp_path):

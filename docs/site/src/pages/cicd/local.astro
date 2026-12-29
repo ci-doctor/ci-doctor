@@ -17,9 +17,11 @@ pip wheel ci-doctorr -w ./wheels
 pip install --no-index --find-links ./wheels ci-doctorr`;
 
 const localRegistry = `# Where there IS internet:
-git clone https://github.com/ci-doctor/matchers.git
+ci-doctor registry mirror official matchers
 
-# Inside, point official at the copy (the folder holding index.yaml):
+# Inside, bring the folder along, then in your repo:
+ci-doctor init                                # asks for it when the official one is out of reach
+# or, without questions:
 ci-doctor registry add official=./matchers
 ci-doctor matchers add official/python
 ci-doctor config --validate`;
@@ -54,13 +56,14 @@ ci-doctor config --validate`;
 
     <h2>A local matcher registry</h2>
     <p>
-        Matchers are read from their registries on every run, with no cache. Clone
-        the registry where there is internet, carry it in, and point the alias at
-        the copy; a relative path resolves against the config file that names it:
+        Copy the registry where there is internet and carry it in. A folder is saved in
+        your own config. If your company serves its copy over <code>https://</code> or
+        <code>git+https://</code>, give <code>init</code> that address instead: it is saved
+        in the repo's <code>.ci-doctor.yml</code>, for the whole team.
     </p>
     <Code code={localRegistry} lang="bash" theme="github-dark" />
     <p>
-        To update, pull or copy a newer revision. Nothing else is fetched.
+        To update, copy it again. Nothing else is fetched.
     </p>
 
     <h2>What it still needs to reach</h2>

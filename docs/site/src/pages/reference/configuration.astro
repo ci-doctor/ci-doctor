@@ -189,7 +189,8 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
         <code>curl</code> do. Point <code>SSL_CERT_FILE</code> (or <code>SSL_CERT_DIR</code>)
         at a bundle holding your internal CA <em>and</em> the public roots, usually the
         system one, such as <code>/etc/ssl/certs/ca-certificates.crt</code>. That covers the
-        registry fetches and every LLM SDK built on httpx. Bedrock reads
+        registry fetches and every LLM SDK built on httpx. The registries, GitLab and GitHub
+        also honour <code>REQUESTS_CA_BUNDLE</code> and <code>CURL_CA_BUNDLE</code>. Bedrock reads
         <code>AWS_CA_BUNDLE</code> instead. The GitLab and GitHub clients keep their own
         <code>ca_bundle</code> / <code>verify_ssl</code> keys below.
     </p>
@@ -409,8 +410,8 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
         </tbody>
     </table>
     <p>
-        Every run reads the registries as they are now: there is no cache, no
-        lock file and no version field. To pin one, point it at a URL that
+        Every run checks the registries for changes and fetches only what changed;
+        there is no lock file and no version field. To pin one, point it at a URL that
         contains a fixed revision, such as a raw URL with a tag or commit SHA in
         it. Edit both keys by hand or with
         <a href={url("/reference/cli/")}><code>ci-doctor matchers</code></a>, and

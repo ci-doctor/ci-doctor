@@ -17,6 +17,7 @@ from ci_doctor.cli._console.tui.prompts import (
     interactive,
     pick_many,
     pick_one,
+    text,
     yes_no,
 )
 from ci_doctor.cli._console.tui.theme import Mark
@@ -34,5 +35,6 @@ __all__ = [
     "pick_one",
     "spinner",
     "step",
+    "text",
     "yes_no",
 ]
