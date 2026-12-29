@@ -1,0 +1,73 @@
+# Three shells on networks with no route out (`internal`). See README.md; run.sh starts them.
+name: ci-doctor-sandbox
+
+x-shell: &shell
+  build: &build
+    context: ..
+    dockerfile: sandbox/Dockerfile
+    target: shell
+  image: ci-doctor-sandbox
+
+x-proxy: &proxy
+  build:
+    <<: *build
+    target: proxy
+  image: ci-doctor-sandbox-proxy
+  healthcheck: { test: nc -z 127.0.0.1 3128, interval: 1s, retries: 20 }
+
+services:
+  registry:
+    <<: *shell
+    command: python /sandbox/registry.py
+    healthcheck:
+      # The body, not curl's exit code, for git: Python's server ends TLS abruptly, which only curl minds.
+      test: >-
+        curl -sfo /dev/null https://registry.internal/index.yaml &&
+        curl -s "https://registry.internal:8443/matchers/info/refs?service=git-upload-pack" | grep -aq refs/heads/main
+      interval: 1s
+      retries: 20
+    networks:
+      github: { aliases: [registry.internal] }
+      gitlab: { aliases: [registry.internal] }
+      none: { aliases: [registry.internal] }
+
+  github-proxy:
+    <<: *proxy
+    volumes: ["./allow/github:/etc/squid/allow/active:ro"]
+    networks: [github, out]
+  gitlab-proxy:
+    <<: *proxy
+    volumes: ["./allow/gitlab:/etc/squid/allow/active:ro"]
+    networks: [gitlab, out]
+
+  github:
+    <<: *shell
+    depends_on:
+      registry: { condition: service_healthy }
+      github-proxy: { condition: service_healthy }
+    networks: [github]
+    environment:
+      HTTPS_PROXY: http://github-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITHUB_TOKEN:   # from your own environment, if set
+  gitlab:
+    <<: *shell
+    depends_on:
+      registry: { condition: service_healthy }
+      gitlab-proxy: { condition: service_healthy }
+    networks: [gitlab]
+    environment:
+      HTTPS_PROXY: http://gitlab-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITLAB_TOKEN:
+  none:
+    <<: *shell
+    depends_on:
+      registry: { condition: service_healthy }
+    networks: [none]
+
+networks:
+  github: { internal: true }
+  gitlab: { internal: true }
+  none: { internal: true }
+  out:

@@ -1,0 +1,4 @@
+^github\.com$
+\.github\.com$
+\.actions\.githubusercontent\.com$
+^productionresultssa[0-9]+\.blob\.core\.windows\.net$
