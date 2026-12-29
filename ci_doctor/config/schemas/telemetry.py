@@ -3,7 +3,6 @@
 from pydantic import Field
 
 from ci_doctor.config.schemas._base import Strict
-from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
 
 class TelemetryConfig(Strict):
@@ -17,8 +16,14 @@ class TelemetryConfig(Strict):
             "Set it with `ci-doctor telemetry on|off`."
         ),
     )
-    contract: int = Field(
-        default=TELEMETRY_CONTRACT_VERSION,
-        ge=1,
-        description="The event list version the yes was given for; `telemetry on` writes it. A newer list asks again.",
+    id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+        description=(
+            "A random ID, not derived from you or your machine, that links events from the same install. "
+            "`telemetry on` writes it and `telemetry off` deletes it. Read only from the user config."
+        ),
+    )
+    contract: int | None = Field(
+        default=None, description="No longer used; still accepted, so older configs load."
     )

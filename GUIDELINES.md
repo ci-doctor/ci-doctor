@@ -75,7 +75,7 @@ examples/           .gitlab-ci.yml + GitHub Actions workflows
 | A matcher / language pack | a matchers registry, not this repo | **Data, not code.** See §5.1. |
 | A way to fetch a registry | `matchers/registry/transports/<name>.py` | One line in `TRANSPORTS`; bounded and contained. |
 | A tunable value | `config/schemas/<key>.py` (scalar) or `defaults.yml` (data) | Prefer a config knob over a hardcoded pattern. |
-| A telemetry field | `EVENTS`/`PROPERTIES` in `telemetry/client.py`, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A new *kind* of data bumps `TELEMETRY_CONTRACT_VERSION`, which asks everyone again. |
+| A telemetry field | `EVENTS`/`PROPERTIES` in `telemetry/client.py`, and the endpoint's `contract.json` in [ci-doctor/infra](https://github.com/ci-doctor/infra) (`ci-doctor telemetry schema` writes it) | Closed vocabulary only. A yes is never asked for again, so update what people are told with it: `telemetry on`, the README and the telemetry page. |
 
 `core/` imports only `core.ports` abstractions. Adapters implement them.
 
@@ -259,7 +259,8 @@ invariants go on the end. The first three, and #10, are load-bearing:
     `matchers add`. Pinned by `tests/test_mcp.py`.
 13. **Telemetry needs consent, and is anonymous and inert.** It sends nothing until someone
     says yes, any no turns it off, it never runs in CI, and it never asks in a
-    non-interactive run. Every field comes from a closed vocabulary. It never changes a
+    non-interactive run. Every field comes from a closed vocabulary; the
+    one ID is random, derived from nothing, created by a yes and deleted by a no. It never changes a
     tool's result, a command's output or an exit code, and never delays an exit by more
     than 2 s; its one change to a tool's schema is the optional `llm_model` argument, there
     only with consent. Pinned by `tests/test_telemetry.py`.

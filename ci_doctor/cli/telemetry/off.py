@@ -11,6 +11,7 @@ from ci_doctor.service.telemetry import save
 class OffCommand(Command):
     """Stop sending anonymous usage events. Written to `--write-to`'s file, it holds for everyone using it.
 
+    In your user config, the default, it also deletes your random ID.
     A repo's `.ci-doctor.yml` can say no for everyone who works on it, but never yes.
     """
 
