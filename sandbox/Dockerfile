@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install --root-user-action=ig
 RUN useradd --create-home dev && install -d -o dev /registry /work
 USER dev
 # The internal registry: the official matchers, also committed so they can be read over git.
-RUN ci-doctor registry mirror official /registry \
+RUN ci-doctor registry mirror official /registry && rm -rf ~/.cache \
     && git config --global user.name sandbox && git config --global user.email sandbox@registry.internal \
     && git config --global init.defaultBranch main \
     && git -C /registry init -q && git -C /registry add -A && git -C /registry commit -qm "official matchers" \
