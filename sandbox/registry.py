@@ -13,6 +13,7 @@ from dulwich.web import make_wsgi_chain
 REGISTRY = "/registry"
 
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.minimum_version = ssl.TLSVersion.TLSv1_2
 tls.load_cert_chain("/tls/cert.pem", "/tls/key.pem")
 files = ThreadingHTTPServer(("", 443), partial(SimpleHTTPRequestHandler, directory=REGISTRY))
 git = make_server("", 8443, make_wsgi_chain(DictBackend({"/matchers": Repo(REGISTRY)})))
