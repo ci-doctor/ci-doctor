@@ -105,7 +105,7 @@ def save(yes: bool, files: ConfigFiles) -> Path:
         block["enabled"] = yes
         block.pop("contract", None)  # written by the first release candidates, no longer used
         if yes:
-            block.setdefault("id", str(uuid.uuid4()))
+            block["id"] = block.get("id") or str(uuid.uuid4())  # the documented default is `id: null`
         else:
             block.pop("id", None)
 

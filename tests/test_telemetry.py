@@ -106,6 +106,13 @@ def test_a_repo_can_neither_set_nor_delete_the_id(tmp_path, monkeypatch, _user_c
     assert service.install_id() == ID
 
 
+def test_a_yes_fills_in_an_empty_id(_user_config_dir):
+    """`id: null` is the documented default, so a copied config has it."""
+    _write(_user_config_dir / "config.yml", {"enabled": None, "id": None})
+    invoke("telemetry", "on")
+    assert service.install_id()
+
+
 def test_a_yes_from_before_the_id_gets_none(_user_config_dir):
     """Those people were told there is no lasting ID: only a new yes creates one."""
     _write(_user_config_dir / "config.yml", {"enabled": True, "contract": 1})
