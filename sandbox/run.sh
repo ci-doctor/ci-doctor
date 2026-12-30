@@ -10,7 +10,7 @@ esac
 project=ci-doctor-sandbox-$network-$$
 compose() { docker compose -f "$(dirname "$0")/compose.yml" -p "$project" "$@"; }
 # --remove-orphans: the shell itself, still running when its terminal was closed.
-trap 'compose --profile "*" down --remove-orphans --timeout 1 >/dev/null 2>&1' EXIT
+trap 'compose --profile "*" down --volumes --remove-orphans --timeout 1 >/dev/null 2>&1' EXIT
 services=("$network" registry)
 [[ "$network" == none ]] || services+=("$network-proxy")
 # Under one name: compose labels an image with its project, so a name per run would leave a copy each time.

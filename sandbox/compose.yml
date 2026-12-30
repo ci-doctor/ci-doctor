@@ -7,6 +7,7 @@ x-shell: &shell
     dockerfile: sandbox/Dockerfile
     target: shell
   image: ci-doctor-sandbox
+  volumes: ["tls:/tls"]
 
 x-proxy: &proxy
   build:
@@ -18,7 +19,12 @@ x-proxy: &proxy
 services:
   registry:
     <<: *shell
-    command: python /sandbox/registry.py
+    # A throwaway certificate per run. The key stays in this container; the shells get only what to trust.
+    command: >-
+      sh -ec 'openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=ci-doctor sandbox"
+      -addext "subjectAltName=DNS:registry.internal" -keyout /home/dev/key.pem -out /home/dev/cert.pem 2>/dev/null;
+      cat /etc/ssl/certs/ca-certificates.crt /home/dev/cert.pem > /tls/ca-certificates.crt;
+      exec python /sandbox/registry.py'
     healthcheck:
       # The body, not curl's exit code, for git: Python's server ends TLS abruptly, which only curl minds.
       test: >-
@@ -71,3 +77,6 @@ networks:
   gitlab: { internal: true }
   none: { internal: true }
   out:
+
+volumes:
+  tls:

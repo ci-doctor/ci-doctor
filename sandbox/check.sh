@@ -2,12 +2,12 @@
 # Inside a shell: is the sandbox tight, and does ci-doctor work with each kind of internal registry?
 set -uo pipefail
 fail=0
-pass() { echo "ok    $1"; }
-miss() { echo "FAIL  $1"; fail=1; }
+pass() { local what=$1; echo "ok    $what"; }
+miss() { local what=$1; echo "FAIL  $what"; fail=1; }
 
 # curl exits 0 on any HTTP answer, so even a 403 from the site itself counts as reached.
-blocked() { if curl -s -m 5 -o /dev/null "$1"; then miss "$1 is reachable"; else pass "$1 is blocked"; fi; }
-reached() { if curl -s -m 10 -o /dev/null "$1"; then pass "$1 is reachable"; else miss "$1 is blocked"; fi; }
+blocked() { local url=$1; if curl -s -m 5 -o /dev/null "$url"; then miss "$url is reachable"; else pass "$url is blocked"; fi; }
+reached() { local url=$1; if curl -s -m 10 -o /dev/null "$url"; then pass "$url is reachable"; else miss "$url is blocked"; fi; }
 
 blocked https://matchers.cidoc.dev
 if curl -s --noproxy '*' -m 5 -o /dev/null https://1.1.1.1; then miss "a way around the proxy"; else pass "no way around the proxy"; fi
