@@ -12,8 +12,7 @@ volumes:
   tls:   # the certificates to trust, from the registry to the shells
 
 x-shell: &shell
-  image: ci-doctor-sandbox
-  build: { context: .., dockerfile: sandbox/shell/Dockerfile }
+  image: ci-doctor-sandbox   # built by `registry` below, which every shell needs
   volumes: ["tls:/tls"]
 
 x-proxy: &proxy
@@ -62,6 +61,7 @@ services:
   # --- the internal registry: on every network, as registry.internal ---
   registry:
     <<: *shell
+    build: { context: .., dockerfile: sandbox/shell/Dockerfile }
     command: /opt/registry/start.sh
     networks:
       github: { aliases: [registry.internal] }

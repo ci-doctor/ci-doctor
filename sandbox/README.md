@@ -9,7 +9,7 @@ mise run sandbox github   # the same, plus GitHub
 mise run sandbox gitlab   # the same, plus gitlab.com
 ```
 
-Without mise: `sandbox/run.sh none`. The first run builds the images, which needs internet.
+Without mise: `sandbox/run.sh none`. Every run rebuilds what changed, so it needs internet.
 
 ## Try it
 
@@ -36,10 +36,10 @@ A command after the network runs instead of a shell: `mise run sandbox none sand
 
 | Path | What it is |
 |---|---|
-| `run.sh` | Start here: builds, opens one shell, and removes everything when you leave |
+| `run.sh` | Start here: builds, opens one shell, and removes the containers and networks when you leave; the images stay |
 | `compose.yml` | Which container is on which network |
-| `shell/` | The image you get a shell in, `sandbox-check`, and the sample log |
-| `registry/` | The internal registry: a copy of the official matchers over HTTPS and git |
+| `shell/` | The image, used by the shells and the registry: ci-doctor, a copy of the official matchers, `sandbox-check` and the sample log |
+| `registry/` | Serves that copy over HTTPS and git |
 | `proxy/` | The way out, and in `allow/` the hosts each network may reach |
 
 ## The internal registry
@@ -53,13 +53,15 @@ ci-doctor registry add official=https://registry.internal/
 ci-doctor registry add official=git+https://registry.internal:8443/matchers
 ```
 
+For a fresh copy: `docker compose -f sandbox/compose.yml build --no-cache registry`.
+
 ## Tokens
 
 `CI_DOCTOR_GITHUB_TOKEN` and `CI_DOCTOR_GITLAB_TOKEN` are passed from your environment, each only to
 its own network:
 
 ```sh
-CI_DOCTOR_GITHUB_TOKEN=$(gh auth token) mise run sandbox github
+CI_DOCTOR_GITHUB_TOKEN=... mise run sandbox github        # a read-only token
 GITHUB_REPOSITORY=owner/repo ci-doctor analyze <run id>   # inside
 ```
 
