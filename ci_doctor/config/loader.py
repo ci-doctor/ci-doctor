@@ -248,7 +248,6 @@ def _merged(layers: Iterable[dict]) -> dict:
 
 def unconfirmed(
     cfg: Config,
-    repo_config: str | Path | Iterable[str | Path] | None,
     uses: trust.Uses,
     overrides: dict | None = None,
     environ: Mapping[str, str] | None = None,
@@ -257,9 +256,8 @@ def unconfirmed(
 
     Args:
         cfg: The effective config, or one about to be saved.
-        repo_config: As given to :func:`load_config`, like `overrides` and `environ`.
         uses: Whose secrets are about to be used: `ci`, `llm` or both.
-        overrides: The CLI-flag layer.
+        overrides: The CLI-flag layer, as given to :func:`load_config`.
         environ: Environment to read.
 
     Returns:
@@ -269,10 +267,9 @@ def unconfirmed(
     environ = os.environ if environ is None else environ
     if not uses or switched_on("CI", environ):
         return ""
-    user = user_config()
-    theirs = _merged(_file_layer(p) for p in shared_paths(repo_config))
-    own = _merged([_file_layer(user) if user.is_file() else {}, env_overlay(environ), overrides or {}])
-    return trust.unconfirmed(cfg, theirs, own, uses)
+    user, shipped = user_config(), default_config().model_dump()
+    own = [_file_layer(user) if user.is_file() else {}, env_overlay(environ), overrides or {}]
+    return trust.unconfirmed(cfg, _merged([shipped, *own]), shipped, uses)
 
 
 def load_config(
@@ -318,6 +315,6 @@ def load_config(
         raise SetupError(f"invalid config: {err}") from None
     if "ci" in uses and cfg.ci not in HOSTS:
         raise SetupError(f"ci: {cfg.ci} isn't supported yet. Use {' or '.join(HOSTS)}.")
-    if asked := unconfirmed(cfg, repo_config, uses, overrides, environ):
+    if asked := unconfirmed(cfg, uses, overrides, environ):
         raise SetupError(asked)
     return cfg

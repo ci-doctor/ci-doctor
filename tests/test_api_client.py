@@ -288,7 +288,7 @@ def test_a_redirect_to_a_malformed_address_is_an_api_error():
     """Anything else would reach the user as an internal error."""
     moved = httpx.Response(302, headers={"location": "https://git.example.com:99999/"})
     client, _, _ = _client({("GET", "/api/v4/a"): moved})
-    with pytest.raises(ApiError, match="isn't a web address"):
+    with pytest.raises(ApiError, match="redirected to something that is not a web address"):
         client.get_json("/a")
 
 

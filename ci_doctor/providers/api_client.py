@@ -21,6 +21,7 @@ import httpx
 
 from ci_doctor import __version__
 from ci_doctor.config.schemas._api import ApiLimits
+from ci_doctor.config.schemas._base import web_address
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.lib.outage import Outage, outage
 
@@ -333,14 +334,15 @@ class ApiClient:
                     headers={**self._headers_for(url), **(headers or {})},
                 )
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
-            except httpx.HTTPError as err:
+            except (httpx.HTTPError, UnicodeEncodeError) as err:  # the latter: a token that isn't ASCII
                 raise ApiError(self.vendor, None, outage=outage(err, httpx.URL(url).host)) from None
-            except (httpx.InvalidURL, ValueError):  # from a redirect, or typed at `init`'s question
-                raise ApiError(self.vendor, None, "the address isn't a web address") from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()
-            target = urljoin(url, resp.headers["location"])
+            try:
+                target = web_address(urljoin(url, resp.headers["location"]))
+            except ValueError as err:
+                raise ApiError(self.vendor, None, f"redirected to something that is {err}") from None
             if url.startswith("https:") and target.startswith("http:"):
                 raise ApiError(self.vendor, None, "refused a redirect from https to http")
             if resp.status_code in (301, 302, 303):

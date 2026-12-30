@@ -178,6 +178,12 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
             nor your git remote's. For the model, your own machine is fine too, but not
             github.com or gitlab.com
         </li>
+        <li>
+            when your own config sets another server: any <code>base_url</code> but your git
+            remote's, and any <code>llm.backend</code>, <code>llm.api_base</code>,
+            <code>llm.azure.endpoint</code> or <code>llm.gcp.project</code> but yours, public
+            ones too
+        </li>
         <li><code>verify_ssl: false</code>, or plain <code>http://</code> to a public host</li>
     </ul>
     <p>

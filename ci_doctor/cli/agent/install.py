@@ -90,9 +90,9 @@ class InstallCommand(Command):
             intro(f"ci-doctor {__version__} · connect coding agents")
             try:
                 installed = self.ask()
-            except KeyboardInterrupt:
+            except KeyboardInterrupt:  # perhaps between two files
                 skip()
-                outro("Nothing written.")
+                outro("Stopped.")
                 return
             if installed:
                 note(TOKENS)
@@ -117,7 +117,7 @@ class InstallCommand(Command):
             Whether it installed; False when the person said no or picked nothing.
 
         Raises:
-            KeyboardInterrupt: On Ctrl-C or end of input, before anything is written.
+            KeyboardInterrupt: On Ctrl-C or end of input.
         """
         agents = self._agents()
         if not agents:

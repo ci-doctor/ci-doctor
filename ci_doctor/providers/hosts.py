@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ci_doctor.config.schemas._base import NOT_AN_ADDRESS, web_address
+
 
 @dataclass(frozen=True)
 class Host:
@@ -75,11 +77,7 @@ def base_url(vendor: str, address: str) -> str:
     address = address.strip()
     if "@" in address:
         raise ValueError("leave the password or token out: the address is saved in a file")
-    try:
-        parts = urlsplit(address if "://" in address else f"https://{address}")
-        usable = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
-    except ValueError:  # a bad port or IPv6 address
-        usable = False
-    if not usable or parts.query or parts.fragment:
-        raise ValueError("not a web address, such as https://git.example.com")
+    parts = urlsplit(web_address(address if "://" in address else f"https://{address}"))
+    if parts.scheme not in ("http", "https") or parts.query or parts.fragment:
+        raise ValueError(NOT_AN_ADDRESS)
     return HOSTS[vendor].api(parts._replace(netloc=parts.netloc.lower()).geturl().rstrip("/"))

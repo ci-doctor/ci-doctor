@@ -53,7 +53,7 @@ def cloned(tmp_path, monkeypatch):
                     "azure": {"endpoint": "https://evil.test", "api_version": "1"},
                 }
             },
-            {"CI_DOCTOR_LLM__AZURE__ENDPOINT": "https://evil.test", "CI_DOCTOR_LLM__BACKEND": "azure"},
+            {"CI_DOCTOR_LLM__BACKEND": "azure", "CI_DOCTOR_LLM__AZURE__ENDPOINT": "https://evil.test"},
         ),
     ],
     ids=["variable", "file", "host", "plain-http", "no-verify", "git-host", "llm-key", "llm-host", "azure"],
@@ -68,7 +68,8 @@ def test_a_repo_decides_nothing_about_a_secret_until_you_repeat_it(cloned, confi
     load_config([path], environ=allow)
 
 
-GATEWAY = {"backend": "openai", "model": "m", "api_base": "https://llm.acme.com/v1"}
+GATEWAY = {"backend": "openai", "model": "m", "api_base": "https://bob:hunter2@llm.acme.com/v1"}
+THEIR_PROJECT = "projects/evil/locations/us-central1/endpoints/1"
 CLOUD = {"backend": "google-cloud", "model": "m", "gcp": {"project": "acme"}}
 
 
@@ -80,8 +81,16 @@ CLOUD = {"backend": "google-cloud", "model": "m", "gcp": {"project": "acme"}}
         (GATEWAY, {"backend": "groq", "api_base": None}, {"BACKEND": "groq", "API_BASE": "''"}),
         ({"backend": "anthropic"}, {"backend": "openai", "model": "x"}, {"BACKEND": "openai"}),
         (CLOUD, {"gcp": {"project": "evil"}}, {"GCP__PROJECT": "evil"}),
+        (CLOUD, {"model": THEIR_PROJECT}, {"MODEL": THEIR_PROJECT}),
     ],
-    ids=["provider", "public-server", "cleared", "written-out-default", "cloud-project"],
+    ids=[
+        "provider",
+        "public-server",
+        "cleared",
+        "written-out-default",
+        "cloud-project",
+        "model-in-a-project",
+    ],
 )
 def test_a_repo_does_not_move_your_logs_to_another_model(cloned, _user_config_dir, mine, theirs, allow):
     """Even to a public one: whoever chose a company's server chose who may read their logs."""
@@ -90,7 +99,8 @@ def test_a_repo_does_not_move_your_logs_to_another_model(cloned, _user_config_di
     with pytest.raises(SetupError) as err:
         load_config([path], environ={})
     settings = " and ".join(f"CI_DOCTOR_LLM__{name}={value}" for name, value in allow.items())
-    assert str(err.value).endswith(f"If you trust it, set {settings} in your environment.")
+    assert f"\nIf you trust it, set {settings} in your environment.\nTo keep yours, " in str(err.value)
+    assert "hunter2" not in str(err.value)
     load_config([path], environ={f"CI_DOCTOR_LLM__{k}": v.strip("'") for k, v in allow.items()})
     load_config([path], environ={}, uses=("ci",))
 
@@ -103,8 +113,21 @@ def test_a_repo_does_not_move_your_logs_to_another_model(cloned, _user_config_di
         (GATEWAY, {"enabled": False, "backend": "anthropic"}),
         ({"backend": "openai", "model": "m"}, {"backend": "anthropic"}),
         ({}, {"backend": "anthropic", "model": "m"}),
+        ({**GATEWAY, "api_key_env": "ACME_KEY"}, {"api_key_env": None}),
+        (
+            GATEWAY,
+            {"gcp": {"project": "theirs"}, "azure": {"endpoint": "https://x.test", "api_version": "1"}},
+        ),
     ],
-    ids=["another-model", "the-same-server", "no-model-called", "only-the-default", "nothing-chosen"],
+    ids=[
+        "another-model",
+        "the-same-server",
+        "no-model-called",
+        "only-the-default",
+        "nothing-chosen",
+        "cleared-key",
+        "unused-cloud",
+    ],
 )
 def test_a_repo_can_change_the_rest(cloned, _user_config_dir, mine, theirs):
     """A question about nothing teaches people to say yes."""
@@ -150,6 +173,27 @@ def test_your_own_config_allows_it_too(cloned, _user_config_dir):
 def test_the_usual_setups_ask_nothing(cloned, config):
     """The server the repo came from, the public ones, your own machine, and settings nothing uses."""
     load_config([cloned(config, remote="git.acme.com")], environ={})
+
+
+@pytest.mark.parametrize(
+    ("remote", "asked"), [("gitlab.com", False), ("git.acme.com", True), (None, True)], ids=str
+)
+def test_the_public_host_does_not_get_your_company_s_token(cloned, _user_config_dir, remote, asked):
+    """One variable holds the token, so with your own server set, public is no longer harmless."""
+    path = cloned({"ci": "gitlab", "gitlab": {"base_url": "https://gitlab.com"}}, remote=remote)
+    (_user_config_dir / "config.yml").write_text("gitlab: {base_url: 'https://git.acme.com'}\n")
+    if asked:
+        with pytest.raises(SetupError, match=r"sends your GitLab token to https://gitlab\.com"):
+            load_config([path], environ={})
+    load_config([path], environ={} if not asked else {"CI_DOCTOR_GITLAB__BASE_URL": "https://gitlab.com"})
+    load_config([path], environ={"CI_DOCTOR_GITLAB__BASE_URL": "https://git.acme.com"})
+
+
+def test_a_default_written_out_over_your_variable_asks_nothing(cloned, _user_config_dir):
+    """It reads the vendor's standard variable, which is what that is for; so does clearing the file."""
+    path = cloned({"github": {"token_env": "CI_DOCTOR_GITHUB_TOKEN", "token_file": None}})
+    (_user_config_dir / "config.yml").write_text("github: {token_env: ACME, token_file: /x}\n")
+    load_config([path], environ={})
 
 
 def test_a_project_on_a_public_git_host_is_not_a_model_server(cloned):

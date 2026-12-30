@@ -227,6 +227,14 @@ def test_each_failure_says_what_to_do(repo, origin, api, monkeypatch, token, res
     assert not ok and said in text
 
 
+def test_a_token_with_a_stray_character_is_not_a_wrong_address(repo, origin, api, monkeypatch):
+    """Copied from a page that shortened it: asking for the address again wouldn't help."""
+    origin("github.com")
+    monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", "ghp_abc\u2026")
+    ok, text = check_ci(load_config([]))
+    assert not ok and "Check the token for stray characters" in text and "ghp_abc" not in text
+
+
 def test_an_untrusted_certificate_is_not_a_wrong_address(repo, origin, api):
     """The server is there; the company's certificate isn't trusted yet."""
     origin("github.com")
