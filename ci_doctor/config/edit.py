@@ -13,34 +13,16 @@ import yaml
 from pydantic import ValidationError
 
 from ci_doctor.config.explain import explain
+from ci_doctor.config.loader import read_file
 from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.edit.yaml import set_key
-from ci_doctor.lib.files import ENCODING, atomic_write
+from ci_doctor.lib.files import atomic_write
 
 
 def _read(path: Path) -> tuple[str, dict]:
-    """The file's text and parsed mapping; an absent file is empty.
-
-    Args:
-        path: The config file.
-
-    Returns:
-        The text and its top-level mapping.
-
-    Raises:
-        SetupError: If the file is unreadable or not a YAML mapping.
-    """
-    if not path.exists():
-        return "", {}
-    try:
-        text = path.read_text(encoding=ENCODING)
-        data = yaml.safe_load(text) or {}
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as err:
-        raise SetupError(f"{path}: cannot read config: {err}") from None
-    if not isinstance(data, dict):
-        raise SetupError(f"{path}: expected a YAML mapping at the top level")
-    return text, data
+    """The file's text and parsed mapping; an absent file is empty."""
+    return read_file(path) if path.exists() else ("", {})
 
 
 def read_block(path: Path, key: str) -> dict:

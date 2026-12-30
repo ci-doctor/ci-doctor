@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done, say, warn
-from ci_doctor.cli._console.tui import Cancelled, Mark, interactive, note, step, yes_no
+from ci_doctor.cli._console.tui import Mark, interactive, note, step, yes_no
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
@@ -91,7 +91,7 @@ def offer() -> None:
             note(f"Saved in {save(yes, ConfigFiles([]))}.{restart}")
             if yes and not decision(files()).on:
                 step(OVERRIDDEN, mark=Mark.WARN)
-    except Cancelled:
+    except KeyboardInterrupt:
         pass
     except Exception as err:  # noqa: BLE001 - telemetry never changes a command's outcome
         log.debug(f"telemetry question skipped: {err}")

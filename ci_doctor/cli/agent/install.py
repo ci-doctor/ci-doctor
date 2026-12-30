@@ -14,7 +14,6 @@ from ci_doctor.cli._console.output.changes import plan, preview, show, summary
 from ci_doctor.cli._console.output.message import say, warn
 from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import (
-    Cancelled,
     Mark,
     Option,
     interactive,
@@ -91,7 +90,7 @@ class InstallCommand(Command):
             intro(f"ci-doctor {__version__} · connect coding agents")
             try:
                 installed = self.ask()
-            except Cancelled:
+            except KeyboardInterrupt:
                 skip()
                 outro("Nothing written.")
                 return
@@ -118,7 +117,7 @@ class InstallCommand(Command):
             Whether it installed; False when the person said no or picked nothing.
 
         Raises:
-            Cancelled: On Ctrl-C or end of input, before anything is written.
+            KeyboardInterrupt: On Ctrl-C or end of input, before anything is written.
         """
         agents = self._agents()
         if not agents:

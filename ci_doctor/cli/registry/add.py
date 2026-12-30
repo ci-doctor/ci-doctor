@@ -10,7 +10,6 @@ from typing_extensions import override
 from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done
 from ci_doctor.cli._console.tui import (
-    Cancelled,
     Mark,
     interactive,
     intro,
@@ -65,7 +64,7 @@ class AddCommand(Command):
         intro(f"ci-doctor {__version__} · add a registry")
         try:
             added = self._ask(cfg)
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Nothing written.")
             return
@@ -119,7 +118,7 @@ class AddCommand(Command):
             The address, as the config holds it, and the registry's index; None on an empty answer.
 
         Raises:
-            Cancelled: On Ctrl-C or end of input.
+            KeyboardInterrupt: On Ctrl-C or end of input.
         """
         while answer := text(question, show=redact):
             if redact(answer) != answer:

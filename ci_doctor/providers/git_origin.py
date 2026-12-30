@@ -21,7 +21,8 @@ def origin() -> tuple[str | None, str | None]:
     """The host and the repository path of the `origin` remote.
 
     Returns:
-        E.g. `("git.acme.com", "group/project")`. The host is None for a local path or an SSH
+        E.g. `("git.acme.com", "group/project")`, the host with its port when an https remote has
+        one of its own. The host is None for a local path or an SSH
         alias; both are None outside a checkout or with no `origin`.
     """
     try:
@@ -39,7 +40,14 @@ def origin() -> tuple[str | None, str | None]:
     # Two shapes: "https://host/group/project" and scp-style "git@host:group/project".
     # Splitting on the path (not a regex over the tail) keeps GitLab's nested groups.
     if "://" in url:
-        host, path = urlsplit(url).hostname, urlsplit(url).path
+        try:
+            parts = urlsplit(url)
+            host, path, port = parts.hostname, parts.path, parts.port
+        except ValueError:  # not an address git could use either
+            return None, None
+        # A web server's port is part of its address; an SSH port says nothing about it.
+        if host and parts.scheme == "https" and port not in (None, 443):
+            host = f"{host}:{port}"
     else:
         host, _, path = url.partition(":")
         host = host.rpartition("@")[2].lower()

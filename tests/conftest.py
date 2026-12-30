@@ -130,7 +130,7 @@ def watching(monkeypatch: pytest.MonkeyPatch) -> None:
 def keys() -> Iterator[PipeInput]:
     """The terminal the prompts read: `keys.send_text(DOWN + SPACE + ENTER)` types those keys.
 
-    `keys.close()` is end of input: a question still waiting raises `Cancelled`.
+    `keys.close()` is end of input: a question still waiting raises `KeyboardInterrupt`.
 
     Yields:
         The pipe the prompts read keystrokes from.

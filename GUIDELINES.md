@@ -126,9 +126,9 @@ cli/
   the screen. questionary is imported on first use. A command asks only when
   `interactive()` (a terminal on both ends, not `--plain`) and it was given no flags; any
   flag means a script or a decision already made. Ctrl-C or end of input raises
-  `Cancelled`, which an editing command turns into "nothing written", exit 0. Tests type
-  real keystrokes through the `keys` fixture (`tests/conftest.py`); `keys.close()` is end
-  of input.
+  `KeyboardInterrupt`, as Ctrl-C between questions does; an editing command catches it around
+  its whole flow and says "nothing written", exit 0. Tests type real keystrokes through the
+  `keys` fixture (`tests/conftest.py`); `keys.close()` is end of input.
   `tui/` holds no command's flow: a command's questions are its own private members
   (see `agent install`), like its other helpers. An interactive flow is one frame: the
   command draws `intro`, its questions collapse into `step` lines, and it ends with `outro`.
@@ -275,7 +275,7 @@ invariants go on the end. The first three, and #10, are load-bearing:
     only with consent. Pinned by `tests/test_telemetry.py`.
 14. **A cloned repo doesn't choose your secrets.** On a person's computer, a repo's config file
     can't pick alone which variable or file a secret is read from, or an unexpected server to
-    send it to: `load_config` stops before any request until the person sets the same value. A new
+    send it to, nor move someone's logs off the model server they chose: `load_config` stops before any request until the person sets the same value. A new
     setting that names a secret or an address goes into `config/trust.py`, and a new vendor is
     covered by its entry in `providers/hosts.py`. Say what you contact in `load_config(uses=...)`.
     Pinned by `tests/test_trust.py`.

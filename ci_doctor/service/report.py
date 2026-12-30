@@ -15,6 +15,7 @@ from pathlib import Path
 from ci_doctor import __version__
 from ci_doctor.config.loader import load_config, user_config
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.environ import switched_on
 
 _DIST = "ci-doctorr"
 _ENV = (
@@ -115,7 +116,7 @@ def _environment() -> Section:
     elif os.environ.get("GITHUB_ACTIONS"):
         ci = "github"
     else:
-        ci = "other" if os.environ.get("CI") else "none"
+        ci = "other" if switched_on("CI") else "none"
     named = [n for n in _ENV if os.environ.get(n) or os.environ.get(n.lower())]
     named += sorted(k for k in os.environ if k.startswith("CI_DOCTOR_"))
     return Section("environment", [("ci", ci), ("set", ", ".join(named) or "none")])

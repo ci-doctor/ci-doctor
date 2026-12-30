@@ -335,6 +335,8 @@ class ApiClient:
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
             except httpx.HTTPError as err:
                 raise ApiError(self.vendor, None, outage=outage(err, httpx.URL(url).host)) from None
+            except (httpx.InvalidURL, ValueError):  # from a redirect, or typed at `init`'s question
+                raise ApiError(self.vendor, None, "the address isn't a web address") from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()

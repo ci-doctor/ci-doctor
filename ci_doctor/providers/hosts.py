@@ -1,4 +1,6 @@
-"""What `init` needs to know of each vendor before it can connect: its name, its host, its address.
+"""What is known of each vendor before connecting: its name, its public host, its API's address.
+
+`init`, the setup checks and the rule on a repo's own settings (`config/trust.py`) read it.
 
 Separate from `registry.py`'s tables, which build an adapter once all of this is configured.
 """

@@ -7,7 +7,6 @@ from typing_extensions import override
 
 from ci_doctor import __version__
 from ci_doctor.cli._console.tui import (
-    Cancelled,
     Mark,
     Option,
     gap,
@@ -89,7 +88,7 @@ class InitCommand(Command):
             gap()
             self._matchers()
             gap()
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Stopped. What was saved above stays.")
             return

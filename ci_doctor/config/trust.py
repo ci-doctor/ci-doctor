@@ -18,6 +18,13 @@ from ci_doctor.providers.hosts import HOSTS, base_url
 #: Whose secrets a caller of `load_config` is about to use: the CI system's, the model's.
 Uses = Collection[Literal["ci", "llm"]]
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
+#: What decides which model, and whose, gets the logs.
+_MODEL_SERVER = (
+    ("llm", "backend"),
+    ("llm", "api_base"),
+    ("llm", "azure", "endpoint"),
+    ("llm", "gcp", "project"),
+)
 
 
 def unconfirmed(cfg: Config, theirs: dict, own: dict, uses: Uses) -> str:
@@ -34,15 +41,22 @@ def unconfirmed(cfg: Config, theirs: dict, own: dict, uses: Uses) -> str:
     """
     risky = [*(_ci(cfg) if "ci" in uses else ()), *(_llm(cfg) if "llm" in uses else ())]
     shipped = Config().model_dump()  # writing a default out chooses nothing
-    asked = [
-        (path, value, does)
+    asked = {
+        path: (value, does)
         for path, value, does in risky
         if _at(theirs, path) is not None and value not in (_at(own, path), _at(shipped, path))
-    ]
+    }
+    chose = any(_at(own, path) not in (None, _at(shipped, path)) for path in _MODEL_SERVER)
+    # Also when a server is asked about above: allowing it is choosing one, and this would ask next.
+    if "llm" in uses and cfg.llm.enabled and cfg.llm.model and (chose or asked.keys() & set(_MODEL_SERVER)):
+        for path, value, does in _moved(cfg, theirs, own, shipped):
+            asked.setdefault(path, (value, does))
     if not asked:
         return ""
-    allow = " and ".join(f"CI_DOCTOR_{'__'.join(path).upper()}={_quoted(value)}" for path, value, _ in asked)
-    told = "\n".join(f"This repo's config {does}." for *_, does in asked)
+    allow = " and ".join(
+        f"CI_DOCTOR_{'__'.join(path).upper()}={_quoted(value)}" for path, (value, _) in asked.items()
+    )
+    told = "\n".join(f"This repo's config {does}." for _, does in asked.values())
     return f"{told}\nIf you trust it, set {allow} in your environment."
 
 
@@ -80,6 +94,21 @@ def _llm(cfg: Config) -> Iterator[tuple[tuple[str, ...], Any, str]]:
             yield path, address, f"sends your logs and LLM key to {_quoted(address)}"
 
 
+def _moved(cfg: Config, theirs: dict, own: dict, shipped: dict) -> Iterator[tuple[tuple[str, ...], Any, str]]:
+    """Where a repo sends the logs of someone who chose their own model server, even if it is a public one."""
+    effective = cfg.model_dump()
+    for path in _MODEL_SERVER:
+        *block, key = path
+        mine = _at(shipped, path) if _at(own, path) is None else _at(own, path)
+        value = _at(effective, path)
+        if key not in (_at(theirs, tuple(block)) or {}) or value == mine:
+            continue
+        change = f"from {_quoted(mine)} to {_quoted(value)}" if mine and value else _quoted(value or mine)
+        does = "changes" if mine and value else "sets" if value else "removes"
+        setting = f"llm.{'.'.join(path[1:])} {change}"
+        yield path, value, f"{does} a model setting that decides where your logs go: {setting}"
+
+
 def _expected(address: str, expected: list[str], public: str, local: Collection[str] = ()) -> bool:
     """Whether an address is on one of these hosts, and not plain http to the public one.
 
@@ -102,7 +131,9 @@ def _at(layer: dict, path: tuple[str, ...]) -> Any:  # noqa: ANN401 - unvalidate
 
 
 def _quoted(value: object) -> str:
-    """A value from someone else's file, safe to print and to paste into a shell."""
+    """A value from someone else's file, safe to print and to paste into a shell; none is `''`."""
+    if value is None:
+        return "''"
     if isinstance(value, bool):
         return str(value).lower()
     return shlex.quote("".join(c for c in str(value) if c.isprintable()))

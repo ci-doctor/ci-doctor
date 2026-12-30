@@ -21,6 +21,7 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.telemetry import TelemetryConfig
 from ci_doctor.engine import Output, estimate_tokens
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.environ import switched_on
 
 if TYPE_CHECKING:
     from ci_doctor.service.analyze import Diagnosis
@@ -62,7 +63,8 @@ def decision(files: ConfigFiles, environ: Mapping[str, str] | None = None) -> De
         SetupError: If a layer's `telemetry:` block is invalid.
     """
     environ = os.environ if environ is None else environ
-    if environ.get("DO_NOT_TRACK", "").strip().lower() not in ("", "0", "false") or environ.get("CI"):
+    # Any `CI`, even `false`, is a no here: where it isn't clear that a person is there, send nothing.
+    if switched_on("DO_NOT_TRACK", environ) or environ.get("CI"):
         return Decision(on=False)
     personal = [
         _read("the environment", env_overlay(environ).get(KEY)),

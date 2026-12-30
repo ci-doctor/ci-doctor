@@ -42,9 +42,10 @@ class _Tty(io.StringIO):
         (io.StringIO(), False, "", False),
         (_Tty(), True, "", False),
         (_Tty(), False, "true", False),
+        (_Tty(), False, "false", True),
         (None, False, "", False),
     ],
-    ids=["terminal", "pipe", "plain", "ci-with-a-terminal", "closed"],
+    ids=["terminal", "pipe", "plain", "ci-with-a-terminal", "ci-said-no", "closed"],
 )
 def test_who_is_watching(monkeypatch, stream, plain, ci, expected):
     """Some CI systems give a job a terminal; its log is still read later, by a browser."""
@@ -166,6 +167,34 @@ def test_registry_add_left_early_writes_nothing(adding, keys, typed):
     """Ctrl-C or an empty answer, at either question."""
     result, saved = adding(keys, typed)
     assert (result.exit_code, saved) == (0, "") and "└  Nothing written." in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("argv", "slow", "typed", "said"),
+    [
+        (
+            ["registry", "add"],
+            "registry.add.check_registry",
+            "fx" + ENTER + "./x" + ENTER,
+            "Nothing written.",
+        ),
+        (["matchers", "add"], "matchers.add.suggest", "", "Nothing written."),
+        (["init"], "init.InstallCommand.ask", "", "Stopped. What was saved above stays."),
+    ],
+    ids=["registry-add", "matchers-add", "init"],
+)
+def test_ctrl_c_while_it_works_closes_the_frame(adding, keys, monkeypatch, argv, slow, typed, said):
+    """An address that never answers is where people press it; it ends like Ctrl-C at a question."""
+
+    def interrupted(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    module = "init" if argv == ["init"] else ".".join(argv)
+    monkeypatch.setattr(f"ci_doctor.cli.{module}.interactive", lambda: True)
+    monkeypatch.setattr(f"ci_doctor.cli.{slow}", interrupted)
+    keys.send_text(typed)
+    result = invoke(*argv)
+    assert result.exit_code == 0 and result.stdout.endswith(f"└  {said}\n")
 
 
 def test_registry_add_from_a_script_says_what_to_pass():

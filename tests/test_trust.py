@@ -53,7 +53,7 @@ def cloned(tmp_path, monkeypatch):
                     "azure": {"endpoint": "https://evil.test", "api_version": "1"},
                 }
             },
-            {"CI_DOCTOR_LLM__AZURE__ENDPOINT": "https://evil.test"},
+            {"CI_DOCTOR_LLM__AZURE__ENDPOINT": "https://evil.test", "CI_DOCTOR_LLM__BACKEND": "azure"},
         ),
     ],
     ids=["variable", "file", "host", "plain-http", "no-verify", "git-host", "llm-key", "llm-host", "azure"],
@@ -61,11 +61,56 @@ def cloned(tmp_path, monkeypatch):
 def test_a_repo_decides_nothing_about_a_secret_until_you_repeat_it(cloned, config, allow):
     """The error gives the exact setting that allows it, and that setting works."""
     path = cloned(config)
-    [(name, value)] = allow.items()
+    settings = " and ".join(f"{name}={value}" for name, value in allow.items())
     with pytest.raises(SetupError) as err:
         load_config([path], environ={})
-    assert str(err.value).endswith(f"If you trust it, set {name}={value} in your environment.")
+    assert str(err.value).endswith(f"If you trust it, set {settings} in your environment.")
     load_config([path], environ=allow)
+
+
+GATEWAY = {"backend": "openai", "model": "m", "api_base": "https://llm.acme.com/v1"}
+CLOUD = {"backend": "google-cloud", "model": "m", "gcp": {"project": "acme"}}
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs", "allow"),
+    [
+        (GATEWAY, {"backend": "anthropic"}, {"BACKEND": "anthropic"}),
+        (GATEWAY, {"api_base": "https://api.openai.com/v1"}, {"API_BASE": "https://api.openai.com/v1"}),
+        (GATEWAY, {"backend": "groq", "api_base": None}, {"BACKEND": "groq", "API_BASE": "''"}),
+        ({"backend": "anthropic"}, {"backend": "openai", "model": "x"}, {"BACKEND": "openai"}),
+        (CLOUD, {"gcp": {"project": "evil"}}, {"GCP__PROJECT": "evil"}),
+    ],
+    ids=["provider", "public-server", "cleared", "written-out-default", "cloud-project"],
+)
+def test_a_repo_does_not_move_your_logs_to_another_model(cloned, _user_config_dir, mine, theirs, allow):
+    """Even to a public one: whoever chose a company's server chose who may read their logs."""
+    path = cloned({"llm": theirs})
+    (_user_config_dir / "config.yml").write_text(yaml.safe_dump({"llm": mine}))
+    with pytest.raises(SetupError) as err:
+        load_config([path], environ={})
+    settings = " and ".join(f"CI_DOCTOR_LLM__{name}={value}" for name, value in allow.items())
+    assert str(err.value).endswith(f"If you trust it, set {settings} in your environment.")
+    load_config([path], environ={f"CI_DOCTOR_LLM__{k}": v.strip("'") for k, v in allow.items()})
+    load_config([path], environ={}, uses=("ci",))
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs"),
+    [
+        (GATEWAY, {"model": "bigger", "temperature": 0}),
+        (GATEWAY, {"backend": "openai", "api_base": GATEWAY["api_base"]}),
+        (GATEWAY, {"enabled": False, "backend": "anthropic"}),
+        ({"backend": "openai", "model": "m"}, {"backend": "anthropic"}),
+        ({}, {"backend": "anthropic", "model": "m"}),
+    ],
+    ids=["another-model", "the-same-server", "no-model-called", "only-the-default", "nothing-chosen"],
+)
+def test_a_repo_can_change_the_rest(cloned, _user_config_dir, mine, theirs):
+    """A question about nothing teaches people to say yes."""
+    path = cloned({"llm": theirs})
+    (_user_config_dir / "config.yml").write_text(yaml.safe_dump({"llm": mine}))
+    load_config([path], environ={})
 
 
 def test_your_own_config_allows_it_too(cloned, _user_config_dir):

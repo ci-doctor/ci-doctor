@@ -303,11 +303,14 @@ def test_the_likely_system(tmp_path, files, host, expected):
         ("git@git.acme.com:group/sub/app.git", ("git.acme.com", "group/sub/app")),
         ("ssh://git@git.acme.com:2222/acme/app.git", ("git.acme.com", "acme/app")),
         ("https://me:t0ken@git.acme.com/acme/app", ("git.acme.com", "acme/app")),
+        ("https://git.acme.com:8443/acme/app", ("git.acme.com:8443", "acme/app")),
+        ("https://gitlab.com:443/acme/app", ("gitlab.com", "acme/app")),
+        ("https://git.acme.com:99999/acme/app", (None, None)),
         ("work:acme/app.git", (None, "acme/app")),
         ("/srv/git/app.git", (None, None)),
         ("", (None, None)),
     ],
-    ids=["scp", "ssh", "https", "ssh-alias", "folder", "none"],
+    ids=["scp", "ssh", "https", "https-port", "default-port", "bad-port", "ssh-alias", "folder", "none"],
 )
 def test_the_host_in_a_git_remote(monkeypatch, url, expected):
     """Only the host and the path: a token in the remote stays there."""

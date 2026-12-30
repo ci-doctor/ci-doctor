@@ -9,7 +9,6 @@ from typing_extensions import override
 from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done, skipped, warn
 from ci_doctor.cli._console.tui import (
-    Cancelled,
     Mark,
     Option,
     interactive,
@@ -61,7 +60,7 @@ class AddCommand(Command):
         intro(f"ci-doctor {__version__} · add matchers")
         try:
             added = self.ask(files())
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Nothing written.")
             return
@@ -83,7 +82,7 @@ class AddCommand(Command):
             What was added; empty when nothing was picked or there was nothing to pick.
 
         Raises:
-            Cancelled: On Ctrl-C or end of input.
+            KeyboardInterrupt: On Ctrl-C or end of input.
         """
         cfg = target.editable().matchers
         with spinner("Looking at this repo's files"):

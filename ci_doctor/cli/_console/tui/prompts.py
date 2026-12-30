@@ -2,7 +2,8 @@
 
 questionary is imported on first use: it costs ~150ms, and most commands never ask.
 Once answered, a question is erased and redrawn as one `frame.step` line. Every question
-raises `Cancelled` on Ctrl-C or end of input; the command decides what cancelling means
+raises `KeyboardInterrupt` on Ctrl-C or end of input, like Ctrl-C between questions, so a
+command catches both at once and decides what stopping means
 (for an edit: nothing written, exit 0).
 """
 
@@ -19,10 +20,6 @@ if TYPE_CHECKING:
     from questionary import Choice, Question
 
 T = TypeVar("T")
-
-
-class Cancelled(Exception):
-    """The user left a question with Ctrl-C or end of input."""
 
 
 @dataclass(frozen=True)
@@ -57,7 +54,7 @@ def pick_many(question: str, options: Sequence[Option[T]], selected: Sequence[in
         The picked values, in list order; empty when the user unticks everything.
 
     Raises:
-        Cancelled: On Ctrl-C or end of input.
+        KeyboardInterrupt: On Ctrl-C or end of input.
     """
     import questionary
     from questionary.prompts import common
@@ -84,7 +81,7 @@ def pick_one(question: str, options: Sequence[Option[T]], default: int = 0) -> T
         The picked value.
 
     Raises:
-        Cancelled: On Ctrl-C or end of input.
+        KeyboardInterrupt: On Ctrl-C or end of input.
     """
     import questionary
 
@@ -112,7 +109,7 @@ def yes_no(question: str, *, default: bool = True, detail: str = "") -> bool:
         The answer.
 
     Raises:
-        Cancelled: On Ctrl-C or end of input.
+        KeyboardInterrupt: On Ctrl-C or end of input.
     """
     import questionary
 
@@ -132,7 +129,7 @@ def text(question: str, show: Callable[[str], str] = str, *, default: str = "") 
         The answer, without spaces around it.
 
     Raises:
-        Cancelled: On Ctrl-C or end of input.
+        KeyboardInterrupt: On Ctrl-C or end of input.
     """
     import questionary
 
@@ -169,6 +166,6 @@ def _ask(question: str, prompt: "Question", render: Callable[[Any], str]) -> Any
         answer = None
     if answer is None:
         frame.step(question, "cancelled", Mark.CANCEL)
-        raise Cancelled
+        raise KeyboardInterrupt
     frame.step(question, render(answer))
     return answer

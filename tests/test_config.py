@@ -224,6 +224,12 @@ def test_the_user_config_sits_between_the_defaults_and_the_repo_file(tmp_path, _
             "gitlab.base_url must start with https:// or http://",
         ),
         (
+            "gitlab: {base_url: 'https://bot:s3cret@git.acme.com:99999'}",
+            "gitlab.base_url: not a web address, such as https://git.example.com",
+        ),
+        ("github: {base_url: 'https://[::1'}", "github.base_url: not a web address"),
+        ('github: {base_url: "https://git\\u200b.acme.com"}', "github.base_url: not a web address"),
+        (
             "llm: {gcp: {location: evil.test/}}",
             "llm.gcp.location must be lowercase letters, digits and dashes",
         ),

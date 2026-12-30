@@ -22,6 +22,7 @@ from ci_doctor.config import trust
 from ci_doctor.config.explain import explain
 from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.environ import switched_on
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.providers.hosts import HOSTS
 
@@ -191,20 +192,21 @@ def shared_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[
     return [p for p in repo_paths(repo_config) if p != user_config()]
 
 
-def _file_layer(path: Path) -> dict:
-    """Read one config file, its relative registry paths anchored to its directory.
+def read_file(path: Path) -> tuple[str, dict]:
+    """Read one config file.
 
     Args:
         path: An existing config file.
 
     Returns:
-        The file's layer, not yet validated.
+        Its text and its mapping, not yet validated.
 
     Raises:
         SetupError: If it can't be read, or isn't a YAML mapping.
     """
     try:
-        layer = _load_yaml(path.read_text(encoding=ENCODING))
+        text = path.read_text(encoding=ENCODING)
+        return text, _load_yaml(text)
     except yaml.YAMLError as err:
         mark = getattr(err, "problem_mark", None)
         line = f" on line {mark.line + 1}" if mark else ""
@@ -216,6 +218,11 @@ def _file_layer(path: Path) -> dict:
         raise SetupError(f"{_shown(path)}: can't be read: {err.strerror}") from None
     except TypeError as err:
         raise SetupError(f"{_shown(path)}: {err}") from None
+
+
+def _file_layer(path: Path) -> dict:
+    """One config file's layer, its relative registry paths anchored to its directory."""
+    layer = read_file(path)[1]
     matchers = layer.get("matchers")
     registries = matchers.get("registries") if isinstance(matchers, dict) else None
     if isinstance(registries, dict):  # anything else fails validation later
@@ -260,7 +267,7 @@ def unconfirmed(
         already decides which secrets it gets.
     """
     environ = os.environ if environ is None else environ
-    if not uses or environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+    if not uses or switched_on("CI", environ):
         return ""
     user = user_config()
     theirs = _merged(_file_layer(p) for p in shared_paths(repo_config))
