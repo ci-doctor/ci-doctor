@@ -159,8 +159,8 @@ Set in the repository settings, not in a file.
   resolved, squash-merge only;
 - required checks: `all-green`, `conventions`, `sdist + wheel build and check`,
   `config schema generates`, `SBOM generates`; branches need not be up to date;
-- bypass: the `ci-doctor-release` App (always) and repository admins
-  (on pull requests only — merging a red PR in an emergency, never a direct push).
+- bypass: repository admins only
+  (on pull requests — merging a red PR in an emergency, never a direct push).
 
 **`release tags`** (`refs/tags/v*`): only the release App can create, move or delete a
 release tag. A tag is what every PyPI release points at.
