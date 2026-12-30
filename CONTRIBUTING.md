@@ -143,6 +143,9 @@ pipeline parses them, so the format is functional, not cosmetic.
 | `feat!:` in the PR title, or `BREAKING CHANGE:` as its own paragraph in the body | a major version |
 | `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; ships with the next one |
 
+To undo a merged PR, use a `revert/<slug>` branch and a `revert: …` title. GitHub's Revert button
+makes neither, so its PR fails the `conventions` check.
+
 Merging your PR publishes nothing by itself. The bot adds it to the open release candidate PR
 and computes the version from every commit since the last stable release; until `1.0.0` is out,
 that is always `1.0.0`. [GUIDELINES.md §8](GUIDELINES.md) has the whole process. Keep the summary

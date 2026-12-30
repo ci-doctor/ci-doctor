@@ -114,8 +114,8 @@ same: a commit that is not on `master`, or didn't pass, is refused.
 
 1. **`publish`.** `scripts/release_plan.py` reads the version in `pyproject.toml`. If it has no
    GitHub Release yet, a release PR was just merged, so it is published: build → tag → PyPI →
-   GitHub Release, with the schemas, the SBOM and provenance. Candidates get the same steps, so
-   stable never runs one for the first time. Stable is built from its candidate's tag.
+   GitHub Release, with the schemas, the SBOM and provenance. Candidates run the same steps.
+   Only stable is built from its candidate's tag, with a commit for the version, and deploys the docs.
 2. **`docs`**, after a stable release only.
 3. **`pull-requests`** refreshes the two release PRs from the tip of `master`.
 
@@ -140,9 +140,10 @@ publishes, that trades a few seconds for a wider supply chain.
 ## `docs.yml`
 
 Builds `docs/site` from a release tag and deploys it to GitHub Pages. `release.yml` calls it after a
-stable release, so the site always describes what `pip install` gives you. `workflow_dispatch`
+stable release, so the site describes what `pip install` gives you. `workflow_dispatch`
 redeploys the latest stable release, or the tag you give it: use that when a candidate changes
-something people must be able to read before stable, such as the telemetry page.
+something people must be able to read before stable, such as the telemetry page. The site then
+describes that candidate until the next stable release.
 
 ---
 

@@ -139,6 +139,18 @@ def test_release_notes_have_a_start_even_for_the_first_stable_version(repo):
     assert "- a" in notes.stdout
 
 
+def test_a_revert_is_not_announced_as_something_new(repo):
+    """The notes leave the type out, so under "Other" it would read as added."""
+    repo("feat: a", "tag:v1.0.0rc1", "revert: a")
+    notes = subprocess.run(
+        ["git-cliff", "--config", "cliff.toml", "v1.0.0rc1..HEAD"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "### Reverts\n\n- a" in notes.stdout
+
+
 def test_stable_without_a_candidate_is_not_published(repo):
     """Someone wrote the version by hand."""
     repo("feat: a", "tag:v1.0.0rc1", "chore: b")
