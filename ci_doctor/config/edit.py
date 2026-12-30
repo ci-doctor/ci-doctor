@@ -50,7 +50,7 @@ def read_block(path: Path, key: str) -> dict:
         key: A top-level config key.
 
     Returns:
-        A copy of the block, `{}` when absent.
+        A copy of the block, `{}` when absent. A plain value, such as `ci`, comes back as it is.
     """
     return copy.deepcopy(_read(path)[1].get(key) or {})
 

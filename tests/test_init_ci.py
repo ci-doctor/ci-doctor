@@ -6,7 +6,8 @@ import yaml
 
 from ci_doctor.config.loader import load_config
 from ci_doctor.providers import git_origin
-from ci_doctor.providers.hosts import base_url, likely
+from ci_doctor.providers.hosts import HOSTS, base_url, likely
+from ci_doctor.providers.registry import SEGMENTERS
 from ci_doctor.service.setup import WrongAddress, check_ci, sends_token_as_expected
 from tests.support import invoke
 
@@ -174,12 +175,16 @@ def test_an_unsupported_system_in_the_config_is_said(repo, keys):
     ],
     ids=["host", "variable", "file"],
 )
-def test_a_cloned_repo_cannot_have_a_secret_sent(repo, origin, api, monkeypatch, keys, config):
+@pytest.mark.parametrize("asked", [False, True], ids=["ci-set", "ci-asked"])
+def test_a_cloned_repo_cannot_have_a_secret_sent(repo, origin, api, monkeypatch, keys, config, asked):
     """`init` in a stranger's repo makes no request their config chose the target or the token of."""
     origin("gitlab.com")
     monkeypatch.setenv("CI_DOCTOR_GITLAB_TOKEN", "t")
+    if asked:
+        config = {"gitlab": config["gitlab"]}
     (repo / ".ci-doctor.yml").write_text(yaml.safe_dump(config))
-    assert "not checked" in _init(keys, "")
+    assert "not checked" in _init(keys, ENTER * 3)
+    assert _saved(repo) == {"ci": "gitlab"} | config
     assert api.seen == []
 
 
@@ -201,7 +206,7 @@ def test_the_remote_s_host_in_the_repo_config_is_expected(repo, origin):
         ),
         ("t", httpx.Response(404, json={"message": "Not Found"}), "can't see this repo's runs"),
         ("", httpx.Response(404, json={"message": "Not Found"}), "isn't visible without an API token"),
-        ("", httpx.Response(503, json={"message": "Down"}), "not checked: HTTP 503: Down"),
+        ("", httpx.Response(503, html="<h1>Down</h1>"), "not checked: HTTP 503"),
     ],
     ids=["refused", "no-access", "private", "server-error"],
 )
@@ -302,3 +307,46 @@ def test_the_host_in_a_git_remote(monkeypatch, url, expected):
 
     monkeypatch.setattr(git_origin.subprocess, "run", lambda *_a, **_k: SimpleNamespace(stdout=url + "\n"))
     assert git_origin.origin() == expected
+
+
+def test_every_ci_system_that_can_be_read_is_offered():
+    """In one table only, `init` would refuse a system that works, or offer one that doesn't."""
+    assert set(HOSTS) == set(SEGMENTERS)
+
+
+def test_an_address_from_my_own_config_reaches_the_team(repo, origin, api, monkeypatch, keys):
+    """Only `ci: gitlab` in the shared file would send every teammate to gitlab.com."""
+    origin("git.acme.com")
+    monkeypatch.setenv("CI_DOCTOR_GITLAB__BASE_URL", "https://git.acme.com")
+    api.answer = lambda r: httpx.Response(200, json={} if r.url.path.endswith("version") else [])
+    _init(keys, DOWN + ENTER * 2)
+    assert _saved(repo) == {"ci": "gitlab", "gitlab": {"base_url": "https://git.acme.com"}}
+
+
+def test_a_certificate_for_another_name_is_a_wrong_address(repo, origin, api):
+    """SSH on one host, the web on another: no certificate setting fixes that."""
+    origin("github.com")
+
+    def mismatch(_request):
+        raise httpx.ConnectError(
+            "certificate verify failed: Hostname mismatch, certificate is not valid for 'x'"
+        )
+
+    api.answer = mismatch
+    with pytest.raises(WrongAddress, match="another name"):
+        check_ci(load_config([]))
+
+
+def test_a_token_that_cannot_be_sent_is_not_quoted(repo, origin, api, monkeypatch):
+    """The HTTP library's message holds the whole header."""
+    origin("github.com")
+    monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", "s3cret\r\n")
+
+    def illegal(request):
+        assert request.headers["authorization"] == "Bearer s3cret"  # the pasted newline is gone
+        raise httpx.LocalProtocolError("Illegal header value b'Bearer s3cret'")
+
+    api.answer = illegal
+    with pytest.raises(WrongAddress) as err:
+        check_ci(load_config([]))
+    assert "s3cret" not in str(err.value)

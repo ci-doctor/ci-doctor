@@ -18,6 +18,8 @@ from ci_doctor.providers.hosts import HOSTS, base_url
 from ci_doctor.providers.registry import make_ci_provider
 from ci_doctor.providers.tokens import read_token
 
+log = logging.getLogger("ci_doctor.setup")
+
 CERTIFICATE = "its certificate isn't trusted. Set REQUESTS_CA_BUNDLE to your company's certificates"
 
 
@@ -102,12 +104,14 @@ def check_ci(cfg: Config) -> tuple[bool, str]:
     )
     logger = logging.getLogger("ci_doctor")
     level = logger.level
-    logger.setLevel(logging.ERROR)  # the answer says it all; a warning would land between the questions
+    if not logger.isEnabledFor(logging.DEBUG):
+        logger.setLevel(logging.ERROR)  # the answer says it all; a warning would land between the questions
     try:
         make_ci_provider(cfg.model_copy(update={cfg.ci: quick})).list_runs(RunFilter(limit=1))
     except ApiError as err:
         return False, _explain(err, block.token_env, has_token=_has_token(cfg))
     except (AttributeError, KeyError, TypeError):  # JSON, but not this API's
+        log.debug("the CI check got an unexpected reply", exc_info=True)
         raise WrongAddress("something else answers there") from None
     except ValueError as err:  # no git remote, or an unreadable certificate file
         return False, f"not checked: {err}"
@@ -122,11 +126,13 @@ def _explain(err: ApiError, env: str, *, has_token: bool) -> str:
     Raises:
         WrongAddress: If the address itself looks wrong.
     """
+    if "not valid for" in err.cause:
+        raise WrongAddress("its certificate is for another name") from None
     if "certificate" in err.cause.lower():
         return CERTIFICATE
     if err.status is None:
         raise WrongAddress(f"no answer ({err.cause or err.detail})") from None
-    if err.foreign:
+    if err.foreign and err.status < 500:  # an outage answers with a web page too
         raise WrongAddress(f"something else answers there ({err.detail})") from None
     if "rate limited" in err.detail:
         return f"not checked: {err.detail}"

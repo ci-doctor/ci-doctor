@@ -159,7 +159,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         other than the public one or its git remote's, or picks the token to use, the check is
         skipped, so a repo you cloned can't have your token sent elsewhere. Then comes the
         telemetry question, if you haven't answered it yet. <code>init</code> needs a
-        terminal; a script runs the commands it's made of.
+        terminal; a script sets <code>ci</code> in <code>.ci-doctor.yml</code> and runs the
+        commands the other steps are made of.
     </p>
 
     <h2><code>analyze</code></h2>

@@ -57,7 +57,8 @@ CERTIFICATE = (
     "then run `ci-doctor init` again."
 )
 SCRIPTED = (
-    "init asks questions, so it needs a terminal. From a script, run the steps it would: "
+    "init asks questions, so it needs a terminal. From a script, set `ci` in .ci-doctor.yml "
+    "(and `base_url` for your own server), then run the other steps: "
     "`ci-doctor agent install --target ...`, `ci-doctor matchers suggest`, "
     "`ci-doctor matchers add ...`, `ci-doctor telemetry on|off`."
 )
@@ -96,9 +97,9 @@ class InitCommand(Command):
     def _ci(self) -> None:
         """Which CI system, at which address, and whether ci-doctor can read this repo's runs there."""
         cfg = editable()
-        repo_files = repo_paths(files().paths())
-        if "ci" in env_overlay(os.environ) or any(read_block(p, "ci") for p in (user_config(), *repo_files)):
-            self._chosen_ci(cfg, [p for p in repo_files if p != user_config()])
+        shared = [p for p in repo_paths(files().paths()) if p != user_config()]
+        if "ci" in env_overlay(os.environ) or any(read_block(p, "ci") for p in (user_config(), *shared)):
+            self._chosen_ci(cfg, shared)
             return
         vendors, remote = list(HOSTS), origin()[0]
         vendor = pick_one(
@@ -108,7 +109,10 @@ class InitCommand(Command):
         )
         configured = getattr(cfg, vendor).base_url
         public = base_url(vendor, HOSTS[vendor].public)
-        if remote == HOSTS[vendor].public and configured == public:
+        checked = sends_token_as_expected(_with(cfg, vendor, configured), shared)
+        if not checked:  # and their address isn't offered: one Enter would send the token there
+            address, ok, said = configured, False, ""
+        elif remote == HOSTS[vendor].public and configured == public:
             address = public
             ok, said = _check(_with(cfg, vendor, address))
         else:
@@ -118,13 +122,17 @@ class InitCommand(Command):
         # Teammates use the same CI, so it goes in the repo's file.
         target = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
         try:
-            target.set("ci", vendor)
-            if address != configured:
+            # Also when it's from this person's own config, which teammates don't have.
+            if target.read(vendor).get("base_url") != address and {address, configured} != {public}:
                 target.edit(vendor, lambda block: block.update(base_url=address))
+            target.set("ci", vendor)
         except SetupError as err:
             step("CI", str(err), Mark.WARN)
             return
         step(f"Saved in {target.target()}")
+        if not checked:
+            _not_checked(vendor, address)
+            return
         step("CI", f"{HOSTS[vendor].label}: {said}", Mark.DONE if ok else Mark.WARN)
 
     @staticmethod
@@ -159,15 +167,11 @@ class InitCommand(Command):
         if cfg.ci not in HOSTS:
             step("CI", f"your config says {cfg.ci}, but ci-doctor reads {' or '.join(HOSTS)}", Mark.WARN)
             return
-        label, address = HOSTS[cfg.ci].label, getattr(cfg, cfg.ci).base_url
         if not sends_token_as_expected(cfg, shared):
-            step("CI", f"{label} at {redact(address)}, not checked", Mark.WARN)
-            note(
-                "This repo's config picks that server or the token to use. Check both before setting a token."
-            )
+            _not_checked(cfg.ci, getattr(cfg, cfg.ci).base_url)
             return
         ok, said = _check(cfg)
-        step("CI", f"{label}: {said}", Mark.DONE if ok else Mark.WARN)
+        step("CI", f"{HOSTS[cfg.ci].label}: {said}", Mark.DONE if ok else Mark.WARN)
 
     def _matchers(self) -> None:
         """`matchers add`'s list, into this repo's file; an empty pick keeps every official matcher."""
@@ -243,6 +247,11 @@ class InitCommand(Command):
         step("Matchers", NO_REGISTRY, Mark.WARN)
         note(COPY)
         return None
+
+
+def _not_checked(vendor: str, address: str) -> None:
+    step("CI", f"{HOSTS[vendor].label} at {redact(address)}, not checked", Mark.WARN)
+    note("This repo's config picks that server or the token to use. Check both before setting a token.")
 
 
 def _with(cfg: Config, vendor: str, address: str) -> Config:

@@ -35,4 +35,4 @@ def read_token(token_file: str | None, token_env: str, environ: Mapping[str, str
         if path.is_file():
             return path.read_text(encoding=ENCODING).strip()
         log.warning(f"token_file {path} not found; falling back to env")
-    return environ.get(token_env)
+    return environ.get(token_env, "").strip() or None  # a pasted newline would break the header

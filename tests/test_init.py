@@ -30,7 +30,7 @@ def project(tmp_path, monkeypatch):
     ):
         monkeypatch.delenv(var, raising=False)
     # `tests` is served but not suggested: the list shows it unticked.
-    monkeypatch.setenv("CI_DOCTOR_CI", "github")  # already chosen, so not asked; see the CI tests below
+    monkeypatch.setenv("CI_DOCTOR_CI", "github")  # already chosen, so not asked; see test_init_ci.py
     monkeypatch.setattr("ci_doctor.cli.init.check_ci", lambda _cfg: (False, "set CI_DOCTOR_GITHUB_TOKEN"))
     registry = write_registry(tmp_path / "registry", PY_MATCHERS, {**PY_BUNDLES, "tests": ["pytest"]})
     (registry / "detect.yaml").write_text(

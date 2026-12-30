@@ -327,7 +327,9 @@ class ApiClient:
                 )
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
             except httpx.HTTPError as err:
-                raise ApiError(self.vendor, None, type(err).__name__, cause=str(err)) from None
+                # An unsendable header is quoted in full, and one of them holds the token.
+                cause = "" if isinstance(err, httpx.LocalProtocolError) else str(err)
+                raise ApiError(self.vendor, None, type(err).__name__, cause=cause) from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()
