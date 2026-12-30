@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: release
-  cancel-in-progress: false
+  queue: max   # by default a newer run replaces a waiting one, which may be the one to publish
 
 permissions:
   contents: read
@@ -61,7 +61,8 @@ jobs:
           tee -a "$GITHUB_OUTPUT" < "$plan"
           version=$(sed -n 's/^version=//p' "$plan")
           source=$(sed -n 's/^source=//p' "$plan")
-          if gh release view "v$version" >/dev/null 2>&1; then
+          # A draft is a release that was cut off while its files were uploading.
+          if [[ "$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
             echo "v$version is already released."
           elif [[ -z "$source" ]]; then
             echo "::warning::$version is not the version the commits call for; the release PR will propose the right one."
@@ -159,6 +160,9 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           KIND: ${{ steps.plan.outputs.kind }}
         run: |
+          if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+            gh release delete "v$VERSION" --yes   # the tag stays
+          fi
           if [[ "$KIND" == rc ]]; then
             gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
           else
@@ -196,6 +200,7 @@ jobs:
         with:
           enable-cache: false
       - id: plan
+        shell: bash   # adds pipefail: with an empty plan, the steps below would close both PRs
         run: uv run --locked python scripts/release_plan.py | tee -a "$GITHUB_OUTPUT"
 
       # Its own token, not GITHUB_TOKEN: CI runs on the PRs without someone approving each run.

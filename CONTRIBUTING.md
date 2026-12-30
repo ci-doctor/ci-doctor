@@ -140,7 +140,7 @@ pipeline parses them, so the format is functional, not cosmetic.
 |---|---|
 | `fix:` | a patch version |
 | `feat:` | a minor version |
-| `feat!:`, or `BREAKING CHANGE:` in the body | a major version |
+| `feat!:` in the PR title, or `BREAKING CHANGE:` as its own paragraph in the body | a major version |
 | `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; ships with the next one |
 
 Merging your PR publishes nothing by itself. The bot adds it to the open release candidate PR
