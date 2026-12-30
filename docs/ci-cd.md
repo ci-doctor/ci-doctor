@@ -13,19 +13,24 @@ catch it.** Fast feedback on every pull request, publishing only from `master`.
 ```mermaid
 flowchart TD
     F["feat/… · fix/… · docs/…"] -->|PR, squash-merged| M[master]
-    M -->|push| REL[release.yml]
-    REL --> PUB["PyPI · GitHub Release"]
-    REL -->|on success| DOC["docs.yml → GitHub Pages"]
+    M -->|push| CI[ci.yml]
+    CI -->|all-green| REL[release.yml]
+    REL -->|opens, updates| RC["PR: next candidate"]
+    REL -->|opens, updates| ST["PR: promote to stable"]
+    RC -->|merged| PRE["tag · prerelease · PyPI"]
+    ST -->|merged| PUB["tag · GitHub Release · PyPI"]
+    PUB --> DOC["docs.yml → GitHub Pages"]
 ```
 
 `master` is the only long-lived branch, and [rulesets](#rulesets) protect it. Work
-reaches it only as a squash-merged PR; the one other writer is the `ci-doctor-release`
-GitHub App, which `release.yml` uses to push the version bump and the tag.
+reaches it only as a squash-merged PR; the `ci-doctor-release` GitHub App,
+which `release.yml` uses, opens the release PRs and pushes the tags.
 
 | Event | Workflows |
 |---|---|
 | PR into `master` | `ci` · `conventions` · `security` · `release-gate` |
-| push to `master` | `ci` · `security` · `release`, then `docs` on its success |
+| push to `master` | `ci` · `security`, then `release` once `all-green` passed |
+| a stable release | `docs` |
 | weekly cron | `security` |
 
 ---
@@ -55,7 +60,7 @@ the older run.
 ## `conventions.yml`
 
 A squash merge makes the PR title the commit on `master`, and `release.yml` reads its type
-to decide whether to ship, so the title is what must be a Conventional Commit. A bash regex
+to compute the version, so the title is what must be a Conventional Commit. A bash regex
 checks it (the same types and 72-character limit as `.commitlintrc.yml`, without Node), and
 the job checks the branch is `<type>/<slug>`. Dependabot's PRs skip both: it names its own branches and writes
 its own titles (often over 72 characters), and its `build(deps)` prefix never ships.
@@ -104,56 +109,41 @@ These three stay on PRs because they are cheap and name the PR that broke packag
 
 ## `release.yml`
 
-Runs on every push to `master`, but publishes only when there is something to
-publish: the `gate` step looks for a `feat`/`fix`/`BREAKING CHANGE` commit since
-the last tag. Docs and chores ride along in the next release candidate rather than cutting one
-of their own.
+The process is [GUIDELINES §8](../GUIDELINES.md#8-releases); this is how it runs. The last job of
+`ci` starts it for each `master` commit whose `all-green` passed. Started by hand, it checks the
+same: a commit that is not on `master`, or didn't pass, is refused.
 
-In order, so that a failure before the push leaves nothing public: bump to the next rc
-in the working tree → build sdist and wheel → generate the config and matcher schemas →
-generate the SBOM → **commit the bump and push it with an annotated tag** (`--atomic`) →
-attest the distributions → create the GitHub Release with all assets → publish to PyPI via
-Trusted Publishing.
+1. **`publish`.** `scripts/release_plan.py` reads the version in `pyproject.toml`. If it has no
+   GitHub Release yet, a release PR was just merged, so it is published: build → tag → PyPI →
+   GitHub Release. Stable also gets the schemas, the SBOM and provenance, and is built from its
+   candidate's tag.
+2. **`docs`**, after a stable release only.
+3. **`pull-requests`** refreshes the two release PRs from the tip of `master`.
 
-**A failure after the tag push** leaves the tag and bump commit public. "Re-run failed
-jobs" does not recover it — the re-run checks out the original commit and bumps again —
-so finish the remaining steps by hand from the tag (`gh release create`, `uv publish` from
-a checkout of the tag), or let the next feat/fix ship the next rc.
+**A failure halfway** is fixed by "Re-run failed jobs". The GitHub Release comes last, so a version
+without one is unfinished: the re-run builds the same tag again, and PyPI skips files it has.
 
-**The release App.** The push lands on a protected `master` and creates a protected `v*`
-tag, so it authenticates as the `ci-doctor-release` GitHub App, the one actor both
-rulesets let through. `actions/create-github-app-token` mints a token scoped to this repo
-that expires within the hour. The bump commit ends in `[skip ci]`, which stops it from
-re-triggering the pipeline.
+**What it refuses to publish.** A candidate whose version no longer fits the commits (a breaking
+change landed just before the merge) gets a corrected PR instead. Stable needs `test-macos` to have
+passed on its candidate. Both release PRs edit the version line, so once a newer candidate is
+merged, an old promote PR conflicts until the bot updates it.
 
-**Provenance.** `actions/attest-build-provenance` signs the distributions, so a user can
-verify what built them.
+**The release App.** `v*` tags are behind a ruleset, so tags are pushed as the `ci-doctor-release`
+GitHub App. It also opens the PRs: CI would not start by itself on PRs opened with `GITHUB_TOKEN`.
+It needs *contents* and *pull requests*, read and write.
 
-**Caching is off in this job.** A restored cache is writable by any branch's
-workflow; in a job that publishes, that trades a few seconds for a wider supply
-chain.
+**The trigger.** `ci.yml` starts this workflow, instead of `workflow_run` watching for `ci` to
+finish: that trigger also reacts to runs from forks, and PyPI may
+[stop trusting it](https://docs.pypi.org/trusted-publishers/troubleshooting/).
+
+**Caching is off here.** A restored cache is writable by any branch's workflow; in a job that
+publishes, that trades a few seconds for a wider supply chain.
 
 ## `docs.yml`
 
-Builds `docs/site` and deploys to GitHub Pages. **Triggered by `release.yml`
-completing**, not by a push.
-
-That indirection fixes a real bug. The site reads its version from
-`pyproject.toml` ([`src/lib/version.ts`](site/src/lib/version.ts)), and
-`release.yml` bumps that file *during* its own run, committing it with `[skip ci]`.
-Building on the push meant rendering the commit before the bump, so the published
-site permanently trailed the latest release by one.
-
-Two details make it work:
-
-- **`release.yml` runs on every push to `master`**, and its "is there anything to
-  release?" check is a *step*, not a workflow-level skip. So a docs-only push still
-  runs it to completion and still triggers this workflow.
-- **The checkout pins `ref: master`.** For `workflow_run`, `actions/checkout`
-  defaults to the SHA of the *triggering* run — the pre-bump commit.
-
-Deploys are skipped when the release failed, so the site never advertises a version
-that did not ship. `workflow_dispatch` is the manual retry.
+Builds `docs/site` from a release tag and deploys it to GitHub Pages. `release.yml` calls it after a
+stable release, so the site always describes what `pip install` gives you. `workflow_dispatch`
+redeploys the latest stable release.
 
 ---
 
@@ -169,7 +159,7 @@ Set in the repository settings, not in a file.
   resolved, squash-merge only;
 - required checks: `all-green`, `conventions`, `sdist + wheel build and check`,
   `config schema generates`, `SBOM generates`; branches need not be up to date;
-- bypass: the `ci-doctor-release` App (always — the release push) and repository admins
+- bypass: the `ci-doctor-release` App (always) and repository admins
   (on pull requests only — merging a red PR in an emergency, never a direct push).
 
 **`release tags`** (`refs/tags/v*`): only the release App can create, move or delete a
