@@ -14,7 +14,7 @@ from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import REPO_CONFIG
 from ci_doctor.errors import SetupError
-from ci_doctor.service.telemetry import decision
+from ci_doctor.service.telemetry import decision, install_id
 from ci_doctor.telemetry.client import instrument
 
 PROJECT_HELP = "The project to serve. Default: the current directory, where most agents start the server."
@@ -54,7 +54,7 @@ class McpCommand(Command):
         if not decision(served).on:
             server.run("stdio")
             return
-        flush = instrument(server)
+        flush = instrument(server, install_id())
         # Agents stop their servers with SIGTERM; exiting through `finally` still sends what's queued.
         previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:

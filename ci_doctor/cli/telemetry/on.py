@@ -23,12 +23,15 @@ ci-doctor's MCP server can send anonymous usage events, to learn how agents use 
   version and model, and the ci-doctor, Python and OS versions. For each failed job
   analyzed: its CI system, the failure's category, which official matchers recognised it
   and their version, and the excerpt's size.
+  A random ID, not derived from you or your machine, lets us count users; it links events
+  from the same install. `ci-doctor telemetry off` deletes it.
   Never sent: arguments, results, logs, code, file or repo names, or anything about you.
   Change it any time: `ci-doctor telemetry off`. Every field: `ci-doctor telemetry schema`."""
 
-#: The same, in two lines, for the question asked inside another command's frame.
+#: The same, in three lines, for the question asked inside another command's frame.
 IN_SHORT = """\
 ci-doctor's MCP server can send anonymous usage events: which tools ran, how long, your agent and model, and each failed job's category, official matchers and evidence size.
+A random ID, not derived from you or your machine, lets us count users; it links events from the same install.
 Never sent: logs, code, arguments, file or repo names, or anything about you. Every field: `ci-doctor telemetry schema`."""
 
 OVERRIDDEN = "It stays off here: DO_NOT_TRACK, CI or a config file says no."
