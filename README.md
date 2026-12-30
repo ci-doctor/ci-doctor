@@ -278,7 +278,9 @@ uv sync --extra google        # or: pip install '.[google]'      — Gemini / Ve
 
 Layered and pydantic-validated: `defaults.yml` < your user config < repo `.ci-doctor.yml` <
 `CI_DOCTOR_*` env < CLI flags, with nested env vars using `__` (`CI_DOCTOR_LLM__MODEL=…`).
-Unknown keys are an error. Minimal config:
+Unknown keys are an error. On your own computer, a repo's config can't pick which secret is read or
+where it is sent until [you confirm it](https://docs.cidoc.dev/reference/configuration/#secrets).
+Minimal config:
 
 ```yaml
 ci: github                            # default; `gitlab` for GitLab CI

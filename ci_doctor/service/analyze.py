@@ -22,13 +22,15 @@ from ci_doctor.core.evidence import EvidenceBundle, build_bundle
 from ci_doctor.core.models import FailureReason, Job, Run, apply_step_results
 from ci_doctor.core.ports import CIProvider, LLMClient, LogSegmenter
 from ci_doctor.engine import Plan, Spec, compile_plan
-from ci_doctor.errors import LogUnavailable
+from ci_doctor.errors import CiUnavailable, LogUnavailable
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.llm.schema import Report
+from ci_doctor.providers.api_client import ApiError
 from ci_doctor.providers.registry import make_ci_provider, make_segmenter, segmenter_for_log
 from ci_doctor.service.brief import Brief, build_brief
 from ci_doctor.service.fit import fit_run
 from ci_doctor.service.logs import WHOLE_LOG_BYTES, read_job_log
+from ci_doctor.service.setup import why_failed
 
 log = logging.getLogger("ci_doctor.service.analyze")
 
@@ -200,10 +202,13 @@ def _fetch(
     """
     from ci_doctor.core.select import select_failed_jobs
 
-    provider = make_ci_provider(cfg)
     segmenter = make_segmenter(cfg)
     tell(f"Fetching run {run_id}")
-    run = provider.fetch_run(run_id)
+    try:
+        provider = make_ci_provider(cfg)
+        run = provider.fetch_run(run_id)
+    except ApiError as err:
+        raise CiUnavailable(f"could not read run {run_id}: {why_failed(err, cfg, run_id)}") from None
     jobs = select_failed_jobs(run.jobs, cfg.analysis.include_allowed_failures)
     if job_id is not None:
         jobs = [j for j in jobs if j.id == job_id]

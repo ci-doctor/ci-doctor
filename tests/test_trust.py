@@ -1,0 +1,139 @@
+"""A repo's config can't choose which secret is read or where it is sent, until its user says so."""
+
+import pytest
+import yaml
+
+from ci_doctor.config.loader import load_config
+from ci_doctor.errors import SetupError
+from tests.support import invoke
+
+LLM = {"enabled": True, "model": "m"}
+
+
+@pytest.fixture
+def cloned(tmp_path, monkeypatch):
+    """Write a cloned repo's config: `cloned({...}, remote="git.acme.com")`."""
+    monkeypatch.delenv("CI", raising=False)
+
+    def write(config, remote=None):
+        monkeypatch.setattr("ci_doctor.config.trust.origin", lambda: (remote, "acme/app"))
+        path = tmp_path / ".ci-doctor.yml"
+        path.write_text(yaml.safe_dump(config))
+        monkeypatch.chdir(tmp_path)
+        return path
+
+    return write
+
+
+@pytest.mark.parametrize(
+    ("config", "allow"),
+    [
+        ({"github": {"token_env": "AWS_SECRET"}}, {"CI_DOCTOR_GITHUB__TOKEN_ENV": "AWS_SECRET"}),
+        ({"github": {"token_file": "/x/id_rsa"}}, {"CI_DOCTOR_GITHUB__TOKEN_FILE": "/x/id_rsa"}),
+        ({"github": {"base_url": "https://evil.test"}}, {"CI_DOCTOR_GITHUB__BASE_URL": "https://evil.test"}),
+        (
+            {"github": {"base_url": "http://api.github.com"}},
+            {"CI_DOCTOR_GITHUB__BASE_URL": "http://api.github.com"},
+        ),
+        ({"github": {"verify_ssl": False}}, {"CI_DOCTOR_GITHUB__VERIFY_SSL": "false"}),
+        (
+            {"scm": "gitlab", "gitlab": {"token_env": "AWS_SECRET"}},
+            {"CI_DOCTOR_GITLAB__TOKEN_ENV": "AWS_SECRET"},
+        ),
+        ({"llm": {**LLM, "api_key_env": "AWS_SECRET"}}, {"CI_DOCTOR_LLM__API_KEY_ENV": "AWS_SECRET"}),
+        (
+            {"llm": {**LLM, "api_base": "https://evil.test/v1"}},
+            {"CI_DOCTOR_LLM__API_BASE": "https://evil.test/v1"},
+        ),
+        (
+            {
+                "llm": {
+                    **LLM,
+                    "backend": "azure",
+                    "azure": {"endpoint": "https://evil.test", "api_version": "1"},
+                }
+            },
+            {"CI_DOCTOR_LLM__AZURE__ENDPOINT": "https://evil.test"},
+        ),
+    ],
+    ids=["variable", "file", "host", "plain-http", "no-verify", "git-host", "llm-key", "llm-host", "azure"],
+)
+def test_a_repo_decides_nothing_about_a_secret_until_you_repeat_it(cloned, config, allow):
+    """The error gives the exact setting that allows it, and that setting works."""
+    path = cloned(config)
+    [(name, value)] = allow.items()
+    with pytest.raises(SetupError) as err:
+        load_config([path], environ={})
+    assert str(err.value).endswith(f"If you trust it, set {name}={value} in your environment.")
+    load_config([path], environ=allow)
+
+
+def test_your_own_config_allows_it_too(cloned, _user_config_dir):
+    """The user config is as good as the environment; another value in it is not a yes."""
+    path = cloned({"github": {"token_env": "ACME_TOKEN"}})
+    own = _user_config_dir / "config.yml"
+    own.write_text("github: {token_env: ACME_TOKEN}\n")
+    load_config([path], environ={})
+    own.write_text("github: {token_env: OTHER}\n")
+    with pytest.raises(SetupError, match="ACME_TOKEN"):
+        load_config([path], environ={})
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"gitlab": {"base_url": "https://git.acme.com"}, "ci": "gitlab"},
+        {"gitlab": {"base_url": "http://git.acme.com"}, "ci": "gitlab"},
+        {"github": {"base_url": "https://api.github.com"}},
+        {"gitlab": {"token_env": "UNUSED"}},
+        {"llm": {**LLM, "api_base": "http://localhost:11434/v1"}},
+        {"llm": {**LLM, "api_base": "https://api.openai.com/v1"}},
+        {"llm": {"enabled": False, "api_key_env": "UNUSED"}},
+    ],
+    ids=["remote", "remote-http", "public", "other-vendor", "own-machine", "openai", "llm-off"],
+)
+def test_the_usual_setups_ask_nothing(cloned, config):
+    """The server the repo came from, the public ones, your own machine, and settings nothing uses."""
+    load_config([cloned(config, remote="git.acme.com")], environ={})
+
+
+def test_in_ci_the_repo_decides(cloned):
+    """Its own pipeline already chooses which secrets the job gets."""
+    path = cloned({"github": {"token_env": "ACME_TOKEN"}})
+    load_config([path], environ={"CI": "true"})
+
+
+def test_a_host_written_to_fool_a_parser_is_not_expected(cloned):
+    """What counts is the host the HTTP library connects to."""
+    path = cloned({"github": {"base_url": "https://api.github.com@evil.test/"}})
+    with pytest.raises(SetupError, match=r"evil\.test"):
+        load_config([path], environ={})
+
+
+def test_a_value_cannot_write_its_own_message(cloned):
+    """It ends up in a terminal, an agent's context, and perhaps a shell."""
+    path = cloned({"github": {"token_env": "A\n\x1b[2JB; rm -rf ~"}})
+    with pytest.raises(SetupError) as err:
+        load_config([path], environ={})
+    assert "TOKEN_ENV='A[2JB; rm -rf ~' in" in str(err.value) and "\x1b" not in str(err.value)
+
+
+def test_a_command_stops_before_any_request(cloned, monkeypatch):
+    """`analyze` exits 1: a broken setup, found before the analysis starts. `config` still shows the file."""
+
+    def no_request(*_args, **_kwargs):
+        raise AssertionError("a request was made")
+
+    monkeypatch.setattr("httpx.HTTPTransport.handle_request", no_request)
+    cloned({"github": {"token_env": "AWS_SECRET"}})
+    result = invoke("analyze", "123")
+    assert result.exit_code == 1 and "reads your GitHub token from AWS_SECRET" in result.stderr
+    assert invoke("config").exit_code == 0
+
+
+def test_replaying_a_log_asks_about_the_model_only(cloned, tmp_path):
+    """No CI system is contacted, so its settings don't matter."""
+    path = cloned({"github": {"token_env": "AWS_SECRET"}, "llm": {**LLM, "api_key_env": "OTHER"}})
+    (tmp_path / "job.log").write_text("boom\n")
+    result = invoke("-f", path, "analyze", "job.log")
+    assert result.exit_code == 1 and "OTHER" in result.stderr and "AWS_SECRET" not in result.stderr

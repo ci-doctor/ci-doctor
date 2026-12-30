@@ -3,7 +3,7 @@ import { Code } from "astro:components";
 import Base from "../../layouts/Base.astro";
 import { url } from "../../lib/url";
 
-const local = `# Replay a log you saved from a failed job — no CI, no token, no LLM:
+const local = `# Replay a log you saved from a failed job — no CI and no token:
 ci-doctor analyze ~/Downloads/failing-job.log
 
 # Or hit a live run from your checkout. With no CI_PROJECT_ID / GITHUB_REPOSITORY
@@ -69,15 +69,15 @@ ci-doctor config --validate`;
     <h2>What it still needs to reach</h2>
     <ul class="tight">
         <li>
-            Your GitLab or GitHub API host — unless you replay a saved log, in
-            which case nothing.
+            Your GitLab or GitHub API host — unless you replay a saved log.
         </li>
         <li>
             Your LLM endpoint, if you configured one. Skip it and the
             deterministic report is the output.
         </li>
         <li>
-            Each matcher registry you declare — none, if it is a local path.
+            Each matcher registry you declare — not if it is a local path, or its matchers
+            are cached.
         </li>
     </ul>
     <p>

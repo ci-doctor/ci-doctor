@@ -13,6 +13,8 @@ from ci_doctor.cli._console import terminal
 from ci_doctor.cli._console.output import pager
 from ci_doctor.cli.analyze import AnalyzeCommand
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.outage import Outage
+from ci_doctor.providers.api_client import ApiError
 from tests import support
 from tests.support import invoke
 
@@ -256,7 +258,7 @@ def test_config_validate_reports_ok_and_failure(registry_config):
     (registry_config / "bad.yml").write_text("llm:\n  nope: 1\n")
     result = invoke("-f", "bad.yml", "config", "--validate")
     assert result.exit_code == 1
-    assert "invalid config" in result.stderr  # named, not raised
+    assert "bad.yml: unknown key llm.nope." in result.stderr  # named, not raised
 
     out = _run("config", "--validate")
     assert "config ok" in out
@@ -271,7 +273,7 @@ def test_analyze_reports_a_bad_config_as_a_config_error(monkeypatch, tmp_path):
     result = invoke("-f", "bad.yml", "analyze", "job.log")
     err = result.stderr
     assert result.exit_code == 1
-    assert "invalid config" in err
+    assert "bad.yml: denoise.noise_patterns.0: '(?=x)' is not valid RE2" in err
     assert "internal error" not in err
 
 
@@ -324,3 +326,41 @@ def test_every_command_has_examples_that_name_it():
             if not command.examples or bad:
                 wrong[f"{group}{command.name}"] = bad or "no examples"
     assert wrong == {}
+
+
+def test_a_run_that_cannot_be_read_is_explained_and_exits_zero(monkeypatch, registry_config):
+    """Invariant #3 holds, and it isn't called an internal error."""
+
+    def refused(_cfg):
+        raise ApiError("GitHub", 404, "Not Found")
+
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", refused)
+    monkeypatch.delenv("CI_DOCTOR_GITHUB_TOKEN", raising=False)
+    result = invoke("analyze", "123")
+    assert result.exit_code == 0
+    assert "could not read run 123: no run 123 here, or this repo isn't visible" in result.stderr
+    assert "set CI_DOCTOR_GITHUB_TOKEN" in result.stderr and "internal error" not in result.stderr
+
+
+def test_a_gitlab_repo_without_ci_set_is_told_so(monkeypatch, registry_config):
+    """GitHub is only the default, so asking for its token would mislead."""
+    (registry_config / ".gitlab-ci.yml").touch()
+    monkeypatch.delenv("CI_DOCTOR_GITHUB_TOKEN", raising=False)
+    assert "This looks like a GitLab repo: set `ci: gitlab`" in _run("config", "--validate")
+
+    def down(_cfg):
+        raise ApiError("GitHub", None, outage=Outage("address", "Can't reach api.github.com."))
+
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", down)
+    assert "Can't reach api.github.com. This looks like a GitLab repo" in invoke("analyze", "123").stderr
+    monkeypatch.setenv("CI_DOCTOR_CI", "github")
+    assert "looks like" not in _run("config", "--validate")
+
+
+def test_a_long_log_line_is_not_folded(monkeypatch, capsys):
+    """A folded command or address can't be copied."""
+    monkeypatch.setattr(terminal.LOG_CONSOLE, "width", 40)
+    monkeypatch.setattr(terminal.LOG_CONSOLE, "file", sys.stderr)
+    terminal.configure_logging("info", colour=False)
+    logging.getLogger("ci_doctor.cli").error("see " + "x" * 60 + " and more\nsecond [line]")
+    assert capsys.readouterr().err == "ERROR    see " + "x" * 60 + " and more\n         second [line]\n"

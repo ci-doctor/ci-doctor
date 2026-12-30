@@ -42,7 +42,7 @@ def test_scm_is_independent_of_ci(tmp_path):
     """The mixed case the split exists for: Jenkins building a GitLab repo."""
     p = tmp_path / ".ci-doctor.yml"
     p.write_text("ci: jenkins\nscm: gitlab\n")
-    cfg = load_config(repo_config=p, environ={})
+    cfg = load_config(repo_config=p, environ={}, uses=())  # Jenkins can't be read yet
     assert (cfg.ci, cfg.scm_vendor) == ("jenkins", "gitlab")
 
 
@@ -206,3 +206,43 @@ def test_the_user_config_sits_between_the_defaults_and_the_repo_file(tmp_path, _
     repo.write_text("llm:\n  model: the-repo's\n")
     cfg = load_config(repo, environ={})
     assert (cfg.ci, cfg.llm.model) == ("github", "the-repo's")
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ("gitlab: {base_ur: s3cret}", "unknown key gitlab.base_ur. Did you mean base_url?"),
+        ("matchers: {includes: []}", "unknown key matchers.includes. Did you mean include?"),
+        ("nonsense: 1", "unknown key nonsense."),
+        ("github: {timeout_seconds: soon}", "github.timeout_seconds must be a whole number, not 'soon'"),
+        ("github: {verify_ssl: [1]}", "github.verify_ssl must be true or false, not a list"),
+        ("github: 3", "github must be a mapping, not 3"),
+        ("llm: {backend: gpt}", "llm.backend must be 'openai', "),
+        ("llm: {backend: azure}", "llm: llm.backend 'azure' requires an `llm.azure:` block"),
+        ("ci: [", "not valid YAML on line 2"),
+        ("- a", "the top level must be a mapping"),
+        ("ci: jenkins", "ci: jenkins isn't supported yet. Use github or gitlab."),
+    ],
+)
+def test_a_mistake_is_one_sentence(tmp_path, body, said):
+    """It names the file and the key, and never links to a library's website."""
+    path = _write(tmp_path, body + "\n")
+    with pytest.raises(SetupError) as err:
+        load_config(repo_config=path, environ={})
+    text = str(err.value)
+    assert said in text and "pydantic" not in text and "s3cret" not in text and "\n" not in text
+    assert text.startswith(str(path)) or "isn't supported" in text
+
+
+def test_a_mistake_names_the_layer_it_came_from(tmp_path):
+    """A file is not blamed for what the environment set."""
+    path = _write(tmp_path, "github: {timeout_seconds: 5}\n")
+    with pytest.raises(SetupError, match=r"^CI_DOCTOR_\* environment variables: github.timeout_seconds"):
+        load_config(repo_config=path, environ={"CI_DOCTOR_GITHUB__TIMEOUT_SECONDS": "soon"})
+
+
+def test_every_mistake_is_listed(tmp_path):
+    """Fixing one at a time would take a run each."""
+    with pytest.raises(SetupError) as err:
+        load_config(repo_config=_write(tmp_path, "nope: 1\ngithub: {timeout_seconds: x}\n"), environ={})
+    assert len(str(err.value).splitlines()) == 2

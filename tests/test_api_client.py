@@ -84,8 +84,8 @@ def test_an_error_without_a_json_body_falls_back_to_the_reason_phrase():
         client.get_json("/x")
 
 
-def test_no_answer_is_an_error_named_by_its_kind():
-    """With no response, the error is named by its type."""
+def test_no_answer_says_what_to_check():
+    """With no response, the error names the host and what to do."""
 
     def refused(request):
         raise httpx.ConnectError("connection refused", request=request)
@@ -93,7 +93,8 @@ def test_no_answer_is_an_error_named_by_its_kind():
     client, _, _ = _client({("GET", "/api/v4/x"): refused})
     with pytest.raises(ApiError) as err:
         client.get_json("/x")
-    assert (err.value.status, err.value.detail) == (None, "ConnectError")
+    assert err.value.status is None
+    assert err.value.detail.startswith("Can't reach git.example.com. Check the address, your VPN")
 
 
 def test_a_body_that_is_not_json_is_an_error():

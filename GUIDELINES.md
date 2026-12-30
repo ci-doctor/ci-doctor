@@ -31,7 +31,8 @@ ci_doctor/
                     logs (reading a job's log), brief, fit (one run budget), deliver,
                     matchers, setup, report
   config/           schemas/ (§2.2), defaults.yml, the layered loader, dump, edit,
-                    files (which files are read, which one is edited)
+                    files (which files are read, which one is edited), explain (a mistake in
+                    one sentence), trust (what a repo's config may not decide alone)
   core/             provider-neutral: models, ports, attribution (pure), denoise,
                     redact, evidence
   engine/           the matching engine, pure (§2.3): spec/ (matcher files), compile/
@@ -39,7 +40,8 @@ ci_doctor/
   telemetry/        anonymous MCP usage events, only with consent (invariant #13): client
                     (PostHog's MCP instrumentation, the allowlist, the only PostHog import)
   lib/              shared low-level helpers, a leaf: regex.py (RE2 for every user-
-                    or matcher-supplied regex), files.py (ENCODING, atomic writes), tls.py (which certificates to trust), edit/ (change
+                    or matcher-supplied regex), files.py (ENCODING, atomic writes), tls.py (which certificates to trust), outage.py
+                    (what to tell someone whose connection failed), edit/ (change
                     one entry of a JSON, Markdown, TOML or YAML file, keep the rest)
   llm/              Report schema, prompt templates, backends
   render/           terminal (rich), markdown
@@ -115,8 +117,8 @@ cli/
   table row is a frozen dataclass subclassing `Row`, its fields the columns.
 - **Config edits** go to the user config unless `--write-to` names another file.
 - **Asking the user** goes through `_console/tui/` (`from ci_doctor.cli._console.tui import ...`):
-  `pick_many`, `pick_one` and `yes_no`, inline `questionary` prompts (arrows, space, Enter)
-  that never take over the screen. questionary is imported on first use. A command asks only when
+  `pick_many`, `pick_one`, `yes_no` and `text`, inline `questionary` prompts that never take over
+  the screen. questionary is imported on first use. A command asks only when
   `interactive()` (a terminal on both ends, not `--plain`) and it was given no flags; any
   flag means a script or a decision already made. Ctrl-C or end of input raises
   `Cancelled`, which an editing command turns into "nothing written", exit 0. Tests type
@@ -265,6 +267,12 @@ invariants go on the end. The first three, and #10, are load-bearing:
     tool's result, a command's output or an exit code, and never delays an exit by more
     than 2 s; its one change to a tool's schema is the optional `llm_model` argument, there
     only with consent. Pinned by `tests/test_telemetry.py`.
+14. **A cloned repo doesn't choose your secrets.** On a person's computer, a repo's config file
+    can't pick alone which variable or file a secret is read from, or an unexpected server to
+    send it to: `load_config` stops before any request until the person sets the same value. A new
+    setting that names a secret or an address goes into `config/trust.py`, and a new vendor is
+    covered by its entry in `providers/hosts.py`. Say what you contact in `load_config(uses=...)`.
+    Pinned by `tests/test_trust.py`.
 
 ## 4. Writing tests
 
@@ -488,7 +496,8 @@ token read and a second version probe for nothing.
 provider needs only a few calls, and `ApiClient` already handles auth, TLS,
 pagination, rate limits and redirects. A new adapter only names its endpoints and maps
 the JSON in `_to_job`. On a log, turn an `ApiError` into `None` (no log) or
-`errors.LogUnavailable` (could not read it), per §7. Test it with `support.FakeApi`.
+`errors.LogUnavailable` (could not read it), per §7. What a failed connection says to the
+user is in `lib/outage.py`; don't show a library's own message. Test it with `support.FakeApi`.
 
 ### 5.5 Resolve the repository outside CI
 

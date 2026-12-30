@@ -15,7 +15,7 @@ from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import config_files
 from ci_doctor.config.loader import load_config
 from ci_doctor.core.models import Run
-from ci_doctor.errors import SetupError
+from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.service.analyze import JobResult, analyze_log, analyze_run
 from ci_doctor.service.deliver import payload, post_note, write_artifacts
@@ -31,12 +31,12 @@ class OutputFormat(StrEnum):
 
 
 class AnalyzeCommand(Command):
-    """Explain why a CI run failed: a live run by id, or a log file replayed offline."""
+    """Explain why a CI run failed: a live run by id, or a saved log."""
 
     name = "analyze"
     examples = (
         'ci-doctor analyze "$CI_PIPELINE_ID"   # a live run, inside CI',
-        "ci-doctor analyze failing-job.log   # replay a saved log, offline",
+        "ci-doctor analyze failing-job.log   # replay a saved log",
         "ci-doctor analyze 18234567890 --format json | jq '.[0].summary'",
     )
 
@@ -45,7 +45,10 @@ class AnalyzeCommand(Command):
         self,
         target: Annotated[
             str | None,
-            typer.Argument(help="Pipeline/run id, or the path to a raw job log to replay offline."),
+            typer.Argument(
+                help="Pipeline/run id, or the path to a saved job log. "
+                "A log needs only the matchers: cached, or a local copy."
+            ),
         ] = None,
         job_id: Annotated[str | None, typer.Option("--job-id", help="Analyze a single job id.")] = None,
         output_format: Annotated[
@@ -60,6 +63,9 @@ class AnalyzeCommand(Command):
             self._analyze(target, job_id, output_format)
         except (SetupError, SystemExit):
             raise
+        except CiUnavailable as exc:
+            log.error(f"{exc}\nExiting 0, so this doesn't change the pipeline's result.")
+            raise SystemExit(0) from None
         except BaseException as exc:  # noqa: BLE001 - analyzer must never alter pipeline outcome
             log.error(f"internal error, exiting 0 to preserve pipeline status: {exc}")
             raise SystemExit(0) from None
@@ -70,11 +76,11 @@ class AnalyzeCommand(Command):
         Raises:
             SetupError: On a broken setup, detected before analysis starts.
         """
-        cfg = load_config(config_files())
+        replay = target is not None and Path(target).is_file()
+        cfg = load_config(config_files(), uses=("llm",) if replay else ("ci", "llm"))
         log.info(f"config: ci {cfg.ci}, git host {cfg.scm_vendor or 'none'}")
         if target is None:
             raise SetupError("nothing to do: pass a pipeline id, or the path to a log to replay.")
-        replay = Path(target).is_file()
         if not replay and self._looks_like_a_path(target):
             raise SetupError(f"no such log file: {target}")
         matchers = load_matchers(cfg.matchers)

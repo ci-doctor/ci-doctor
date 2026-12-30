@@ -21,6 +21,7 @@ from dulwich.objects import Commit, ObjectID
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.outage import outage
 from ci_doctor.matchers.models import INDEX
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, trust
 from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS
@@ -111,8 +112,9 @@ class GitTransport(Transport):
             ) from None
         except Exception as err:  # noqa: BLE001 - dulwich has no one type for an answer it can't read
             cause = err.__cause__
-            outage = isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError)
-            raise (Unreachable if outage else SetupError)(f"git: {str(err) or type(err).__name__}") from None
+            if isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError):
+                raise Unreachable.after(outage(cause, url.hostname or url.netloc)) from None
+            raise SetupError(f"git: {str(err) or type(err).__name__}") from None
         if rel not in files:
             raise SetupError(f"{rel} is not in the repository at {commit[:12]}")
         if len(files[rel]) > cap:

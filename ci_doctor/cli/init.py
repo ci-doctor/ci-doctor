@@ -27,17 +27,23 @@ from ci_doctor.cli.matchers.add import AddCommand
 from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import REPO_CONFIG, anchor_registry, env_overlay, repo_paths, user_config
+from ci_doctor.config.loader import (
+    REPO_CONFIG,
+    anchor_registry,
+    env_overlay,
+    repo_paths,
+    unconfirmed,
+    user_config,
+)
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import Index
-from ci_doctor.matchers.registry.cache import Cache
-from ci_doctor.matchers.registry.resolve import fetch_index, redact, registry_dir, session
-from ci_doctor.matchers.registry.transports import transport_for
+from ci_doctor.matchers.registry.resolve import redact
 from ci_doctor.providers.git_origin import origin
 from ci_doctor.providers.hosts import HOSTS, base_url, likely
-from ci_doctor.service.setup import WrongAddress, check_ci, sends_token_as_expected
+from ci_doctor.service.matchers import check_registry, registry_owner, save_registry
+from ci_doctor.service.setup import WrongAddress, check_ci
 
 OFFICIAL = "official"
 DEFAULT_INCLUDE = [f"{OFFICIAL}/all"]
@@ -52,10 +58,6 @@ COPY = """\
 2. Bring the folder here:    ci-doctor registry add official=./matchers
 3. Pick what to run:         ci-doctor matchers add"""
 OWN = "Does your company have its own copy? Give its folder, https:// or git+https:// address."
-CERTIFICATE = (
-    "If your company checks HTTPS traffic, set REQUESTS_CA_BUNDLE (it wins over SSL_CERT_FILE) to its certificates, "
-    "then run `ci-doctor init` again."
-)
 SCRIPTED = (
     "init asks questions, so it needs a terminal. From a script, set `ci` in .ci-doctor.yml "
     "(and `base_url` for your own server), then run the other steps: "
@@ -91,6 +93,10 @@ class InitCommand(Command):
             skip()
             outro("Stopped. What was saved above stays.")
             return
+        except Exception:
+            skip()
+            outro("Stopped by an error. What was saved above stays.")
+            raise
         offer()
         outro(RESTART if installed else "Done.")
 
@@ -99,7 +105,7 @@ class InitCommand(Command):
         cfg = editable()
         shared = [p for p in repo_paths(files().paths()) if p != user_config()]
         if "ci" in env_overlay(os.environ) or any(read_block(p, "ci") for p in (user_config(), *shared)):
-            self._chosen_ci(cfg, shared)
+            self._chosen_ci(cfg)
             return
         vendors, remote = list(HOSTS), origin()[0]
         vendor = pick_one(
@@ -109,8 +115,8 @@ class InitCommand(Command):
         )
         configured = getattr(cfg, vendor).base_url
         public = base_url(vendor, HOSTS[vendor].public)
-        checked = sends_token_as_expected(_with(cfg, vendor, configured), shared)
-        if not checked:  # and their address isn't offered: one Enter would send the token there
+        asked = unconfirmed(_with(cfg, vendor, configured), files().paths(), ("ci",))
+        if asked:  # and their address isn't offered: one Enter would send the token there
             address, ok, said = configured, False, ""
         elif remote == HOSTS[vendor].public and configured == public:
             address = public
@@ -130,8 +136,8 @@ class InitCommand(Command):
             step("CI", str(err), Mark.WARN)
             return
         step(f"Saved in {target.target()}")
-        if not checked:
-            _not_checked(vendor, address)
+        if asked:
+            _not_checked(asked)
             return
         step("CI", f"{HOSTS[vendor].label}: {said}", Mark.DONE if ok else Mark.WARN)
 
@@ -156,19 +162,19 @@ class InitCommand(Command):
                     return address, *check_ci(_with(cfg, vendor, address))
             except WrongAddress as err:
                 if address == refused:
-                    return address, False, f"kept {address}, though {err}"
-                step(f"Can't reach {address}", str(err), Mark.WARN)
+                    return address, False, f"kept {address}. {err}"
+                step("That address doesn't work yet", str(err), Mark.WARN)
                 note("Correct it, or press Enter to keep it.")
                 refused = address
 
     @staticmethod
-    def _chosen_ci(cfg: Config, shared: list[Path]) -> None:
+    def _chosen_ci(cfg: Config) -> None:
         """A config file already says which CI system: ask nothing, only check it."""
         if cfg.ci not in HOSTS:
             step("CI", f"your config says {cfg.ci}, but ci-doctor reads {' or '.join(HOSTS)}", Mark.WARN)
             return
-        if not sends_token_as_expected(cfg, shared):
-            _not_checked(cfg.ci, getattr(cfg, cfg.ci).base_url)
+        if asked := unconfirmed(cfg, files().paths(), ("ci",)):
+            _not_checked(asked)
             return
         ok, said = _check(cfg)
         step("CI", f"{HOSTS[cfg.ci].label}: {said}", Mark.DONE if ok else Mark.WARN)
@@ -182,7 +188,7 @@ class InitCommand(Command):
             if any(ref.startswith(f"{OFFICIAL}/") for ref in include):
                 try:
                     with spinner("Reading the matcher registry"):
-                        index = _index(cfg, cfg.registries[OFFICIAL])
+                        index = check_registry(cfg, OFFICIAL, cfg.registries[OFFICIAL], cached=True)
                 except SetupError as err:
                     index = self._own_registry(cfg, err)
                 if index is None:
@@ -211,14 +217,10 @@ class InitCommand(Command):
         """
         location = cfg.registries[OFFICIAL]
         step("Matchers", f"can't read {redact(location)}: {_cause(str(err))}", Mark.WARN)
-        if "certificate" in str(err).lower():
-            note(CERTIFICATE)
-        shared = [p for p in repo_paths(files().paths()) if p != user_config()]
-        for path in shared:
-            if OFFICIAL in (read_block(path, "matchers").get("registries") or {}):
-                note(f"{path} sets that address. To change it for everyone using that file:")
-                note(f"ci-doctor --write-to {path} registry add official=<folder or address>")
-                return None
+        if path := registry_owner(files(), OFFICIAL):
+            note(f"{path} sets that address. To change it for everyone using that file:")
+            note(f"ci-doctor --write-to {path} registry add official=<folder or address>")
+            return None
         note(OWN)
         while answer := text("Your matcher registry (empty if you have none)", show=redact):
             if redact(answer) != answer:
@@ -227,15 +229,11 @@ class InitCommand(Command):
             try:
                 location = anchor_registry(os.path.expanduser(answer), Path.cwd())  # noqa: PTH111 - Path's raises on an unknown user
                 with spinner("Checking it"):
-                    index = _index(cfg, location)
-                    folder = not transport_for(location).cacheable
+                    index = check_registry(cfg, OFFICIAL, location, cached=True)
             except (SetupError, OSError, ValueError) as bad:  # ValueError: urlsplit, on a malformed address
                 step("Can't read it", _cause(str(bad)), Mark.WARN)
                 continue
-            # Teammates can use a URL, but not a folder on this machine.
-            target = ConfigFiles(files().files, files().write_to or (None if folder else REPO_CONFIG))
-            target.edit("matchers", lambda m: m.setdefault("registries", {}).update({OFFICIAL: location}))  # noqa: B023 - runs now
-            step(f"Saved in {target.target()}")
+            step(f"Saved in {save_registry(files(), OFFICIAL, location)}")
             if editable().matchers.registries[OFFICIAL] != location:
                 step(
                     "Matchers",
@@ -249,9 +247,10 @@ class InitCommand(Command):
         return None
 
 
-def _not_checked(vendor: str, address: str) -> None:
-    step("CI", f"{HOSTS[vendor].label} at {redact(address)}, not checked", Mark.WARN)
-    note("This repo's config picks that server or the token to use. Check both before setting a token.")
+def _not_checked(asked: str) -> None:
+    step("CI", "not checked", Mark.WARN)
+    for line in asked.splitlines():
+        note(line)
 
 
 def _with(cfg: Config, vendor: str, address: str) -> Config:
@@ -266,11 +265,6 @@ def _check(cfg: Config) -> tuple[bool, str]:
             return check_ci(cfg)
     except WrongAddress as err:
         return False, f"{redact(getattr(cfg, cfg.ci).base_url)}: {err}"
-
-
-def _index(cfg: MatchersConfig, location: str) -> Index:
-    with session(cfg) as http:
-        return fetch_index(OFFICIAL, registry_dir(OFFICIAL, location), http, Cache.open(cfg))
 
 
 def _cause(message: str) -> str:

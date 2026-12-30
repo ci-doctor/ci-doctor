@@ -171,7 +171,10 @@ def _timeout(request):
     [
         (json_reply({"message": "403 Forbidden"}, 403), "HTTP 403: Forbidden"),
         (httpx.Response(500), "HTTP 500: Internal Server Error"),
-        (_timeout, "ConnectTimeout"),
+        (
+            _timeout,
+            "gitlab.com isn't answering. Check your VPN, or try again in a few minutes.",
+        ),
     ],
 )
 def test_a_trace_that_could_not_be_read_is_unavailable_not_missing(reply, message):

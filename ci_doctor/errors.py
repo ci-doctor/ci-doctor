@@ -11,6 +11,10 @@ class SetupError(Exception):
     """A setup problem the user must fix; the message says what and where."""
 
 
+class CiUnavailable(Exception):
+    """The CI system gave no run: no answer, no access, no such run. The message says what to do."""
+
+
 class LogUnavailable(Exception):
     """A job's log exists, or may exist, but could not be read: a refusal, an outage, a timeout.
 

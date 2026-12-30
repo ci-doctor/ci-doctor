@@ -89,7 +89,7 @@ def _config(paths: list[Path]) -> Section:
     files = ["user config"] if user_config().is_file() else []
     fields = [("files", ", ".join([*files, *(p.name for p in paths)]) or "none")]
     try:
-        cfg = load_config(paths)
+        cfg = load_config(paths, uses=())
     except SetupError as err:
         return Section("config", [*fields, ("error", str(err))])
     llm, matchers = cfg.llm, cfg.matchers

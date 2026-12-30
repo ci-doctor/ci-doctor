@@ -260,13 +260,13 @@ def test_a_failed_blob_download_is_unavailable_and_never_names_the_signed_url():
 
 
 def test_a_timeout_is_unavailable():
-    """No response at all: the message is the error's type, since there is no status to give."""
+    """No response at all: the message says so, since there is no status to give."""
 
     def slow(request):
         raise httpx.ReadTimeout("timed out", request=request)
 
     provider, _ = _github({("GET", f"{REPO}/actions/jobs/11/logs"): slow})
-    with pytest.raises(LogUnavailable, match="^ReadTimeout$"):
+    with pytest.raises(LogUnavailable, match="^api.github.com isn't answering"):
         provider.fetch_job_log(Job(id="11", name="build", status="failed"))
 
 

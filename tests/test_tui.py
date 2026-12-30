@@ -13,6 +13,7 @@ from ci_doctor.cli._console.tui import (
     pick_many,
     pick_one,
     prompts,
+    text,
     theme,
     yes_no,
 )
@@ -51,7 +52,18 @@ def test_yes_no(keys, typed, default, expected):
     assert yes_no("Go?", default=default) is expected
 
 
-@pytest.mark.parametrize("ask", [lambda: pick_many("Which?", OPTIONS, [0]), lambda: yes_no("Go?")])
+def test_text_starts_from_the_default_and_can_hide_the_answer(keys, capsys):
+    """Enter takes what is typed in already; `show` decides what stays on screen."""
+    keys.send_text(ENTER)
+    assert text("Where?", default="here") == "here"
+    keys.send_text("\x15 s3cret " + ENTER)
+    assert text("Where?", lambda _answer: "***", default="here") == "s3cret"
+    assert "s3cret" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "ask", [lambda: pick_many("Which?", OPTIONS, [0]), lambda: yes_no("Go?"), lambda: text("Where?")]
+)
 def test_ctrl_c_cancels(keys, ask):
     """Ctrl-C is a cancel, never a silent default."""
     keys.send_text(CTRL_C)

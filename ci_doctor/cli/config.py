@@ -46,7 +46,7 @@ class ConfigCommand(Command):
         elif schema:
             page(schema_json(), "json", force=less)
         elif diff:
-            lines = diff_lines(as_yaml(default_config()), as_yaml(load_config(config_files())))
+            lines = diff_lines(as_yaml(default_config()), as_yaml(load_config(config_files(), uses=())))
             page("\n".join(lines) or "no differences: running on the shipped defaults.", "diff", force=less)
         else:
-            page(as_yaml(load_config(config_files())), "yaml", force=less)
+            page(as_yaml(load_config(config_files(), uses=())), "yaml", force=less)

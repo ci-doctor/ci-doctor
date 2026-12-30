@@ -22,6 +22,7 @@ import httpx
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.outage import Outage
 from ci_doctor.lib.tls import tls_verify
 
 #: Transport name -> its class.
@@ -41,6 +42,21 @@ class Unreachable(SetupError):
     Unlike a 404 or a bad file, an outage is the registry's, not the setup's, so
     a run that has the index cached carries on with it.
     """
+
+    def __init__(self, message: str, *, offline: bool = False) -> None:
+        """Build the error.
+
+        Args:
+            message: What happened and what to do.
+            offline: Whether this machine may have no way to reach it, so a copy would help.
+        """
+        super().__init__(message)
+        self.offline = offline
+
+    @classmethod
+    def after(cls, failed: Outage) -> "Unreachable":
+        """The error for a failed connection."""
+        return cls(failed.text, offline=failed.kind in ("address", "silent"))
 
 
 @dataclass(frozen=True)

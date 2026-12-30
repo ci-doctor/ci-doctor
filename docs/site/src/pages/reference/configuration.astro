@@ -163,6 +163,29 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
         <code>ci-doctor --write-to .ci-doctor.yml matchers add …</code> edits the repo file instead.
     </p>
 
+    <h2 id="secrets">Whose secrets a repo's config may use</h2>
+    <p>
+        A repo you clone brings its own <code>.ci-doctor.yml</code>, which could name any of
+        your environment variables as the token and any server to send it to. So on your own
+        computer these settings stop the command until you confirm them, before anything is
+        sent:
+    </p>
+    <ul class="tight">
+        <li><code>token_env</code>, <code>token_file</code> and <code>llm.api_key_env</code></li>
+        <li>
+            a <code>base_url</code>, <code>llm.api_base</code> or
+            <code>llm.azure.endpoint</code> on a host that is neither the provider's public one
+            nor your git remote's (for the model, your own machine is fine too)
+        </li>
+        <li><code>verify_ssl: false</code>, or plain <code>http://</code> to a public host</li>
+    </ul>
+    <p>
+        The error names the variable that confirms it, such as
+        <code>CI_DOCTOR_GITLAB__TOKEN_ENV=ACME_TOKEN</code>. The same value in your user config
+        works too, for every repo. Nothing is asked in CI (when <code>CI</code> is set), where
+        the repo's own pipeline already decides which secrets it gets.
+    </p>
+
     <h2>Inspecting the result</h2>
     <p>Config bugs are almost always a layer you forgot was applied. Ask:</p>
     <Code code={inspect} lang="bash" theme="github-dark" />

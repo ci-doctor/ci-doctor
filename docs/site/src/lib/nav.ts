@@ -38,7 +38,7 @@ export const nav: NavSection[] = [
     blurb: 'Install it, run it on a real failure, and check what it needs.',
     pages: [
       { href: '/start/install/', label: 'Install', blurb: 'From PyPI with uv or pip, and the LLM extras.' },
-      { href: '/start/first-run/', label: 'First run', blurb: 'Replay a saved log offline, then point it at a live pipeline. What the report looks like.' },
+      { href: '/start/first-run/', label: 'First run', blurb: 'Replay a saved log, then point it at a live pipeline. What the report looks like.' },
       { href: '/start/requirements/', label: 'Requirements', blurb: 'Python, a read-scoped token, and what it does on an air-gapped network.' },
     ],
   },
