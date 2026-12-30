@@ -81,6 +81,16 @@ def test_commits_after_the_candidate_count_for_the_next_version(repo):
     assert _plan("1.0.0")["next"] == "1.1.0rc1"
 
 
+def test_a_revert_calls_for_a_new_candidate(repo):
+    """Else the only way forward is to promote the candidate that still has the bad change."""
+    repo("feat: a", "tag:v1.0.0rc1", "revert: feat a")
+    assert _plan("1.0.0rc1")["next"] == "1.0.0rc2"
+    repo("tag:v1.0.0rc2")
+    _stable_beside_master("v1.0.0rc2", "1.0.0")
+    repo("revert: b")
+    assert _plan("1.0.0")["next"] == "1.0.1rc1"
+
+
 @pytest.mark.parametrize("message", ["docs: a", "chore: a", "build(deps): a", "chore(release): 1.0.0rc1"])
 def test_nothing_to_release_proposes_nothing(repo, message):
     """Such a commit ships with the next feature or fix."""

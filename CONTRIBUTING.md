@@ -75,7 +75,7 @@ shell — read them, they are short.
 | Hook | Does |
 |---|---|
 | `pre-commit` | `ruff check --fix` then `ruff format` on staged `*.py`, `ruff format --preview` on staged `*.md`, and re-stages only what it rewrote. Fix runs first: removing an unused import leaves the blank lines it sat between. |
-| `commit-msg` | `commitlint` (rules in `.commitlintrc.yml`; CI checks the PR title against the same types) rejects anything that is not a Conventional Commit. Not cosmetic — the release workflow reads the type to decide whether to ship. |
+| `commit-msg` | `commitlint` (rules in `.commitlintrc.yml`; CI checks the PR title against the same types) rejects anything that is not a Conventional Commit. Not cosmetic — the release workflow reads the type to compute the next version. |
 | `pre-push` | `pytest`, `ty`, and `gitleaks` if installed. Everything CI runs, before the round trip. |
 
 `--no-verify` skips them. CI still runs the suite and checks the PR title, so it only
@@ -116,15 +116,15 @@ One long-lived branch, and every change reaches it through a pull request:
   `all-green`, `conventions` and release-gate checks. Squash is the only merge method.
 - **Urgent fixes** are ordinary PRs; there is no separate lane. In an emergency a repo
   admin can merge a red PR, but nobody can push to `master` directly.
-- **The release bot** — `release.yml` pushes the version bump and the tag as the
-  `ci-doctor-release` GitHub App, the only actor the rulesets let through.
+- **The release bot** — `release.yml` opens the two release PRs and pushes the tags as the
+  `ci-doctor-release` GitHub App, the only actor that may create a release tag.
 
 What each job does, and why it lives where it does, is [docs/ci-cd.md](docs/ci-cd.md).
 
 **The PR title is the commit.** A squash merge turns the PR into one commit on `master`
 whose subject is the PR title, so the title must be a Conventional Commit — `conventions`
-checks it, and re-checks when you edit it — and `release.yml` reads its type to decide
-whether to ship. Put a `BREAKING CHANGE:` footer in a commit message inside the PR (or use
+checks it, and re-checks when you edit it — and `release.yml` reads its type to compute
+the next version. Put a `BREAKING CHANGE:` footer in a commit message inside the PR (or use
 `feat!:` in the title): the squash body keeps the commit messages.
 
 ## 4. Commits
@@ -138,7 +138,7 @@ pipeline parses them, so the format is functional, not cosmetic.
 
 | Type | Effect |
 |---|---|
-| `fix:` | a patch version |
+| `fix:` `revert:` | a patch version |
 | `feat:` | a minor version |
 | `feat!:` in the PR title, or `BREAKING CHANGE:` as its own paragraph in the body | a major version |
 | `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; ships with the next one |
