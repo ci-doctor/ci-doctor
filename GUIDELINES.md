@@ -92,7 +92,8 @@ cli/
   __init__.py       the root app, global options, main()
   _lib/             what commands share: command.py (the base), context.py (config read
                     and written)
-  _console/         the terminal: terminal.py (--plain, --no-color), output/ (prints,
+  _console/         the terminal: terminal.py (--plain, --no-color, who is watching), logs.py
+                    (log lines, and errors, on stderr), output/ (prints,
                     never asks: message, table, pager, json_output, changes, paths), tui/
                     (asks the user and frames it: theme, frame, prompts; generic only)
   analyze.py …      one module per command (mcp.py is `ci-doctor mcp`)
@@ -113,7 +114,10 @@ cli/
 - **No logic in `cli/`.** A command parses, calls `service/` (or the owning package) and
   prints. `service/` imports no typer or click; `tests/test_layout.py` pins both.
 - **Global options** (`-f`, `--write-to`, `--plain`, `--no-color`) are read through
-  `_lib.context` and `_console.terminal`. Print through `_console.output` so `--plain` works; a
+  `_lib.context` and `_console.terminal`. Print through `_console.output` so `--plain` works
+  and a line gets its mark: `done`, `skipped` and `warn` in a terminal, the bare text in a pipe
+  or a CI log (`terminal.watched`), where output must not change. Wrap a wait for the network
+  or the model in `spinner(...)`; it is silent when nobody watches. A
   table row is a frozen dataclass subclassing `Row`, its fields the columns.
 - **Config edits** go to the user config unless `--write-to` names another file.
 - **Asking the user** goes through `_console/tui/` (`from ci_doctor.cli._console.tui import ...`):
@@ -128,7 +132,8 @@ cli/
   (see `agent install`), like its other helpers. An interactive flow is one frame: the
   command draws `intro`, its questions collapse into `step` lines, and it ends with `outro`.
   An editing command that takes names (`matchers add/remove`, `registry remove`) lists them
-  to tick when run with none in a terminal, and from a script exits 1 saying what to pass.
+  to tick when run with none in a terminal, and from a script exits 1 saying what to pass;
+  `registry add` asks for its name and address the same way.
   The telemetry question is asked at most once per run: a framed command calls `offer()`
   before its `outro` (or `skip()` after a Ctrl-C), and the run's own `offer()` then does nothing.
   `tui/` has three layers, each importing only the ones before it: a colour or glyph goes in

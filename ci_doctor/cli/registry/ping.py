@@ -1,5 +1,6 @@
 """`ci-doctor registry ping`."""
 
+import sys
 import time
 from dataclasses import dataclass
 from typing import Annotated
@@ -11,11 +12,13 @@ from typing_extensions import override
 
 from ci_doctor.cli._console.output.json_output import JsonFlag, emit
 from ci_doctor.cli._console.output.table import Cell, Row, table
+from ci_doctor.cli._console.terminal import watched
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
-from ci_doctor.matchers.registry.resolve import Resolved, index_for, session, unknown_registry
+from ci_doctor.matchers.registry.resolve import Resolved, index_for, reason, session, unknown_registry
 
 
 class PingCommand(Command):
@@ -62,7 +65,7 @@ class PingCommand(Command):
         cfg = editable().matchers
         if unknown := [n for n in names or [] if n not in cfg.registries]:
             raise unknown_registry(unknown[0], cfg.registries)
-        with session(cfg) as http:
+        with spinner("Reading the matcher registries"), session(cfg) as http:
             results = [self._ping(cfg, alias, http) for alias in names or sorted(cfg.registries)]
         if json_output:
             emit(results)
@@ -95,7 +98,10 @@ class PingCommand(Command):
     def _row(self, r: "PingCommand._Result") -> "PingCommand._Ping":
         """One result as a table row."""
         if not r.ok:
-            return self._Ping(r.registry, Text("FAILED", "bold red"), error=Text(r.error or "", "red"))
+            error = r.error or ""
+            if watched(sys.stdout):  # the table names the registry already
+                error = reason(error, r.registry)
+            return self._Ping(r.registry, Text("FAILED", "bold red"), error=Text(error, "red"))
         return self._Ping(
             r.registry, Text("ok", "green"), f"{r.latency_ms} ms", str(r.matchers), str(r.bundles)
         )

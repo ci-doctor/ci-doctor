@@ -1,5 +1,6 @@
 """ci-doctor's command line, laid out like the command tree (GUIDELINES §2.1)."""
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
@@ -7,7 +8,9 @@ from typing import Annotated
 import typer
 
 from ci_doctor import __version__
-from ci_doctor.cli._console import terminal
+from ci_doctor.cli._console import logs, terminal
+from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.tui import Mark
 from ci_doctor.cli._lib import context
 from ci_doctor.cli._lib.command import Command, register
 from ci_doctor.cli.agent import app as agent_app
@@ -20,6 +23,7 @@ from ci_doctor.cli.mcp import McpCommand
 from ci_doctor.cli.registry import app as registry_app
 from ci_doctor.cli.report import ReportCommand
 from ci_doctor.cli.telemetry import app as telemetry_app
+from ci_doctor.config.loader import repo_paths
 
 COMMANDS: Sequence[Command] = [
     InitCommand(),
@@ -52,7 +56,7 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def _root(
     ctx: typer.Context,
     config_path: Annotated[
@@ -77,7 +81,7 @@ def _root(
         bool, typer.Option("--no-color", help="Disable coloured output (also honours NO_COLOR).")
     ] = False,
     log_level: Annotated[
-        terminal.LogLevel | None,
+        logs.LogLevel | None,
         typer.Option(
             "--log-level",
             help="How much to log on stderr: debug, info (the default), warning or error. Env: CI_DOCTOR_LOG_LEVEL.",
@@ -93,7 +97,13 @@ def _root(
     # Undone when the command ends, so nothing leaks into the next invocation in this process.
     ctx.call_on_close(context.use(config_path or [], write_to))
     ctx.call_on_close(terminal.use(plain=plain, no_color=no_color))
-    terminal.configure_logging(log_level, colour=not (no_color or plain))
+    logs.configure_logging(log_level, colour=not (no_color or plain))
+    if ctx.invoked_subcommand is None:
+        if not terminal.watched(sys.stdout):  # a script forgot the command
+            ctx.fail("Missing command.")
+        typer.echo(ctx.get_help())
+        if not repo_paths(config_path):
+            say("Not set up here yet? Run `ci-doctor init`.", mark=Mark.ASK)
 
 
 def main() -> None:

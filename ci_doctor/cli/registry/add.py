@@ -1,28 +1,48 @@
 """`ci-doctor registry add`."""
 
+import os
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from typing_extensions import override
 
+from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done
+from ci_doctor.cli._console.tui import (
+    Cancelled,
+    Mark,
+    interactive,
+    intro,
+    note,
+    outro,
+    spinner,
+    step,
+    text,
+)
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.cli._lib.context import edit, editable
+from ci_doctor.cli._lib.context import edit, editable, target
+from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.loader import anchor_registry
+from ci_doctor.config.schemas.matchers import MatchersConfig, alias
 from ci_doctor.errors import SetupError
-from ci_doctor.matchers.registry.resolve import redact
+from ci_doctor.matchers.models import Index
+from ci_doctor.matchers.registry.resolve import reason, redact
 from ci_doctor.service.matchers import check_registry
+
+PAIRS = "say which registry to add (NAME=LOCATION...), or run it in a terminal to be asked"
 
 
 class AddCommand(Command):
     """Add or override registries, after checking each serves a valid index.yaml.
 
-    A relative path is stored absolute, resolved against the current directory.
+    With no arguments, in a terminal, it asks for one. A relative path is stored absolute,
+    resolved against the current directory.
     """
 
     name = "add"
     examples = (
+        "ci-doctor registry add   # asks for a name and an address, in a terminal",
         "ci-doctor registry add acme=https://matchers.acme.internal/",
         "ci-doctor registry add mine=./my-matchers   # a folder, relative to the config file",
     )
@@ -31,19 +51,86 @@ class AddCommand(Command):
     def run(
         self,
         pairs: Annotated[
-            list[str], typer.Argument(metavar="NAME=LOCATION...", help="Registry alias and its folder.")
-        ],
+            list[str] | None,
+            typer.Argument(metavar="NAME=LOCATION...", help="Registry alias and its folder."),
+        ] = None,
     ) -> None:
         cfg = editable().matchers
-        new = dict(self._split(pair) for pair in pairs)
-        for name, location in new.items():
-            check_registry(cfg, name, location)
+        if pairs:
+            self._add(cfg, dict(self._split(pair) for pair in pairs))
+            return
+        if not interactive():
+            raise SetupError(PAIRS)
+        intro(f"ci-doctor {__version__} · add a registry")
+        try:
+            added = self._ask(cfg)
+        except Cancelled:
+            skip()
+            outro("Nothing written.")
+            return
+        offer()
+        outro("Done. Pick what to run from it: ci-doctor matchers add" if added else "Nothing written.")
+
+    @staticmethod
+    def _add(cfg: MatchersConfig, new: dict[str, str]) -> None:
+        with spinner("Checking it"):
+            for name, location in new.items():
+                check_registry(cfg, name, location)
         edit("matchers", lambda m: m.setdefault("registries", {}).update(new))
         for name, location in new.items():
             old = cfg.registries.get(name)
             done(
                 f"{name}: {redact(old)} -> {redact(location)}" if old else f"{name}: added {redact(location)}"
             )
+
+    def _ask(self, cfg: MatchersConfig) -> bool:
+        """Ask for one registry and save it; an empty answer adds nothing."""
+        while name := text("A short name for it, such as acme"):
+            try:
+                alias(name)
+                break
+            except ValueError:
+                step("Use lowercase letters, digits, - and _ only", mark=Mark.WARN)
+        if not name:
+            return False
+        if old := cfg.registries.get(name):
+            note(f"{name} is {redact(old)} now. A new address replaces it.")
+        found = self.ask_address(cfg, name, "Its folder, https:// or git+https:// address")
+        if found is None:
+            return False
+        edit("matchers", lambda m: m.setdefault("registries", {}).update({name: found[0]}))
+        step(f"Saved {name} in {target()}")
+        return True
+
+    @staticmethod
+    def ask_address(
+        cfg: MatchersConfig, name: str, question: str, *, cached: bool = False
+    ) -> tuple[str, Index] | None:
+        """Frame steps: ask where a registry is until one can be read there. Saves nothing.
+
+        Args:
+            cfg: The `matchers:` block, for its timeout and cache settings.
+            name: The registry's alias.
+            question: What to ask.
+            cached: Accept a cached copy.
+
+        Returns:
+            The address, as the config holds it, and the registry's index; None on an empty answer.
+
+        Raises:
+            Cancelled: On Ctrl-C or end of input.
+        """
+        while answer := text(question, show=redact):
+            if redact(answer) != answer:
+                step("Leave the password or token out: the address is saved in a file", mark=Mark.WARN)
+                continue
+            try:
+                location = anchor_registry(os.path.expanduser(answer), Path.cwd())  # noqa: PTH111 - Path's raises on an unknown user
+                with spinner("Checking it"):
+                    return location, check_registry(cfg, name, location, cached=cached)
+            except (SetupError, OSError, ValueError) as err:  # ValueError: urlsplit, on a malformed address
+                step("Can't read it", reason(str(err), name), Mark.WARN)
+        return None
 
     @staticmethod
     def _split(pair: str) -> tuple[str, str]:

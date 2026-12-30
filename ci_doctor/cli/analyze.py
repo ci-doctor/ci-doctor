@@ -11,6 +11,7 @@ import typer
 from typing_extensions import override
 
 from ci_doctor.cli._console.terminal import no_color
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import config_files
 from ci_doctor.config.loader import load_config
@@ -83,13 +84,15 @@ class AnalyzeCommand(Command):
             raise SetupError("nothing to do: pass a pipeline id, or the path to a log to replay.")
         if not replay and self._looks_like_a_path(target):
             raise SetupError(f"no such log file: {target}")
-        matchers = load_matchers(cfg.matchers)
+        with spinner("Reading the matcher registries"):
+            matchers = load_matchers(cfg.matchers)
 
         run = provider = None
-        if replay:
-            results = analyze_log(Path(target), cfg, matchers)
-        else:
-            run, provider, results = analyze_run(target, cfg, matchers, job_id)
+        with spinner("Analyzing the log" if replay else f"Reading run {target}") as tell:
+            if replay:
+                results = analyze_log(Path(target), cfg, matchers, tell)
+            else:
+                run, provider, results = analyze_run(target, cfg, matchers, job_id, tell)
 
         if not results:
             typer.echo("no failed jobs to analyze.")

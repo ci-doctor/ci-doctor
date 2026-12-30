@@ -200,6 +200,7 @@ def test_an_agent_can_find_add_list_and_remove_matchers(project):
         "fx/python_traceback"
     ]
     assert yaml.safe_load(project.read_text())["matchers"]["include"] == ["fx/pytest"]
+    assert "official/all runs" in _result(project, "remove_matchers", refs=["fx/pytest"])["note"]
 
 
 def test_add_edits_only_the_matchers_block_and_rejects_an_unknown_name(project):

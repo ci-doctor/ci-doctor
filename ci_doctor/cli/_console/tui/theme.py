@@ -5,7 +5,7 @@ Change how the UI looks here; `frame` and `prompts` only ask for a mark or the s
 
 import sys
 from enum import Enum
-from typing import Any
+from typing import Any, TextIO
 
 from ci_doctor.cli._console.terminal import no_color
 
@@ -23,6 +23,8 @@ class Mark(Enum):
     DONE = ("◇", "+", "green")
     WARN = ("▲", "!", "yellow")
     CANCEL = ("■", "-", "red")
+    ERROR = ("■", "x", "red")
+    MINOR = ("·", "-", "dim")
 
 
 _POINTER = ("›", ">")
@@ -30,14 +32,14 @@ _TICKS = (("●", "○"), ("[x]", "[ ]"))
 _SPINNER = ("◒◐◓◑", "|/-\\")
 
 
-def unicode() -> bool:
-    """Whether stdout can print the box glyphs: its encoding is UTF-8."""
-    return (sys.stdout.encoding or "").lower().startswith("utf")
+def unicode(stream: TextIO | None = None) -> bool:
+    """Whether `stream`, or else stdout, can print the box glyphs: its encoding is UTF-8."""
+    return ((stream or sys.stdout).encoding or "").lower().startswith("utf")
 
 
-def glyph(mark: Mark) -> str:
-    """The mark's glyph, ASCII when stdout isn't UTF-8."""
-    return mark.value[0] if unicode() else mark.value[1]
+def glyph(mark: Mark, stream: TextIO | None = None) -> str:
+    """The mark's glyph, ASCII when `stream`, or else stdout, isn't UTF-8."""
+    return mark.value[0] if unicode(stream) else mark.value[1]
 
 
 def colour(mark: Mark) -> str:
@@ -56,8 +58,8 @@ def ticks() -> tuple[str, str]:
 
 
 def spinner_frames() -> str:
-    """The spinner's frames, one character each."""
-    return _SPINNER[0] if unicode() else _SPINNER[1]
+    """The spinner's frames, one character each; it spins on stderr."""
+    return _SPINNER[0] if unicode(sys.stderr) else _SPINNER[1]
 
 
 def prompt_style() -> dict[str, Any]:

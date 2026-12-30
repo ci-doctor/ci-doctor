@@ -7,6 +7,7 @@ import typer
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.matchers.registry.mirror import mirror
@@ -29,5 +30,6 @@ class MirrorCommand(Command):
             ),
         ],
     ) -> None:
-        written = mirror(editable().matchers, registry, dest)
+        with spinner(f"Copying {registry}"):
+            written = mirror(editable().matchers, registry, dest)
         done(f"mirrored {written} matchers and bundles from {registry} into {dest}")

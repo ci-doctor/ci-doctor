@@ -116,7 +116,7 @@ def test_the_frame_draws_marks_and_rails(capsys):
 
 def test_without_utf8_the_marks_are_ascii(monkeypatch, capsys):
     """A terminal that can't print the box characters gets plain ones, never mojibake."""
-    monkeypatch.setattr(theme, "unicode", lambda: False)
+    monkeypatch.setattr(theme, "unicode", lambda _stream=None: False)
     frame.step("Where", "here")
     frame.step("Oops", "", Mark.CANCEL)
     assert capsys.readouterr().out.splitlines() == ["+  Where · here", "-  Oops"]
@@ -177,7 +177,7 @@ def test_without_utf8_the_ticks_are_ascii(monkeypatch, keys):
 
     monkeypatch.setattr(common, "INDICATOR_SELECTED", common.INDICATOR_SELECTED)
     monkeypatch.setattr(common, "INDICATOR_UNSELECTED", common.INDICATOR_UNSELECTED)
-    monkeypatch.setattr(theme, "unicode", lambda: False)
+    monkeypatch.setattr(theme, "unicode", lambda _stream=None: False)
     keys.send_text(ENTER)
     pick_many("Which?", OPTIONS, [0])
     assert (common.INDICATOR_SELECTED, common.INDICATOR_UNSELECTED) == ("[x]", "[ ]")
