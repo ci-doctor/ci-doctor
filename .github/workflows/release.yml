@@ -103,6 +103,7 @@ jobs:
             uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps --reinstall "$file"
             [[ "$("$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" --version)" == "$(uv version --short)" ]]
             "$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" config > "$RUNNER_TEMP/config.txt"
+            "$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" mcp < /dev/null   # loads the rest, then sees the end of its input
           done
 
       # Editors and matcher files resolve the schemas through /releases/latest/download/.
