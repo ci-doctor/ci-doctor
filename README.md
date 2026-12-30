@@ -71,8 +71,9 @@ export CI_DOCTOR_GITHUB_TOKEN=...                              # read-only token
 
 **No LLM key needed:** the deterministic report works out of the box.
 
-**Linux, Windows and macOS:** the same package runs on all three. Our CI tests Linux and Windows; macOS
-isn't tested automatically for now, so please [report](https://github.com/ci-doctor/ci-doctor/issues) anything odd there.
+**Linux, Windows and macOS** (15 or newer, on Apple silicon): the same package runs on all three. Our CI
+tests Linux and Windows; macOS isn't tested automatically for now, so please
+[report](https://github.com/ci-doctor/ci-doctor/issues) anything odd there.
 
 ## What it saves you
 

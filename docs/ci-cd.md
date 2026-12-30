@@ -49,7 +49,7 @@ the older run.
 
 | Job | Does | Notes |
 |---|---|---|
-| `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | No macOS for now: GitHub is short of Macs, and waiting for one held up every merge. `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
+| `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
 | `lint` | `ruff check` (incl. `S`), `ruff format --check`, markdown formatting, `ty` | `ty` runs over `ci_doctor` only: a type error in the shipped package is what reaches a user. |
 | `docs` | `npm run build` of the site | Build only. Publishing is `docs.yml`, so a PR cannot touch what is live. |
 | `leaks` | `gitleaks` over the PR's whole history | `fetch-depth: 0` — a secret added and then removed is still a leak. |

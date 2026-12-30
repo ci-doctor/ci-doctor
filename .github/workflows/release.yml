@@ -226,7 +226,6 @@ jobs:
           body-path: ${{ steps.plan.outputs.next && format('{0}/next.md', runner.temp) || '' }}
 
       - name: Propose the last candidate as stable
-        id: promote
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           PROMOTE: ${{ steps.plan.outputs.promote }}
@@ -239,7 +238,6 @@ jobs:
             echo "Commits merged after \`v$VERSION\` are not in it. They go into the next candidate."
           } > "$RUNNER_TEMP/promote.md"
           uv version "$PROMOTE" --no-sync
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ steps.app.outputs.token }}
@@ -250,4 +248,4 @@ jobs:
             uv.lock
           title: "chore(release): ${{ steps.plan.outputs.promote }}"
           commit-message: "chore(release): ${{ steps.plan.outputs.promote }}"
-          body-path: ${{ steps.promote.outputs.ready && format('{0}/promote.md', runner.temp) || '' }}
+          body-path: ${{ steps.plan.outputs.promote && format('{0}/promote.md', runner.temp) || '' }}
