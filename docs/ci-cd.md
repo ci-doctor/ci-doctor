@@ -49,13 +49,12 @@ the older run.
 
 | Job | Does | Notes |
 |---|---|---|
-| `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
-| `test-macos` | `pytest` on macOS, newest Python only | One job, because GitHub is short of Macs. A failure blocks the merge. When no Mac turns up, GitHub gives up after about 15 minutes, reports the job as `abandoned`, and `all-green` lets it through. |
+| `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | No macOS for now: GitHub is short of Macs, and waiting for one held up every merge. `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
 | `lint` | `ruff check` (incl. `S`), `ruff format --check`, markdown formatting, `ty` | `ty` runs over `ci_doctor` only: a type error in the shipped package is what reaches a user. |
 | `docs` | `npm run build` of the site | Build only. Publishing is `docs.yml`, so a PR cannot touch what is live. |
 | `leaks` | `gitleaks` over the PR's whole history | `fetch-depth: 0` — a secret added and then removed is still a leak. |
 | `sonar` | SonarQube Cloud analysis via `sonarqube-scan-action`, with the coverage from `test`; configured by `sonar-project.properties` | Skipped on fork PRs, which get no secrets; `all-green` counts a skip as a pass. Dependabot PRs read `SONAR_TOKEN` from the Dependabot secrets. Its quality gate is informational for now. |
-| `all-green` | Fails unless every job above succeeded or was skipped; `test-macos` may also be `abandoned` (no Mac was free) | `if: always()`, so a failed or cancelled job turns it red instead of leaving it pending. |
+| `all-green` | Fails unless every job above succeeded or was skipped | `if: always()`, so a failed or cancelled job turns it red instead of leaving it pending. |
 
 ## `conventions.yml`
 
@@ -124,9 +123,8 @@ same: a commit that is not on `master`, or didn't pass, is refused.
 without one is unfinished: the re-run builds the same tag again, and PyPI skips files it has.
 
 **What it refuses to publish.** A candidate whose version no longer fits the commits (a breaking
-change landed just before the merge) gets a corrected PR instead. Stable needs `test-macos` to have
-passed on its candidate. Both release PRs edit the version line, so once a newer candidate is
-merged, an old promote PR conflicts until the bot updates it.
+change landed just before the merge) gets a corrected PR instead. Both release PRs edit the
+version line, so once a newer candidate is merged, an old promote PR conflicts until the bot updates it.
 
 **The release App.** `v*` tags are behind a ruleset, so tags are pushed as the `ci-doctor-release`
 GitHub App. It also opens the PRs: CI would not start by itself on PRs opened with `GITHUB_TOKEN`.

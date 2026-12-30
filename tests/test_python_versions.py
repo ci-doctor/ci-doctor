@@ -50,14 +50,6 @@ def test_ci_matrix_matches_the_classifiers():
     assert _ci_matrix_versions() == _classifier_versions()
 
 
-def test_macos_runs_the_newest_claimed_version():
-    """The one macOS job runs the version least proven elsewhere."""
-    steps = _ci_jobs()["test-macos"]["steps"]
-    pinned = [s["with"]["python-version"] for s in steps if "python-version" in s.get("with", {})]
-    newest = max(_classifier_versions(), key=lambda v: tuple(int(p) for p in v.split(".")))
-    assert pinned == [newest]
-
-
 def test_mise_task_matches_the_ci_matrix():
     """`mise run test:matrix` is meant to be the local rehearsal of the CI job."""
     assert _mise_task_versions() == _ci_matrix_versions()
