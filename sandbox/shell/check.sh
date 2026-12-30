@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Inside a shell: is the sandbox tight, and does ci-doctor work with each kind of internal registry?
+# `sandbox-check`, inside a shell: is the sandbox tight, and does ci-doctor work with each kind of internal registry?
 set -uo pipefail
 fail=0
 pass() { local what=$1; echo "ok    $what"; }

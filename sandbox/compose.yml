@@ -1,30 +1,72 @@
-# Three shells on networks with no route out (`internal`). See README.md; run.sh starts them.
+# Who is on which network. run.sh starts one shell and what it needs; README.md has the picture.
 name: ci-doctor-sandbox
 
+# --- networks: `internal` means Docker gives them no route out ---
+networks:
+  github: { internal: true }
+  gitlab: { internal: true }
+  none: { internal: true }
+  internet:   # only the proxies are on it
+
+volumes:
+  tls:   # the certificates to trust, from the registry to the shells
+
 x-shell: &shell
-  build: &build
-    context: ..
-    dockerfile: sandbox/Dockerfile
-    target: shell
   image: ci-doctor-sandbox
+  build: { context: .., dockerfile: sandbox/shell/Dockerfile }
   volumes: ["tls:/tls"]
 
 x-proxy: &proxy
-  build:
-    <<: *build
-    target: proxy
   image: ci-doctor-sandbox-proxy
+  build: proxy
   healthcheck: { test: nc -z 127.0.0.1 3128, interval: 1s, retries: 20 }
 
 services:
+  # --- the shells: one per network, named after it ---
+  github:
+    <<: *shell
+    networks: [github]
+    depends_on:
+      registry: { condition: service_healthy }
+      github-proxy: { condition: service_healthy }
+    environment:
+      HTTPS_PROXY: http://github-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITHUB_TOKEN:   # from your own environment, if set
+  gitlab:
+    <<: *shell
+    networks: [gitlab]
+    depends_on:
+      registry: { condition: service_healthy }
+      gitlab-proxy: { condition: service_healthy }
+    environment:
+      HTTPS_PROXY: http://gitlab-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITLAB_TOKEN:
+  none:
+    <<: *shell
+    networks: [none]
+    depends_on:
+      registry: { condition: service_healthy }
+
+  # --- the proxies: the only containers with internet, each with its own allowlist ---
+  github-proxy:
+    <<: *proxy
+    networks: [github, internet]
+    volumes: ["./proxy/allow/github:/etc/squid/allow/active:ro"]
+  gitlab-proxy:
+    <<: *proxy
+    networks: [gitlab, internet]
+    volumes: ["./proxy/allow/gitlab:/etc/squid/allow/active:ro"]
+
+  # --- the internal registry: on every network, as registry.internal ---
   registry:
     <<: *shell
-    # A throwaway certificate per run. The key stays in this container; the shells get only what to trust.
-    command: >-
-      sh -ec 'openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=ci-doctor sandbox"
-      -addext "subjectAltName=DNS:registry.internal" -keyout /home/dev/key.pem -out /home/dev/cert.pem 2>/dev/null;
-      cat /etc/ssl/certs/ca-certificates.crt /home/dev/cert.pem > /tls/ca-certificates.crt;
-      exec python /sandbox/registry.py'
+    command: /opt/registry/start.sh
+    networks:
+      github: { aliases: [registry.internal] }
+      gitlab: { aliases: [registry.internal] }
+      none: { aliases: [registry.internal] }
     healthcheck:
       # The body, not curl's exit code, for git: Python's server ends TLS abruptly, which only curl minds.
       test: >-
@@ -32,51 +74,3 @@ services:
         curl -s "https://registry.internal:8443/matchers/info/refs?service=git-upload-pack" | grep -aq refs/heads/main
       interval: 1s
       retries: 20
-    networks:
-      github: { aliases: [registry.internal] }
-      gitlab: { aliases: [registry.internal] }
-      none: { aliases: [registry.internal] }
-
-  github-proxy:
-    <<: *proxy
-    volumes: ["./allow/github:/etc/squid/allow/active:ro"]
-    networks: [github, out]
-  gitlab-proxy:
-    <<: *proxy
-    volumes: ["./allow/gitlab:/etc/squid/allow/active:ro"]
-    networks: [gitlab, out]
-
-  github:
-    <<: *shell
-    depends_on:
-      registry: { condition: service_healthy }
-      github-proxy: { condition: service_healthy }
-    networks: [github]
-    environment:
-      HTTPS_PROXY: http://github-proxy:3128
-      NO_PROXY: registry.internal
-      CI_DOCTOR_GITHUB_TOKEN:   # from your own environment, if set
-  gitlab:
-    <<: *shell
-    depends_on:
-      registry: { condition: service_healthy }
-      gitlab-proxy: { condition: service_healthy }
-    networks: [gitlab]
-    environment:
-      HTTPS_PROXY: http://gitlab-proxy:3128
-      NO_PROXY: registry.internal
-      CI_DOCTOR_GITLAB_TOKEN:
-  none:
-    <<: *shell
-    depends_on:
-      registry: { condition: service_healthy }
-    networks: [none]
-
-networks:
-  github: { internal: true }
-  gitlab: { internal: true }
-  none: { internal: true }
-  out:
-
-volumes:
-  tls:

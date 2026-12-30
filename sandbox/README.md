@@ -1,25 +1,51 @@
 # Network sandbox
 
-A shell with this checkout's ci-doctor, on a network that is cut off on purpose. For trying what
-people behind a firewall see. It needs Docker, and CI doesn't run it.
+A shell with this checkout's ci-doctor, on a network that is cut off on purpose, to see what people
+behind a firewall see. You run it by hand and need Docker.
 
 ```sh
-mise run sandbox github   # reaches GitHub and the internal registry, nothing else
-mise run sandbox gitlab   # the same for gitlab.com
-mise run sandbox none     # the internal registry only
+mise run sandbox none     # no internet, only the internal registry
+mise run sandbox github   # the same, plus GitHub
+mise run sandbox gitlab   # the same, plus gitlab.com
 ```
 
-Without mise: `sandbox/run.sh none`. A command after the network runs instead of a shell:
+Without mise: `sandbox/run.sh none`. The first run builds the images, which needs internet.
+
+## Try it
+
+Inside the shell you are in `/work`, with a failed pytest log:
 
 ```sh
-mise run sandbox none bash /sandbox/check.sh   # is it tight, and do all three registries work?
+sandbox-check                                     # is it cut off, and do all three registries work?
+ci-doctor registry add official=/registry
+ci-doctor matchers examine official/pytest failed.log   # the lines that matcher picks out
 ```
 
-The first run builds the image, which needs internet. Later runs rebuild only what changed.
+A command after the network runs instead of a shell: `mise run sandbox none sandbox-check`.
+
+## What's in it
+
+```text
+              ┌─ network: github ─────────────────────┐
+  you ──▶     │  shell ──▶ registry.internal          │
+              │    └─────▶ github-proxy ──────────────┼──▶ GitHub only
+              └───────────────────────────────────────┘
+```
+
+`gitlab` looks the same with its own proxy. `none` has no proxy, so there is no way out.
+
+| Path | What it is |
+|---|---|
+| `run.sh` | Start here: builds, opens one shell, and removes everything when you leave |
+| `compose.yml` | Which container is on which network |
+| `shell/` | The image you get a shell in, `sandbox-check`, and the sample log |
+| `registry/` | The internal registry: a copy of the official matchers over HTTPS and git |
+| `proxy/` | The way out, and in `allow/` the hosts each network may reach |
 
 ## The internal registry
 
-A copy of the official matchers, from when the image was built, in the three forms ci-doctor reads:
+`matchers.cidoc.dev` is blocked everywhere. The copy is from when the image was built, in the three
+forms ci-doctor reads:
 
 ```sh
 ci-doctor registry add official=/registry
@@ -27,25 +53,23 @@ ci-doctor registry add official=https://registry.internal/
 ci-doctor registry add official=git+https://registry.internal:8443/matchers
 ```
 
-`matchers.cidoc.dev` is blocked everywhere. `failed.log`, in the folder you start in, is a failed pytest run.
-
 ## Tokens
 
-`CI_DOCTOR_GITHUB_TOKEN` and `CI_DOCTOR_GITLAB_TOKEN` are passed from your environment, each only to its own network:
+`CI_DOCTOR_GITHUB_TOKEN` and `CI_DOCTOR_GITLAB_TOKEN` are passed from your environment, each only to
+its own network:
 
 ```sh
 CI_DOCTOR_GITHUB_TOKEN=$(gh auth token) mise run sandbox github
 GITHUB_REPOSITORY=owner/repo ci-doctor analyze <run id>   # inside
 ```
 
-## How it blocks
+## Letting another host through
 
-The shells are on Docker networks marked `internal`, which have no route out. A proxy beside
-`github` and `gitlab` is their only exit, and it allows the hosts in [`allow/`](allow), one regular
-expression per line. The shells can still reach services on your own machine, unless its
-firewall refuses them. GitHub's come from `domains.actions` in <https://api.github.com/meta>. A refused
-host shows up in the proxy's log:
+Add it to `proxy/allow/github` or `proxy/allow/gitlab`, one regular expression per line. GitHub's come
+from `domains.actions` in <https://api.github.com/meta>. A refused host shows up in the proxy's log:
 
 ```sh
 docker logs "$(docker ps -qf name=github-proxy)"   # from another terminal, while the shell is open
 ```
+
+The shells can still reach services on your own machine, unless its firewall refuses them.
