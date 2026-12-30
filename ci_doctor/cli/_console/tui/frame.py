@@ -67,12 +67,12 @@ def spinner(text: str) -> Generator[Callable[[str], None]]:
     """
     now = text
 
-    def say(text: str) -> None:
+    def tell(text: str) -> None:
         nonlocal now
         now = text
 
     if not watched(sys.stderr):
-        yield say
+        yield tell
         return
     frames = cycle(spinner_frames())
 
@@ -88,7 +88,7 @@ def spinner(text: str) -> Generator[Callable[[str], None]]:
         redirect_stdout=False,
         redirect_stderr=False,
     ):
-        yield say
+        yield tell
 
 
 def _mark(mark: Mark) -> Text:

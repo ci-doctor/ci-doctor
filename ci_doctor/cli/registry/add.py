@@ -31,6 +31,7 @@ from ci_doctor.matchers.registry.resolve import reason, redact
 from ci_doctor.service.matchers import check_registry
 
 PAIRS = "say which registry to add (NAME=LOCATION...), or run it in a terminal to be asked"
+ALIAS_RULE = "Start with a lowercase letter or digit, then letters, digits, - or _ (64 at most)"
 
 
 class AddCommand(Command):
@@ -90,7 +91,7 @@ class AddCommand(Command):
                 alias(name)
                 break
             except ValueError:
-                step("Use lowercase letters, digits, - and _ only", mark=Mark.WARN)
+                step(ALIAS_RULE, mark=Mark.WARN)
         if not name:
             return False
         if old := cfg.registries.get(name):

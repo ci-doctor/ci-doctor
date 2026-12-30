@@ -110,7 +110,7 @@ class RemoveResult:
 
     Attributes:
         removed: The refs dropped from `matchers.include`, deduplicated, in the order given.
-        note: Set when nothing was left, so the include below this file's applies again.
+        note: Set when nothing was left in this file: what runs now, by default or by another config.
     """
 
     removed: list[str]
@@ -275,7 +275,7 @@ def remove(files: ConfigFiles, refs: list[str]) -> RemoveResult:
         return RemoveResult(removed)
     files.edit("matchers", lambda m: m.pop("include"))
     runs = ", ".join(files.editable().matchers.include) or "nothing"
-    return RemoveResult(removed, f"That was the last entry, so the default applies again: {runs} runs.")
+    return RemoveResult(removed, f"That was the last entry in this file. What runs now: {runs}.")
 
 
 def _not_included(ref: str, cfg: MatchersConfig, include: list[str]) -> SetupError:

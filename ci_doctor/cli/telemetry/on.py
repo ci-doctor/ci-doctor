@@ -7,7 +7,7 @@ from contextvars import ContextVar
 
 from typing_extensions import override
 
-from ci_doctor.cli._console.output.message import done, say
+from ci_doctor.cli._console.output.message import done, say, warn
 from ci_doctor.cli._console.tui import Cancelled, Mark, interactive, note, step, yes_no
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files
@@ -56,7 +56,7 @@ class OnCommand(Command):
         path = save(True, ConfigFiles([]))
         done(f"Telemetry on, saved in {path}. Restart your agents to apply it.")
         if not decision(files()).on:
-            say(OVERRIDDEN, "yellow")
+            warn(OVERRIDDEN)
 
 
 @contextmanager

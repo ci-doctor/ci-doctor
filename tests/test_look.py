@@ -4,6 +4,10 @@ import io
 import json
 import logging
 import re
+import shlex
+import subprocess
+import sys
+from contextlib import contextmanager
 
 import pytest
 
@@ -38,8 +42,9 @@ class _Tty(io.StringIO):
         (io.StringIO(), False, "", False),
         (_Tty(), True, "", False),
         (_Tty(), False, "true", False),
+        (None, False, "", False),
     ],
-    ids=["terminal", "pipe", "plain", "ci-with-a-terminal"],
+    ids=["terminal", "pipe", "plain", "ci-with-a-terminal", "closed"],
 )
 def test_who_is_watching(monkeypatch, stream, plain, ci, expected):
     """Some CI systems give a job a terminal; its log is still read later, by a browser."""
@@ -120,6 +125,7 @@ def test_ci_doctor_alone_shows_the_help_and_where_to_start(watching, tmp_path, m
     assert "◆  Not set up here yet? Run `ci-doctor init`." in result.stdout
     (tmp_path / ".ci-doctor.yml").write_text("ci: github\n")
     assert "Not set up" not in invoke().stdout
+    assert "Not set up" not in invoke("-f", "missing.yml").stdout
 
 
 def test_a_script_that_forgot_the_command_still_fails():
@@ -147,10 +153,10 @@ def adding(tmp_path, monkeypatch, _user_config_dir):
 def test_registry_add_asks_until_name_and_address_work(adding, keys, fx_registry):
     """A bad name and a wrong folder are asked again; only what works is saved."""
     result, saved = adding(
-        keys, "Not A Name", ENTER, "fx", ENTER, "./nowhere", ENTER, ERASE, str(fx_registry), ENTER
+        keys, "_acme", ENTER, "fx", ENTER, "./nowhere", ENTER, ERASE, str(fx_registry), ENTER
     )
     assert result.exit_code == 0, result.output
-    assert "▲  Use lowercase letters, digits, - and _ only" in result.stdout
+    assert "▲  Start with a lowercase letter or digit" in result.stdout
     assert "▲  Can't read it · index.yaml: No such file" in result.stdout
     assert "◇  Saved fx in " in result.stdout and f"fx: {fx_registry}" in saved
 
@@ -175,6 +181,33 @@ def test_ping_does_not_repeat_the_registry_in_its_error(watching, project, monke
     assert "registry 'official'" not in invoke("registry", "ping").stdout
     [row] = json.loads(invoke("registry", "ping", "--json").stdout)
     assert row["error"].startswith("registry 'official'")
+
+
+def test_closed_output_streams_do_not_break_a_command(project):
+    """`2>&-`, and some supervisors: `analyze` in a pipeline must still exit 0."""
+    (project / "job.log").write_text(support.script_log("github", support.FAIL))
+    command = f"{shlex.quote(sys.executable)} -m ci_doctor.cli"
+    for argv in ("analyze job.log 2>&-", "config --validate >&-"):
+        assert subprocess.run(["sh", "-c", f"{command} {argv}"], check=False, timeout=60).returncode == 0  # noqa: S603, S607
+
+
+def test_analyze_scrubs_what_the_spinner_says(watching, project, monkeypatch):
+    """Invariant 5: a job's name is the CI system's text, and can hold a secret."""
+    shown = []
+
+    @contextmanager
+    def spinner(text):
+        yield shown.append
+
+    def analyze_log(_path, _cfg, _matchers, tell):
+        tell("Reading job --password=hunter2hunter2")
+        return []
+
+    monkeypatch.setattr("ci_doctor.cli.analyze.spinner", spinner)
+    monkeypatch.setattr("ci_doctor.cli.analyze.analyze_log", analyze_log)
+    (project / "job.log").write_text("x")
+    assert invoke("analyze", "job.log").exit_code == 0
+    assert len(shown) == 2 and "hunter2" not in shown[1]
 
 
 def test_an_ascii_terminal_gets_ascii_marks(watching, monkeypatch, capsys):

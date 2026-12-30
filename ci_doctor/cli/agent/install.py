@@ -11,7 +11,7 @@ from ci_doctor.agent.harness.install import install, paths
 from ci_doctor.agent.harness.registry import TARGETS, found, select
 from ci_doctor.agent.harness.targets.base import Location, Target
 from ci_doctor.cli._console.output.changes import plan, preview, show, summary
-from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.output.message import say, warn
 from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import (
     Cancelled,
@@ -177,5 +177,5 @@ class InstallCommand(Command):
         """Write each agent's config, report every file, then say what is left to do."""
         show(install(agents, location, permissions=permissions), location)
         if not on_path():
-            say(f"Warning: {NOT_ON_PATH}", "yellow")
+            warn(f"Warning: {NOT_ON_PATH}")
         say(f"Restart your agents to load ci-doctor. {TOKENS}")

@@ -16,6 +16,7 @@ from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import config_files
 from ci_doctor.config.loader import load_config
 from ci_doctor.core.models import Run
+from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.service.analyze import JobResult, analyze_log, analyze_run
@@ -84,12 +85,15 @@ class AnalyzeCommand(Command):
             raise SetupError("nothing to do: pass a pipeline id, or the path to a log to replay.")
         if not replay and self._looks_like_a_path(target):
             raise SetupError(f"no such log file: {target}")
-        with spinner("Reading the matcher registries"):
-            matchers = load_matchers(cfg.matchers)
-
         run = provider = None
-        with spinner("Analyzing the log" if replay else f"Reading run {target}") as tell:
+        with spinner("Reading the matcher registries") as show:
+
+            def tell(text: str) -> None:
+                show(redact_text(text, cfg.redaction))
+
+            matchers = load_matchers(cfg.matchers)
             if replay:
+                tell("Analyzing the log")
                 results = analyze_log(Path(target), cfg, matchers, tell)
             else:
                 run, provider, results = analyze_run(target, cfg, matchers, job_id, tell)
@@ -103,7 +107,9 @@ class AnalyzeCommand(Command):
             self._render(results, run)
         write_artifacts(results, cfg, run)
         typer.echo(f"wrote {cfg.output.markdown_path} and {cfg.output.json_path}", err=True)
-        if note := post_note(provider, run, results, cfg):
+        with spinner("Posting the note"):
+            note = post_note(provider, run, results, cfg)
+        if note:
             typer.echo(note, err=True)
 
     def _render(self, results: list[JobResult], run: Run | None) -> None:

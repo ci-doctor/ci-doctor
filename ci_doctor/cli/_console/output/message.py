@@ -1,4 +1,4 @@
-"""One line of output: with a mark for a person watching, bare in a pipe or a CI log."""
+"""One line of output: a mark for a person watching, `✓`/`·` lines in a pipe or a CI log, bare under `--plain`."""
 
 import sys
 

@@ -6,7 +6,8 @@ from typing import Annotated
 import typer
 from typing_extensions import override
 
-from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.output.message import say, warn
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.engine import Spec
@@ -55,7 +56,7 @@ class ExamineCommand(Command):
             for line in e.lines:
                 say(line)
         if not any(e.lines for e in results):
-            say("nothing matched", "yellow")
+            warn("nothing matched")
 
     @staticmethod
     def _load(matcher: str) -> Spec:
@@ -72,5 +73,5 @@ class ExamineCommand(Command):
             return load_matcher(path)
         cfg = editable().matchers
         seen = Resolved(cache=Cache.open(cfg))
-        with session(cfg) as http:
+        with spinner("Reading the matcher registries"), session(cfg) as http:
             return fetch_matcher(check_ref(matcher, cfg, http, seen), seen, http)

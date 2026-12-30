@@ -115,8 +115,9 @@ cli/
   prints. `service/` imports no typer or click; `tests/test_layout.py` pins both.
 - **Global options** (`-f`, `--write-to`, `--plain`, `--no-color`) are read through
   `_lib.context` and `_console.terminal`. Print through `_console.output` so `--plain` works
-  and a line gets its mark: `done`, `skipped` and `warn` in a terminal, the bare text in a pipe
-  or a CI log (`terminal.watched`), where output must not change. Wrap a wait for the network
+  and a line gets its mark: `done`, `skipped` and `warn` in a terminal, the older
+  `✓`/`·` lines in a pipe or a CI log (`terminal.watched`), where output must not change, and
+  the bare text under `--plain`. Wrap a wait for the network
   or the model in `spinner(...)`; it is silent when nobody watches. A
   table row is a frozen dataclass subclassing `Row`, its fields the columns.
 - **Config edits** go to the user config unless `--write-to` names another file.
@@ -344,6 +345,7 @@ parametrized over `support.PROVIDERS` then covers the format.
 | An MCP tool | `test_mcp.py`, through the SDK's in-memory client |
 | `agent install` / `uninstall` | `test_harness.py`, in a fake `HOME` |
 | A question the CLI asks | `test_tui.py`, typed through the `keys` fixture |
+| Marks, the spinner, terminal or pipe | `test_look.py`, with the `watching` fixture |
 
 ## 5. Cookbook
 

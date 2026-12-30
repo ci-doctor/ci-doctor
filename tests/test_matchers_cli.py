@@ -125,7 +125,7 @@ def test_removing_the_last_entry_brings_the_default_back(cfg, fx_registry):
     """An empty list would select nothing, and every other command would then refuse to run."""
     _write(cfg, f"ci: gitlab\nmatchers:\n  registries: {{fx: {fx_registry}}}\n  include: [fx/pytest]\n")
     code, out, _ = _run("matchers", "remove", "fx/pytest")
-    assert code == 0 and "the default applies again: official/all runs" in out
+    assert code == 0 and "That was the last entry in this file. What runs now: official/all." in out
     assert "include" not in cfg.read_text() and "ci: gitlab" in cfg.read_text()
 
 

@@ -102,7 +102,7 @@ def _root(
         if not terminal.watched(sys.stdout):  # a script forgot the command
             ctx.fail("Missing command.")
         typer.echo(ctx.get_help())
-        if not repo_paths(config_path):
+        if not (config_path or repo_paths(None)):
             say("Not set up here yet? Run `ci-doctor init`.", mark=Mark.ASK)
 
 

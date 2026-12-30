@@ -8,7 +8,8 @@ const cli = `ci-doctor [-f PATH]... analyze [OPTIONS] [TARGET]
 Global options (before the command, for every command):
   -f, --config PATH      Path to a .ci-doctor.yml. Repeatable — later files
                          override earlier ones.
-  --plain                Bare text for scripts: no tables, no colour, no pager.
+  --plain                Bare text for scripts: no tables, no colour,
+                         no marks, no pager.
   --no-color             Disable coloured output (also honours NO_COLOR).
   --log-level LEVEL      debug, info (the default), warning or error, on stderr.
                          CI_DOCTOR_LOG_LEVEL sets it without the flag.
@@ -362,6 +363,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         config, the matchers loaded, the blamed phase and the rule that settled it,
         how much evidence was kept, and how the report was written. No line ever
         contains log content, only names, counts and times.
+        In a terminal a mark such as <code>·</code> or <code>■</code> takes the place of
+        the level name; a pipe, a CI job and <code>--log-level debug</code> keep it.
     </p>
     <Code code={logs} lang="text" theme="github-dark" />
     <p>

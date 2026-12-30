@@ -63,15 +63,15 @@ def no_color() -> bool:
     return _NO_COLOR.get()
 
 
-def watched(stream: TextIO) -> bool:
+def watched(stream: TextIO | None) -> bool:
     """Whether a person is looking at `stream`: a terminal, not `--plain`, not a CI job's log.
 
     Our marks and the spinner are for them; a pipe or a CI log gets the bare lines.
 
     Args:
-        stream: `sys.stdout` or `sys.stderr`.
+        stream: `sys.stdout` or `sys.stderr`; Python makes it None when the process started with it closed.
     """
-    return stream.isatty() and not plain() and not os.environ.get("CI")
+    return stream is not None and stream.isatty() and not plain() and not os.environ.get("CI")
 
 
 def console(*, soft_wrap: bool = False) -> Console:
