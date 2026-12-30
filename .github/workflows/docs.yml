@@ -1,14 +1,14 @@
 name: docs
 
-# Publishes docs/site to GitHub Pages; PRs only build it (ci.yml). Runs after release.yml,
-# not on push: the site reads its version from pyproject.toml, which release bumps mid-run.
-# release.yml completes on every master push, so docs-only pushes still land here.
+# Publishes docs/site to GitHub Pages; PRs only build it (ci.yml). release.yml calls it after a
+# stable release, from that tag. Run by hand, it redeploys the latest stable release.
 on:
-  # Safe: release runs only on pushes to master (no forks), and the checkout pins master.
-  workflow_run:  # zizmor: ignore[dangerous-triggers]
-    workflows: [release]
-    types: [completed]
-    branches: [master]
+  workflow_call:
+    inputs:
+      ref:
+        description: The release tag to build
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -21,10 +21,6 @@ concurrency:
 
 jobs:
   build:
-    # Don't advertise a version whose release failed. workflow_dispatch is the retry.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read   # job-level blocks replace the workflow-level one, so restate it
@@ -33,9 +29,15 @@ jobs:
       run:
         working-directory: docs/site
     steps:
+      - id: latest
+        if: ${{ !inputs.ref }}
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: master   # the tip, i.e. the bump commit
+          ref: ${{ inputs.ref || steps.latest.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:

@@ -238,6 +238,6 @@ mise run test          # the drift tests live in tests/test_docs_data.py
 mise run docs:build    # npm ci && npm run build — same as CI
 ```
 
-`.github/workflows/docs.yml` deploys on every push to `master` that touches
-`docs/site/**`. Pull requests only *build* the site, so a branch can never
+`.github/workflows/docs.yml` deploys after each stable release, from its tag,
+or when run by hand. Pull requests only *build* the site, so a branch can never
 overwrite what is live.

@@ -5,6 +5,7 @@ a bug (a dependency that quietly started phoning home — exactly the regression
 that would surface only in the one environment where it can't be debugged).
 """
 
+import os
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +15,11 @@ import pytest
 from prompt_toolkit.input import PipeInput
 
 from tests import support
+
+# In a worktree, git hooks run with GIT_DIR set, and it beats the cwd: a test's
+# `git commit` in tmp_path would land in the real repository.
+for _name in [name for name in os.environ if name.startswith("GIT_")]:
+    del os.environ[_name]
 
 
 @pytest.fixture(autouse=True)
