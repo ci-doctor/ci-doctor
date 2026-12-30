@@ -56,7 +56,7 @@ class HttpTransport(Transport):
 
         Raises:
             Unreachable: On a connection error, a timeout or a 5xx.
-            SetupError: On a refused redirect, any other answer than 200 (or 304 to a
+            SetupError: On a malformed address, a refused redirect, any other answer than 200 (or 304 to a
                 conditional request), or an oversized body.
         """
         url = urljoin(location, rel)
@@ -70,6 +70,8 @@ class HttpTransport(Transport):
                     if not resp.has_redirect_location:  # a 304 is 3xx too, but no redirect
                         return _fetched(rel, resp, cap, since)
                     url = _follow(alias, rel, url, resp, host)
+            except httpx.InvalidURL:  # not an HTTPError
+                raise SetupError("not a usable address") from None  # `err` can quote part of a password
             except httpx.HTTPError as err:
                 raise Unreachable(f"GET {rel}: {str(err) or type(err).__name__}") from None
         raise SetupError(f"{rel}: more than {MAX_REDIRECTS} redirects")

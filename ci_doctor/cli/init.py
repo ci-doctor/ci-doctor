@@ -1,7 +1,7 @@
 """`ci-doctor init`: one guided setup, made of the commands that do each part."""
 
+import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from typing_extensions import override
 
@@ -48,7 +48,7 @@ COPY = """\
 3. Pick what to run:         ci-doctor matchers add"""
 OWN = "Does your company have its own copy? Give its folder, https:// or git+https:// address."
 CERTIFICATE = (
-    "If your company checks HTTPS traffic, set SSL_CERT_FILE or REQUESTS_CA_BUNDLE to its certificates, "
+    "If your company checks HTTPS traffic, set REQUESTS_CA_BUNDLE (it wins over SSL_CERT_FILE) to its certificates, "
     "then run `ci-doctor init` again."
 )
 SCRIPTED = (
@@ -97,18 +97,21 @@ class InitCommand(Command):
     def _matchers(self) -> None:
         """`matchers add`'s list, into this repo's file; an empty pick keeps every official matcher."""
         cfg = editable().matchers
-        if (include := cfg.include) != DEFAULT_INCLUDE:
-            step("Matchers", f"keeping your include list ({', '.join(include) or 'empty'})")
-            return
+        include = cfg.include
         try:
-            with spinner("Reading the matcher registry"):
-                index = _index(cfg, cfg.registries[OFFICIAL])
-        except SetupError as err:
-            index = self._own_registry(cfg, err)
-        if index is None:
-            return
-        # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
-        try:
+            # An include kept from a teammate still needs a registry this machine can read.
+            if any(ref.startswith(f"{OFFICIAL}/") for ref in include):
+                try:
+                    with spinner("Reading the matcher registry"):
+                        index = _index(cfg, cfg.registries[OFFICIAL])
+                except SetupError as err:
+                    index = self._own_registry(cfg, err)
+                if index is None:
+                    return
+            if include != DEFAULT_INCLUDE:
+                step("Matchers", f"keeping your include list ({', '.join(include) or 'empty'})")
+                return
+            # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
             added = AddCommand.ask(ConfigFiles(files().files, files().write_to or REPO_CONFIG))
         except SetupError as err:  # another registry, or a file that can't be written
             step("Matchers", f"{err}. Then run `ci-doctor matchers add`.", Mark.WARN)
@@ -122,10 +125,13 @@ class InitCommand(Command):
         """`official` can't be read: ask for the person's own copy until one can, and save its address.
 
         Returns:
-            Its index; None when there is no copy, or the repo's config already names one.
+            Its index; None when there is no copy, or another setting decides the address.
+
+        Raises:
+            SetupError: If the address can't be saved.
         """
         location = cfg.registries[OFFICIAL]
-        step("Matchers", f"can't read {redact(location)}: {_cause(location, err)}", Mark.WARN)
+        step("Matchers", f"can't read {redact(location)}: {_cause(str(err))}", Mark.WARN)
         if "certificate" in str(err).lower():
             note(CERTIFICATE)
         shared = [p for p in repo_paths(files().paths()) if p != user_config()]
@@ -135,24 +141,29 @@ class InitCommand(Command):
                 note(f"ci-doctor --write-to {path} registry add official=<folder or address>")
                 return None
         note(OWN)
-        while answer := text("Your matcher registry (empty if you have none)"):
+        while answer := text("Your matcher registry (empty if you have none)", show=redact):
             if redact(answer) != answer:
                 step("Leave the password or token out: the address is saved in a file", mark=Mark.WARN)
                 continue
-            if not urlsplit(answer).scheme:
-                answer = str(Path(answer).expanduser())
-            location = anchor_registry(answer, Path.cwd())
             try:
+                location = anchor_registry(os.path.expanduser(answer), Path.cwd())  # noqa: PTH111 - Path's raises on an unknown user
                 with spinner("Checking it"):
                     index = _index(cfg, location)
                     folder = not transport_for(location).cacheable
-            except SetupError as bad:
-                step("Can't read it", _cause(location, bad), Mark.WARN)
+            except (SetupError, OSError, ValueError) as bad:  # ValueError: urlsplit, on a malformed address
+                step("Can't read it", _cause(str(bad)), Mark.WARN)
                 continue
             # Teammates can use a URL, but not a folder on this machine.
             target = ConfigFiles(files().files, files().write_to or (None if folder else REPO_CONFIG))
             target.edit("matchers", lambda m: m.setdefault("registries", {}).update({OFFICIAL: location}))  # noqa: B023 - runs now
             step(f"Saved in {target.target()}")
+            if editable().matchers.registries[OFFICIAL] != location:
+                step(
+                    "Matchers",
+                    "an environment variable or another config file still sets the old address",
+                    Mark.WARN,
+                )
+                return None
             return index
         step("Matchers", NO_REGISTRY, Mark.WARN)
         note(COPY)
@@ -164,7 +175,7 @@ def _index(cfg: MatchersConfig, location: str) -> Index:
         return fetch_index(OFFICIAL, registry_dir(OFFICIAL, location), http, Cache.open(cfg))
 
 
-def _cause(location: str, err: SetupError) -> str:
+def _cause(message: str) -> str:
     """The error's first line, without the registry and address the line already names."""
-    first = str(err).splitlines()[0]
+    first = message.splitlines()[0]
     return first.split("): ", 1)[-1] if first.startswith(f"registry {OFFICIAL!r} (") else first

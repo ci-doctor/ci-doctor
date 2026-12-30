@@ -177,9 +177,12 @@ def _kind(location: str) -> str:
         A `TRANSPORTS` key.
 
     Raises:
-        SetupError: On a scheme no transport serves.
+        SetupError: On a malformed address, or a scheme no transport serves.
     """
-    scheme = urlsplit(location).scheme
+    try:
+        scheme = urlsplit(location).scheme
+    except ValueError as err:
+        raise SetupError(f"not a usable address: {err}") from None
     if scheme in ("http", "https"):
         return "http"
     if scheme == "git+https":

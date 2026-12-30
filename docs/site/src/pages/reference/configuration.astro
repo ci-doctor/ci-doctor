@@ -190,7 +190,8 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
         at a bundle holding your internal CA <em>and</em> the public roots, usually the
         system one, such as <code>/etc/ssl/certs/ca-certificates.crt</code>. That covers the
         registry fetches and every LLM SDK built on httpx. The registries, GitLab and GitHub
-        also honour <code>REQUESTS_CA_BUNDLE</code> and <code>CURL_CA_BUNDLE</code>. Bedrock reads
+        also honour <code>REQUESTS_CA_BUNDLE</code> and <code>CURL_CA_BUNDLE</code>, which
+        win over <code>SSL_CERT_FILE</code>. Bedrock reads
         <code>AWS_CA_BUNDLE</code> instead. The GitLab and GitHub clients keep their own
         <code>ca_bundle</code> / <code>verify_ssl</code> keys below.
     </p>
