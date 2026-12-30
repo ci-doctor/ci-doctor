@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+from contextlib import nullcontext
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -107,7 +108,7 @@ class AnalyzeCommand(Command):
             self._render(results, run)
         write_artifacts(results, cfg, run)
         typer.echo(f"wrote {cfg.output.markdown_path} and {cfg.output.json_path}", err=True)
-        with spinner("Posting the note"):
+        with spinner("Posting the note") if run and cfg.output.mr_note else nullcontext():
             note = post_note(provider, run, results, cfg)
         if note:
             typer.echo(note, err=True)
