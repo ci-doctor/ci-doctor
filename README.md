@@ -239,8 +239,10 @@ are on the docs site for [GitHub Actions](https://docs.cidoc.dev/cicd/github/) a
 
 ci-doctor makes no network calls except to the GitLab/GitHub and LLM endpoints you
 configure and the matcher registries you declare: no update checks, no model or schema
-downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). Registries are read on every run, with no cache: clone one
-inside the network and point `matchers.registries` at the local path. Build once where
+downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). For the matchers, copy
+the registry where there is internet (`ci-doctor registry mirror official matchers`), bring the
+folder inside, and run `ci-doctor init`: when it can't reach the official registry, it asks for
+yours, a folder or an `https://` or `git+https://` address. For ci-doctor itself, build once where
 there is internet, then ship inside:
 
 ```sh

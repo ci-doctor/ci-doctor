@@ -29,7 +29,8 @@ from ci_doctor.core.models import (
 )
 from ci_doctor.core.ports import CIProvider, SCMProvider
 from ci_doctor.errors import LogUnavailable
-from ci_doctor.providers.api_client import ApiClient, ApiError, tls_verify
+from ci_doctor.lib.tls import tls_verify
+from ci_doctor.providers.api_client import ApiClient, ApiError
 from ci_doctor.providers.git_origin import origin_repo
 from ci_doctor.providers.gitlab.reasons import to_failure_reason
 from ci_doctor.providers.tokens import read_token

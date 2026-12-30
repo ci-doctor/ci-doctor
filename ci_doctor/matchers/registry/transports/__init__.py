@@ -9,7 +9,9 @@ A transport raises a bare `SetupError(cause)`; `registry.py` wraps it once with 
 registry's alias and location, so every loading error has the same shape.
 """
 
+import os
 import re
+import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -20,6 +22,7 @@ import httpx
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.tls import tls_verify
 
 #: Transport name -> its class.
 TRANSPORTS: dict[str, str] = {
@@ -118,6 +121,21 @@ class Transport(ABC):
         """
 
 
+def trust() -> ssl.SSLContext | bool:
+    """What a registry's certificate is checked against, for httpx's `verify=`.
+
+    Returns:
+        A context trusting `REQUESTS_CA_BUNDLE` or `CURL_CA_BUNDLE`; True when neither is set.
+
+    Raises:
+        SetupError: If the file it names cannot be read.
+    """
+    try:
+        return tls_verify(None, True, os.environ)
+    except ValueError as err:
+        raise SetupError(str(err)) from None
+
+
 def redact(text: str) -> str:
     """Hide credentials embedded in a URL (`https://user:token@host`).
 
@@ -159,9 +177,12 @@ def _kind(location: str) -> str:
         A `TRANSPORTS` key.
 
     Raises:
-        SetupError: On a scheme no transport serves.
+        SetupError: On a malformed address, or a scheme no transport serves.
     """
-    scheme = urlsplit(location).scheme
+    try:
+        scheme = urlsplit(location).scheme
+    except ValueError as err:
+        raise SetupError(f"not a usable address: {err}") from None
     if scheme in ("http", "https"):
         return "http"
     if scheme == "git+https":

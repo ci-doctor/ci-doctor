@@ -13,10 +13,11 @@ import httpx
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING, atomic_write_bytes
-from ci_doctor.matchers.models import INDEX
+from ci_doctor.matchers.models import DETECT, INDEX
 from ci_doctor.matchers.registry.cache import Cache
 from ci_doctor.matchers.registry.resolve import (
     FILE_CAP,
+    detect_text,
     fetch_file,
     index_text,
     parse_index,
@@ -52,6 +53,7 @@ def mirror(cfg: MatchersConfig, alias: str, dest: Path, client: httpx.Client | N
     with session(cfg, client) as http:
         text = index_text(alias, location, http, cache)
         index = parse_index(alias, location, text)
+        rules = detect_text(alias, location, http, cache)
         entries = [*index.matchers.values(), *index.bundles.values()]
         with ThreadPoolExecutor(max_workers=cfg.fetch_workers, thread_name_prefix="ci-doctor-fetch") as pool:
             bodies = list(
@@ -67,5 +69,7 @@ def mirror(cfg: MatchersConfig, alias: str, dest: Path, client: httpx.Client | N
         path = contained(dest, entry.path)
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(path, body.encode(ENCODING))
+    if rules is not None:  # what `init` and `matchers suggest` pick a repo's bundles by
+        atomic_write_bytes(dest / DETECT, rules.encode(ENCODING))
     atomic_write_bytes(dest / INDEX, text.encode(ENCODING))  # last: an index never lists a missing file
     return len(entries)

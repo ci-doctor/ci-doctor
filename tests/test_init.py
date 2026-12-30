@@ -1,10 +1,14 @@
 """`ci-doctor init`: the agent, token and matcher steps in one terminal session."""
 
 import json
+from pathlib import Path
 
 import pytest
 import yaml
 
+from ci_doctor.errors import SetupError
+from ci_doctor.matchers.registry.transports import Fetched, Unreachable
+from ci_doctor.matchers.registry.transports.http import HttpTransport
 from tests.support import PY_BUNDLES, PY_MATCHERS, invoke, write_registry
 
 DOWN, SPACE, ENTER = "\x1b[B", " ", "\r"
@@ -121,3 +125,175 @@ def test_ctrl_c_at_any_question_ends_init(project, monkeypatch, keys):
     assert result.stdout.rstrip().endswith("└  Stopped. What was saved above stays.")
     assert "Which matchers" not in result.stdout and "Send anonymous" not in result.stdout
     assert not (project / ".mcp.json").exists()
+
+
+# --- the official registry can't be read ----------------------------------------
+
+
+@pytest.fixture
+def offline(project, _user_config_dir, monkeypatch):
+    """The same repo with no config, and `official` at an address that doesn't answer."""
+    (project / ".ci-doctor.yml").unlink()
+    monkeypatch.chdir(project)
+    monkeypatch.setattr("ci_doctor.cli.init.InstallCommand.ask", lambda _self: False)
+    served = {"https://up.test/": project.parent / "registry"}
+    real = HttpTransport.read
+
+    def read(_self, _alias, location, rel, **_kwargs):
+        if ":abc" in location:  # malformed: the real transport refuses it before connecting
+            return real(_self, _alias, location, rel, **_kwargs)
+        if location not in served:
+            raise Unreachable(f"GET {rel}: [Errno 101] Network is unreachable")
+        if not (path := served[location] / rel).is_file():
+            raise SetupError(f"GET {rel}: 404")
+        return Fetched(path.read_bytes())
+
+    monkeypatch.setattr("ci_doctor.matchers.registry.transports.http.HttpTransport.read", read)
+    return project
+
+
+def _matchers(path):
+    return yaml.safe_load(path.read_text()).get("matchers") if path.exists() else None
+
+
+def test_offline_a_registry_url_is_saved_for_the_team(offline, monkeypatch, keys, _user_config_dir):
+    """A URL goes in the repo's file, and the setup carries on with that registry's bundles."""
+    result = _init(monkeypatch, keys, "https://up.test/" + ENTER + ENTER + ENTER)
+    assert result.exit_code == 0, result.output
+    assert (
+        "▲  Matchers · can't read https://matchers.cidoc.dev/: "
+        "GET index.yaml: [Errno 101] Network is unreachable" in result.stdout
+    )
+    assert _matchers(offline / ".ci-doctor.yml") == {
+        "registries": {"official": "https://up.test/"},
+        "include": ["official/python"],
+    }
+    assert _matchers(_user_config_dir / "config.yml") is None
+
+
+def test_offline_a_folder_is_saved_for_this_person(offline, monkeypatch, keys, _user_config_dir):
+    """Teammates don't have the folder, so it goes in the user config, as an absolute path."""
+    result = _init(monkeypatch, keys, "../registry" + ENTER + ENTER + ENTER)
+    assert result.exit_code == 0, result.output
+    saved = _matchers(_user_config_dir / "config.yml")["registries"]["official"]
+    assert Path(saved).is_absolute() and Path(saved).resolve() == offline.parent / "registry"
+    assert _matchers(offline / ".ci-doctor.yml") == {"include": ["official/python"]}
+
+
+def test_offline_a_wrong_address_or_a_secret_is_asked_again(offline, monkeypatch, keys):
+    """The reason is shown and the question comes back; a token never reaches the file."""
+    typed = ["https://down.test/", "https://me:s3cret@up.test/", "./nope", "https://up.test/"]
+    result = _init(monkeypatch, keys, ENTER.join(typed) + ENTER * 3)
+    assert result.stdout.count("▲  Can't read it · ") == 2
+    assert "Leave the password or token out" in result.stdout
+    assert "s3cret" not in (offline / ".ci-doctor.yml").read_text()
+
+
+def test_offline_without_a_registry_init_still_finishes(offline, monkeypatch, keys):
+    """An empty answer writes nothing, names the commands, and closes the frame."""
+    result = _init(monkeypatch, keys, ENTER * 2)
+    assert result.exit_code == 0, result.output
+    assert "ci-doctor registry mirror official matchers" in result.stdout
+    assert not (offline / ".ci-doctor.yml").exists()
+    assert result.stdout.rstrip().endswith("└  Done.")
+
+
+def test_a_registry_the_repo_chose_is_not_replaced(offline, monkeypatch, keys):
+    """A teammate picked that address: say what's wrong and how to change it, and ask nothing."""
+    config = offline / ".ci-doctor.yml"
+    config.write_text(yaml.safe_dump({"matchers": {"registries": {"official": "https://down.test/"}}}))
+    before = config.read_text()
+    result = _init(monkeypatch, keys, ENTER)
+    assert result.exit_code == 0 and "can't read https://down.test/" in result.stdout
+    assert "ci-doctor --write-to .ci-doctor.yml registry add official=" in result.stdout
+    assert "Your matcher registry" not in result.stdout and config.read_text() == before
+
+
+def test_a_registry_without_bundles_lists_its_matchers(offline, monkeypatch, keys, tmp_path):
+    """Not a copy of the official one: what it offers is listed, and picking nothing leaves no matchers."""
+    write_registry(tmp_path / "own", PY_MATCHERS)
+    result = _init(monkeypatch, keys, str(tmp_path / "own") + ENTER + ENTER + ENTER)
+    assert result.exit_code == 0, result.output
+    assert "Which matchers should run? · none" in result.stdout
+    assert "this registry has no `all` bundle" in result.stdout
+
+
+def test_a_certificate_error_says_which_variables_to_set(offline, monkeypatch, keys):
+    """The registry is there; the company's certificate isn't trusted."""
+
+    def untrusted(*_args, **_kwargs):
+        raise Unreachable("GET index.yaml: [SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate")
+
+    monkeypatch.setattr("ci_doctor.matchers.registry.transports.http.HttpTransport.read", untrusted)
+    assert "REQUESTS_CA_BUNDLE" in _init(monkeypatch, keys, ENTER * 2).stdout
+
+
+def test_offline_with_the_index_cached_the_matchers_are_still_listed(offline, monkeypatch, keys):
+    """The cache is enough to work with: nothing is suggested, and no other registry is asked for."""
+    index = (offline.parent / "registry" / "index.yaml").read_bytes()
+
+    def read(_self, _alias, _location, rel, **_kwargs):
+        if rel == "index.yaml":
+            return Fetched(index)
+        raise Unreachable(f"GET {rel}: [Errno 101] Network is unreachable")
+
+    monkeypatch.setattr("ci_doctor.matchers.registry.transports.http.HttpTransport.read", read)
+    result = _init(monkeypatch, keys, ENTER * 2)
+    assert "Which matchers should run? · none" in result.stdout
+    assert "every official matcher runs" in result.stdout and "Your matcher registry" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "https://host:abc/",
+        "https://[bad/",
+        "git+https://[x/y/z",
+        "~nosuchuser/reg",
+        "x" * 5000,
+        "ftp://up.test/",
+    ],
+)
+def test_offline_any_answer_that_is_no_registry_is_asked_again(offline, monkeypatch, keys, typed):
+    """No answer may crash `init`: the reason is shown, the question comes back, the frame closes."""
+    result = _init(monkeypatch, keys, typed + ENTER * 3)
+    assert result.exit_code == 0, result.output
+    assert result.stdout.count("▲  Can't read it · ") == 1
+    assert result.stdout.rstrip().endswith("└  Done.")
+
+
+def test_offline_an_include_from_a_teammate_still_asks_for_a_registry(
+    offline, monkeypatch, keys, _user_config_dir
+):
+    """They picked matchers with a folder only they have: this machine needs its own address."""
+    config = offline / ".ci-doctor.yml"
+    config.write_text(yaml.safe_dump({"matchers": {"include": ["official/python"]}}))
+    result = _init(monkeypatch, keys, "../registry" + ENTER * 2)
+    assert "keeping your include list (official/python)" in result.stdout
+    assert _matchers(_user_config_dir / "config.yml")["registries"]["official"]
+    assert _matchers(config) == {"include": ["official/python"]}
+
+
+def test_a_refused_secret_does_not_stay_on_screen(offline, monkeypatch, keys):
+    """The answered line outlives the question, in scrollback and recordings."""
+    result = _init(monkeypatch, keys, "https://me:s3cret@up.test/" + ENTER * 3)
+    assert "· https://***@up.test/" in result.stdout
+
+
+def test_offline_an_address_the_environment_overrides_is_said(offline, monkeypatch, keys):
+    """Saved, but not what runs: the variable wins over every file."""
+    monkeypatch.setenv("CI_DOCTOR_MATCHERS__REGISTRIES__OFFICIAL", "https://down.test/")
+    result = _init(monkeypatch, keys, "https://up.test/" + ENTER * 2)
+    assert "an environment variable or another config file still sets the old address" in result.stdout
+
+
+def test_offline_a_file_that_cannot_be_written_closes_the_frame(offline, monkeypatch, keys):
+    """The cause is a step of the setup, not a crash in the middle of it."""
+
+    def refuse(*_args):
+        raise SetupError(".ci-doctor.yml: cannot write: Permission denied")
+
+    monkeypatch.setattr("ci_doctor.config.files.ConfigFiles.edit", refuse)
+    result = _init(monkeypatch, keys, "https://up.test/" + ENTER * 2)
+    assert result.exit_code == 0 and "cannot write: Permission denied" in result.stdout
+    assert result.stdout.rstrip().endswith("└  Done.")

@@ -39,7 +39,7 @@ ci_doctor/
   telemetry/        anonymous MCP usage events, only with consent (invariant #13): client
                     (PostHog's MCP instrumentation, the allowlist, the only PostHog import)
   lib/              shared low-level helpers, a leaf: regex.py (RE2 for every user-
-                    or matcher-supplied regex), files.py (ENCODING, atomic writes), edit/ (change
+                    or matcher-supplied regex), files.py (ENCODING, atomic writes), tls.py (which certificates to trust), edit/ (change
                     one entry of a JSON, Markdown, TOML or YAML file, keep the rest)
   llm/              Report schema, prompt templates, backends
   render/           terminal (rich), markdown

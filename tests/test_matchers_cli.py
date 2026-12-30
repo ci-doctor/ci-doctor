@@ -15,6 +15,7 @@ import yaml
 
 from ci_doctor.cli.registry import index
 from ci_doctor.config.schemas.matchers import MatchersConfig
+from ci_doctor.matchers.registry.mirror import mirror
 from ci_doctor.matchers.registry.resolve import load
 from tests import support
 from tests.support import invoke
@@ -412,6 +413,14 @@ def test_mirror_writes_a_registry_that_loads_from_disk(cfg, tmp_path, fx_registr
         assert (dest / path.relative_to(fx_registry)).read_bytes() == path.read_bytes()
     assert len(load(MatchersConfig(registries={"m": str(dest)}, include=["m/all"]))) == 2
     assert _run("registry", "mirror", "official", str(dest))[0] == 0  # an earlier mirror: refreshed
+
+
+def test_mirror_copies_the_detection_rules(tmp_path):
+    """Without `detect.yaml` a copy would suggest nothing for any repo."""
+    root = support.py_registry(tmp_path / "own")
+    (root / "detect.yaml").write_text("schema: 1\nbundles: {python: {extensions: [.py]}}\n")
+    mirror(MatchersConfig(registries={"own": str(root)}), "own", tmp_path / "copy")
+    assert (tmp_path / "copy" / "detect.yaml").read_bytes() == (root / "detect.yaml").read_bytes()
 
 
 def test_mirror_refuses_a_folder_that_holds_something_else(cfg, tmp_path):

@@ -6,6 +6,7 @@ of the repository hardly matters. dulwich speaks the protocol, so git need not b
 
 import os
 import re
+import ssl
 import stat
 import threading
 from urllib.parse import urlsplit
@@ -21,7 +22,7 @@ from dulwich.objects import Commit, ObjectID
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.models import INDEX
-from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators
+from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, trust
 from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS
 
 TOKEN_ENV = "CI_DOCTOR_MATCHERS_TOKEN"  # noqa: S105 - a variable name
@@ -140,13 +141,16 @@ def _connect(host: str, timeout: float | None) -> HttpGitClient:
         respect_retry_after_header=False,  # it may ask for hours
     )
     headers = {"User-Agent": default_user_agent_string()}
+    context = verify if isinstance(verify := trust(), ssl.SSLContext) else None
     proxies = {} if proxy_bypass(host) else getproxies()
     if address := proxies.get("https") or proxies.get("all"):
         proxy = httpx.Proxy(address if "://" in address else f"http://{address}")
         auth = urllib3.make_headers(proxy_basic_auth=":".join(proxy.auth)) if proxy.auth else None
-        pool = urllib3.ProxyManager(str(proxy.url), proxy_headers=auth, headers=headers, retries=retries)
+        pool = urllib3.ProxyManager(
+            str(proxy.url), proxy_headers=auth, headers=headers, retries=retries, ssl_context=context
+        )
     else:
-        pool = urllib3.PoolManager(headers=headers, retries=retries)
+        pool = urllib3.PoolManager(headers=headers, retries=retries, ssl_context=context)
     pool.key_fn_by_scheme = {"https": pool.key_fn_by_scheme["https"]}  # refuses a redirect to http
     token = _token(host)
     username = "gitlab-ci-token" if token else None  # what a GitLab job token needs; others take any
