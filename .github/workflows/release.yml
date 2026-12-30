@@ -92,6 +92,19 @@ jobs:
         if: steps.plan.outputs.publish
         run: uv build
 
+      # PyPI never lets a version be replaced. Locked dependencies: this job can publish.
+      - name: Install each distribution and run it
+        if: steps.plan.outputs.publish
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/installed
+        run: |
+          uv sync --locked --no-dev --no-install-project
+          for file in dist/*.whl dist/*.tar.gz; do
+            uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps --reinstall "$file"
+            [[ "$("$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" --version)" == "$(uv version --short)" ]]
+            "$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" config > "$RUNNER_TEMP/config.txt"
+          done
+
       # Editors and matcher files resolve the schemas through /releases/latest/download/.
       # The SBOM lists runtime deps only: what a user installs.
       - name: Generate the schemas and the SBOM

@@ -27,6 +27,17 @@ jobs:
       - run: uv build
       # Catches metadata PyPI rejects on upload (bad README render, malformed classifier).
       - run: uvx twine check dist/*
+      # Catches a file or an entry point missing from the package; the tests run from the checkout.
+      - name: Install each distribution and run it
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/installed
+        run: |
+          uv sync --locked --no-dev --no-install-project
+          for file in dist/*.whl dist/*.tar.gz; do
+            uv pip install --python "$UV_PROJECT_ENVIRONMENT" --no-deps --reinstall "$file"
+            [[ "$("$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" --version)" == "$(uv version --short)" ]]
+            "$UV_PROJECT_ENVIRONMENT/bin/ci-doctor" config > "$RUNNER_TEMP/config.txt"
+          done
 
   schema:
     name: config schema generates
