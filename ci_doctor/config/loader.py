@@ -7,7 +7,7 @@ whole selection. Unknown keys in a file are an error; env vars are laxer
 
 import logging
 import os
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from importlib import resources
 from pathlib import Path
@@ -186,6 +186,11 @@ def repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Pa
     return paths
 
 
+def shared_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Path]:
+    """The config files that come with the repo: all of :func:`repo_paths` but the user's own."""
+    return [p for p in repo_paths(repo_config) if p != user_config()]
+
+
 def _file_layer(path: Path) -> dict:
     """Read one config file, its relative registry paths anchored to its directory.
 
@@ -237,7 +242,7 @@ def _merged(layers: Iterable[dict]) -> dict:
 def unconfirmed(
     cfg: Config,
     repo_config: str | Path | Iterable[str | Path] | None,
-    uses: Collection[str],
+    uses: trust.Uses,
     overrides: dict | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> str:
@@ -255,10 +260,10 @@ def unconfirmed(
         already decides which secrets it gets.
     """
     environ = os.environ if environ is None else environ
-    if not uses or environ.get("CI"):
+    if not uses or environ.get("CI", "").strip().lower() not in ("", "0", "false"):
         return ""
     user = user_config()
-    theirs = _merged(_file_layer(p) for p in repo_paths(repo_config) if p != user)
+    theirs = _merged(_file_layer(p) for p in shared_paths(repo_config))
     own = _merged([_file_layer(user) if user.is_file() else {}, env_overlay(environ), overrides or {}])
     return trust.unconfirmed(cfg, theirs, own, uses)
 
@@ -267,7 +272,7 @@ def load_config(
     repo_config: str | Path | Iterable[str | Path] | None = None,
     overrides: dict | None = None,
     environ: Mapping[str, str] | None = None,
-    uses: Collection[str] = ("ci", "llm"),
+    uses: trust.Uses = ("ci", "llm"),
 ) -> Config:
     """Assemble and validate the effective config from every layer.
 

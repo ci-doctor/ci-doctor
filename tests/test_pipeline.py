@@ -146,7 +146,7 @@ def test_a_log_that_could_not_be_read_is_reported_as_such_not_as_a_missing_runne
     assert result.job.log_error == "HTTP 403: Must have admin rights to Repository."
     assert (result.attribution.phase, result.attribution.confidence) == ("script", "low")
     assert result.attribution.rule_id != "empty_log_no_runner"
-    assert any("could not be read (HTTP 403" in f for f in result.report.contributing_factors)
+    assert any("reason alone. HTTP 403" in f for f in result.report.contributing_factors)
 
 
 def test_each_brief_says_how_the_rest_of_the_run_went(monkeypatch):

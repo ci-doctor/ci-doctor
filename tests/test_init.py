@@ -226,7 +226,7 @@ def test_a_certificate_error_says_which_variables_to_set(offline, monkeypatch, k
     """The registry is there; the company's certificate isn't trusted."""
 
     def untrusted(*_args, **_kwargs):
-        err = httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate")
+        err = httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed")
         raise Unreachable.after(outage(err, "matchers.cidoc.dev"))
 
     monkeypatch.setattr("ci_doctor.matchers.registry.transports.http.HttpTransport.read", untrusted)

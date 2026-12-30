@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import REPO_CONFIG, repo_paths, user_config
+from ci_doctor.config.loader import REPO_CONFIG, shared_paths
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.detect import Suggestion
@@ -175,7 +175,7 @@ def check_registry(cfg: MatchersConfig, alias: str, location: str, *, cached: bo
 
 def registry_owner(files: ConfigFiles, alias: str) -> Path | None:
     """The repo's file that sets a registry's address, or None when no shared file does."""
-    shared = [p for p in repo_paths(files.paths()) if p != user_config()]
+    shared = shared_paths(files.paths())
     return next((p for p in shared if alias in (read_block(p, "matchers").get("registries") or {})), None)
 
 
@@ -298,7 +298,7 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
             try:
                 rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
             except Unreachable as err:  # its index was read, from the cache then: still worth listing
-                log.warning(f"registry {alias!r}: nothing suggested, its {DETECT} can't be read ({err})")
+                log.warning(f"registry {alias!r}: nothing suggested, its {DETECT} can't be read. {err}")
                 rules = None
             found = detect(rules, paths) if rules else []
             out += [

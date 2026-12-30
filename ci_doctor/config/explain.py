@@ -7,6 +7,7 @@ from typing import Any, get_args
 from pydantic import BaseModel, ValidationError
 
 from ci_doctor.config.schemas import Config
+from ci_doctor.config.schemas._base import ADDRESS, HOST_PART
 
 #: The first word of a pydantic error type -> what the value must be.
 _KINDS = {
@@ -17,6 +18,11 @@ _KINDS = {
     "list": "a list",
     "dict": "a mapping",
     "model": "a mapping",
+}
+#: A field's pattern -> what the value must be.
+_PATTERNS = {
+    ADDRESS: "must start with https:// or http://",
+    HOST_PART: "must be lowercase letters, digits and dashes",
 }
 _SHOWN_CHARS = 40
 
@@ -44,6 +50,8 @@ def _line(error: Any, layers: Sequence[tuple[str, dict]]) -> str:  # noqa: ANN40
         return f"{where}unknown key {key}." + (f" Did you mean {near[0]}?" if near else "")
     if kind == "missing":
         return f"{where}{key} is missing"
+    if kind == "string_pattern_mismatch" and (rule := _PATTERNS.get(error["ctx"]["pattern"])):
+        return f"{where}{key} {rule}"  # without its value: an address can hold a password
     expected, _, how = kind.partition("_")
     if expected in _KINDS and how.startswith(("type", "parsing", "from_float", "attributes_type")):
         return f"{where}{key} must be {_KINDS[expected]}, not {_shown(error['input'])}"

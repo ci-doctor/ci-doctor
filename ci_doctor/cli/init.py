@@ -31,7 +31,7 @@ from ci_doctor.config.loader import (
     REPO_CONFIG,
     anchor_registry,
     env_overlay,
-    repo_paths,
+    shared_paths,
     unconfirmed,
     user_config,
 )
@@ -103,7 +103,7 @@ class InitCommand(Command):
     def _ci(self) -> None:
         """Which CI system, at which address, and whether ci-doctor can read this repo's runs there."""
         cfg = editable()
-        shared = [p for p in repo_paths(files().paths()) if p != user_config()]
+        shared = shared_paths(files().paths())
         if "ci" in env_overlay(os.environ) or any(read_block(p, "ci") for p in (user_config(), *shared)):
             self._chosen_ci(cfg)
             return
@@ -140,6 +140,8 @@ class InitCommand(Command):
             _not_checked(asked)
             return
         step("CI", f"{HOSTS[vendor].label}: {said}", Mark.DONE if ok else Mark.WARN)
+        # The address is in the repo's file now, so from here on it needs this person's yes too.
+        _notes(unconfirmed(editable(), files().paths(), ("ci",)))
 
     @staticmethod
     def _address(cfg: Config, vendor: str, start: str) -> tuple[str, bool, str]:
@@ -199,7 +201,8 @@ class InitCommand(Command):
             # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
             added = AddCommand.ask(ConfigFiles(files().files, files().write_to or REPO_CONFIG))
         except SetupError as err:  # another registry, or a file that can't be written
-            step("Matchers", f"{err}. Then run `ci-doctor matchers add`.", Mark.WARN)
+            step("Matchers", str(err), Mark.WARN)
+            note("Then run `ci-doctor matchers add`.")
             return
         if not added:
             every = "all" in index.bundles
@@ -249,6 +252,10 @@ class InitCommand(Command):
 
 def _not_checked(asked: str) -> None:
     step("CI", "not checked", Mark.WARN)
+    _notes(asked)
+
+
+def _notes(asked: str) -> None:
     for line in asked.splitlines():
         note(line)
 

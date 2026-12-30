@@ -165,7 +165,7 @@ def _conditional_body(
             raise
         what = "index" if rel == INDEX else rel
         log.warning(
-            f"registry {alias!r} is unreachable ({err}); using its {what} cached {ago(time.time() - cached.fetched_at)} ago"
+            f"registry {alias!r} is unreachable; using its {what} cached {ago(time.time() - cached.fetched_at)} ago. {err}"
         )
         return cached.body
     if fetched.body is None and cached is not None and store is not None:

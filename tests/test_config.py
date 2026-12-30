@@ -219,6 +219,15 @@ def test_the_user_config_sits_between_the_defaults_and_the_repo_file(tmp_path, _
         ("github: 3", "github must be a mapping, not 3"),
         ("llm: {backend: gpt}", "llm.backend must be 'openai', "),
         ("llm: {backend: azure}", "llm: llm.backend 'azure' requires an `llm.azure:` block"),
+        (
+            "gitlab: {base_url: 'bot:s3cret@git.acme.com'}",
+            "gitlab.base_url must start with https:// or http://",
+        ),
+        (
+            "llm: {gcp: {location: evil.test/}}",
+            "llm.gcp.location must be lowercase letters, digits and dashes",
+        ),
+        ("llm: {aws: {region: evil.test/}}", "llm.aws.region must be lowercase letters, digits and dashes"),
         ("ci: [", "not valid YAML on line 2"),
         ("- a", "the top level must be a mapping"),
         ("ci: jenkins", "ci: jenkins isn't supported yet. Use github or gitlab."),

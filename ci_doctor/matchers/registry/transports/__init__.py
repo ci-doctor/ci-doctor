@@ -56,7 +56,7 @@ class Unreachable(SetupError):
     @classmethod
     def after(cls, failed: Outage) -> "Unreachable":
         """The error for a failed connection."""
-        return cls(failed.text, offline=failed.kind in ("address", "silent"))
+        return cls(failed.text, offline=failed.unreachable)
 
 
 @dataclass(frozen=True)

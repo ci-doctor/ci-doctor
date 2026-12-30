@@ -2,11 +2,11 @@
 
 import logging
 import os
-from collections.abc import Collection
 from pathlib import Path
 
 from ci_doctor.config.loader import load_config
 from ci_doctor.config.schemas import Config
+from ci_doctor.config.trust import Uses
 from ci_doctor.core.models import RunFilter
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.outage import server_error
@@ -25,7 +25,7 @@ class WrongAddress(SetupError):
     """Nothing answered at the CI system's address, or something other than its API did."""
 
 
-def validate(paths: list[Path], uses: Collection[str] = ("ci", "llm")) -> str:
+def validate(paths: list[Path], uses: Uses = ("ci", "llm")) -> str:
     """Load the config and every selected matcher; summarize the setup in one line.
 
     Args:
@@ -118,7 +118,7 @@ def why_failed(err: ApiError, cfg: Config, run_id: str | None = None) -> str:
     """
     block, label = getattr(cfg, cfg.ci), HOSTS[cfg.ci].label
     if err.status is None:
-        return err.detail + _other_ci(cfg)
+        return f"{err.detail.removesuffix('.')}.{_other_ci(cfg)}"
     if err.status >= 500:
         return server_error(label, err.detail)
     if err.foreign:
@@ -138,7 +138,7 @@ def why_failed(err: ApiError, cfg: Config, run_id: str | None = None) -> str:
 def _wrong_address(err: ApiError) -> bool:
     """Whether typing another address could help."""
     if err.outage:
-        return err.outage.kind in ("address", "silent")
+        return err.outage.unreachable
     return err.status is None or (err.foreign and err.status < 500)
 
 

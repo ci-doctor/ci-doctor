@@ -9,7 +9,7 @@ import pytest
 from ci_doctor.config.loader import load_config
 from ci_doctor.core.models import FailureReason, Job
 from ci_doctor.core.select import select_failed_jobs
-from ci_doctor.errors import LogUnavailable
+from ci_doctor.errors import LogUnavailable, SetupError
 from ci_doctor.providers.gitlab.provider import GitLabProvider
 from tests.support import FakeApi, json_reply
 
@@ -191,11 +191,10 @@ def test_default_base_url_is_public_host():
     assert cfg.gitlab.base_url == "https://gitlab.com"
 
 
-def test_blank_base_url_raises_on_connect():
+def test_a_blank_base_url_is_refused():
     """An explicitly blank base_url fails loudly instead of silently guessing."""
-    cfg = load_config(environ={}, overrides={"gitlab": {"base_url": ""}})
-    with pytest.raises(ValueError, match="base_url"):
-        GitLabProvider(cfg, environ={})
+    with pytest.raises(SetupError, match=r"gitlab\.base_url must start with https://"):
+        load_config(environ={}, overrides={"gitlab": {"base_url": ""}})
 
 
 def _ranged(body: bytes):

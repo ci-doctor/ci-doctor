@@ -349,7 +349,7 @@ def test_a_gitlab_repo_without_ci_set_is_told_so(monkeypatch, registry_config):
     assert "This looks like a GitLab repo: set `ci: gitlab`" in _run("config", "--validate")
 
     def down(_cfg):
-        raise ApiError("GitHub", None, outage=Outage("address", "Can't reach api.github.com."))
+        raise ApiError("GitHub", None, outage=Outage(True, "Can't reach api.github.com."))
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", down)
     assert "Can't reach api.github.com. This looks like a GitLab repo" in invoke("analyze", "123").stderr

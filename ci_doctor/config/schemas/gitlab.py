@@ -3,7 +3,7 @@
 from pydantic import Field
 
 from ci_doctor.config.schemas._api import ApiLimits
-from ci_doctor.config.schemas._base import Strict
+from ci_doctor.config.schemas._base import ADDRESS, Strict
 
 
 class GitLabConfig(Strict):
@@ -11,6 +11,7 @@ class GitLabConfig(Strict):
 
     base_url: str = Field(
         default="https://gitlab.com",
+        pattern=ADDRESS,
         description="GitLab base URL. Override for a self-hosted or internal instance.",
     )
     api_version: str = Field(default="v4", description="GitLab REST API version.")

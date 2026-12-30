@@ -86,15 +86,40 @@ def test_your_own_config_allows_it_too(cloned, _user_config_dir):
         {"gitlab": {"base_url": "http://git.acme.com"}, "ci": "gitlab"},
         {"github": {"base_url": "https://api.github.com"}},
         {"gitlab": {"token_env": "UNUSED"}},
+        {"github": {"token_env": "CI_DOCTOR_GITHUB_TOKEN"}},
         {"llm": {**LLM, "api_base": "http://localhost:11434/v1"}},
         {"llm": {**LLM, "api_base": "https://api.openai.com/v1"}},
         {"llm": {"enabled": False, "api_key_env": "UNUSED"}},
     ],
-    ids=["remote", "remote-http", "public", "other-vendor", "own-machine", "openai", "llm-off"],
+    ids=[
+        "remote",
+        "remote-http",
+        "public",
+        "other-vendor",
+        "written-out-default",
+        "own-machine",
+        "openai",
+        "llm-off",
+    ],
 )
 def test_the_usual_setups_ask_nothing(cloned, config):
     """The server the repo came from, the public ones, your own machine, and settings nothing uses."""
     load_config([cloned(config, remote="git.acme.com")], environ={})
+
+
+def test_a_project_on_a_public_git_host_is_not_a_model_server(cloned):
+    """Anyone can have one there, and a path on that host can be theirs."""
+    path = cloned({"llm": {**LLM, "api_base": "https://gitlab.com/api/v4/x"}}, remote="gitlab.com")
+    with pytest.raises(SetupError, match="sends your logs and LLM key to"):
+        load_config([path], environ={})
+
+
+@pytest.mark.parametrize("off", ["false", "0", ""])
+def test_ci_set_to_no_is_not_ci(cloned, off):
+    """People set it to say the opposite."""
+    path = cloned({"github": {"token_env": "ACME_TOKEN"}})
+    with pytest.raises(SetupError, match="ACME_TOKEN"):
+        load_config([path], environ={"CI": off})
 
 
 def test_in_ci_the_repo_decides(cloned):

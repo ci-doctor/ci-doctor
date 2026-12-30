@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import env_overlay, repo_paths, user_config
+from ci_doctor.config.loader import env_overlay, shared_paths, user_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.telemetry import TelemetryConfig
 from ci_doctor.engine import Output, estimate_tokens
@@ -68,7 +68,7 @@ def decision(files: ConfigFiles, environ: Mapping[str, str] | None = None) -> De
         _read("the environment", env_overlay(environ).get(KEY)),
         _read(str(user_config()), read_block(user_config(), KEY)),
     ]
-    shared = [_read(str(p), read_block(p, KEY)) for p in repo_paths(files.paths()) if p != user_config()]
+    shared = [_read(str(p), read_block(p, KEY)) for p in shared_paths(files.paths())]
     if any(cfg.enabled is False for cfg in personal + shared):
         return Decision(on=False)
     on = any(cfg.enabled for cfg in personal)
