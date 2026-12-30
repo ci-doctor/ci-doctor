@@ -42,7 +42,8 @@ GITHUB_REPOSITORY=owner/repo ci-doctor analyze <run id>   # inside
 
 The shells are on Docker networks marked `internal`, which have no route out. A proxy beside
 `github` and `gitlab` is their only exit, and it allows the hosts in [`allow/`](allow), one regular
-expression per line. GitHub's come from `domains.actions` in <https://api.github.com/meta>. A refused
+expression per line. The shells can still reach services on your own machine, unless its
+firewall refuses them. GitHub's come from `domains.actions` in <https://api.github.com/meta>. A refused
 host shows up in the proxy's log:
 
 ```sh
