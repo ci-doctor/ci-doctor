@@ -12,8 +12,8 @@ npm run build    # static output in dist/
 
 ## Deployment
 
-`.github/workflows/docs.yml` builds and deploys on every push to `master` that
-touches `docs/site/**`. Pull requests only *build* the site (the `docs` job in
+`.github/workflows/docs.yml` builds and deploys after each stable release, from
+its tag, or when run by hand. Pull requests only *build* the site (the `docs` job in
 `ci.yml`), so a branch can never overwrite what is live.
 
 Enable it once in **Settings → Pages → Source: GitHub Actions**.

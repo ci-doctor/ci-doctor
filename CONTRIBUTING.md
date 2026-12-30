@@ -138,25 +138,23 @@ pipeline parses them, so the format is functional, not cosmetic.
 
 | Type | Effect |
 |---|---|
-| `feat:` `fix:` `BREAKING CHANGE:` in body (or `feat!:`) | ships the next release candidate |
-| `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; rides along in the next one |
+| `fix:` | a patch version |
+| `feat:` | a minor version |
+| `feat!:` in the PR title, or `BREAKING CHANGE:` as its own paragraph in the body | a major version |
+| `docs:` `test:` `chore:` `refactor:` `perf:` `ci:` | no release; ships with the next one |
 
-`.github/workflows/release.yml` runs on every push to `master`: if any commit since the
-last tag is a `feat:`/`fix:`/`BREAKING`, it bumps to the next release candidate
-(`1.0.0rc1` → `1.0.0rc2`), tags, builds and publishes to PyPI. Otherwise it no-ops.
-
-The type does **not** pick how big the bump is — until 1.0.0 is released, only the rc
-counter moves. [GUIDELINES.md §8](GUIDELINES.md) has the versioning scheme and where it
-goes next. Keep the summary imperative and scoped to one change, and don't hand-edit the
-version in `pyproject.toml` or `uv.lock` — the pipeline owns both.
+Merging your PR publishes nothing by itself. The bot adds it to the open release candidate PR
+and computes the version from every commit since the last stable release; until `1.0.0` is out,
+that is always `1.0.0`. [GUIDELINES.md §8](GUIDELINES.md) has the whole process. Keep the summary
+imperative and scoped to one change, and don't hand-edit the version in `pyproject.toml` or
+`uv.lock`: the pipeline owns both.
 
 ### 4.1 Skipping CI
 
 A commit message containing **`[skip ci]`** runs no workflow at all — GitHub itself
 drops the `push` and `pull_request` events, so there is nothing to configure. Use it
-for a commit that cannot affect the build. The release job already relies on this:
-its version-bump commit ends in `[skip ci]`, which is what stops the pipeline from
-re-triggering itself forever.
+for a commit that cannot affect the build, never on a merge to `master`: a commit without a
+CI run can't be released, so the release PRs are not updated for it.
 
 The token is literal. `[ci skip]`, `[no ci]`, `[skip actions]` and `[actions skip]`
 work too; `[skip-ci]` with a hyphen does **not** — it is not one GitHub recognises,
