@@ -30,6 +30,8 @@ def project(tmp_path, monkeypatch):
     ):
         monkeypatch.delenv(var, raising=False)
     # `tests` is served but not suggested: the list shows it unticked.
+    monkeypatch.setenv("CI_DOCTOR_CI", "github")  # already chosen, so not asked; see the CI tests below
+    monkeypatch.setattr("ci_doctor.cli.init.check_ci", lambda _cfg: (False, "set CI_DOCTOR_GITHUB_TOKEN"))
     registry = write_registry(tmp_path / "registry", PY_MATCHERS, {**PY_BUNDLES, "tests": ["pytest"]})
     (registry / "detect.yaml").write_text(
         yaml.safe_dump({"schema": 1, "bundles": {"python": {"extensions": [".py"]}}})
@@ -57,7 +59,7 @@ def test_init_connects_the_agent_checks_the_token_and_trims_the_matchers(project
     result = _init(monkeypatch, keys, ENTER * 4 + ENTER + ENTER)
     assert result.exit_code == 0, result.output
     assert "ci-doctor" in json.loads((project / ".mcp.json").read_text())["mcpServers"]
-    assert "▲  CI token · github: No API token: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
+    assert "▲  CI · GitHub: set CI_DOCTOR_GITHUB_TOKEN" in result.stdout
     assert "◇  Saved official/python in" in result.stdout
     assert yaml.safe_load((project / ".ci-doctor.yml").read_text())["matchers"]["include"] == [
         "official/python"

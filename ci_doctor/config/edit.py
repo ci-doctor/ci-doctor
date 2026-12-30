@@ -67,13 +67,27 @@ def edit_block(path: Path, key: str, mutate: Callable[[dict], None]) -> None:
         SetupError: If the file is unreadable, or the edit would change anything but
             `key` or produce an invalid config. The file is then untouched.
     """
-    text, data = _read(path)
-    block = copy.deepcopy(data.get(key) or {})
+    block = read_block(path, key)
     mutate(block)
-    new_text = "\n".join(set_key(text.splitlines(), key, block)) + "\n"
+    set_value(path, key, block)
+
+
+def set_value(path: Path, key: str, value: object) -> None:
+    """Set the file's top-level `key` and write it back.
+
+    Args:
+        path: The config file; created if missing.
+        key: The top-level key to set.
+        value: Its whole new value.
+
+    Raises:
+        SetupError: As for :func:`edit_block`.
+    """
+    text, data = _read(path)
+    new_text = "\n".join(set_key(text.splitlines(), key, value)) + "\n"
     try:
         reparsed = yaml.safe_load(new_text)
-        if reparsed != {**data, key: block}:
+        if reparsed != {**data, key: value}:
             raise SetupError(f"{path}: refusing to edit, the result would change more than `{key}`")
         Config.model_validate(reparsed)
     except (yaml.YAMLError, ValidationError) as err:

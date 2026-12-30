@@ -120,12 +120,13 @@ def yes_no(question: str, *, default: bool = True, detail: str = "") -> bool:
     return _ask(question, prompt, lambda yes: "yes" if yes else "no")
 
 
-def text(question: str, show: Callable[[str], str] = str) -> str:
-    """Ask for one line of text; Enter alone leaves it empty.
+def text(question: str, show: Callable[[str], str] = str, *, default: str = "") -> str:
+    """Ask for one line of text; Enter alone takes the default.
 
     Args:
         question: The question.
         show: Turns the answer into what stays on screen, e.g. to hide a secret in it.
+        default: Typed in already, to edit or accept.
 
     Returns:
         The answer, without spaces around it.
@@ -136,7 +137,9 @@ def text(question: str, show: Callable[[str], str] = str) -> str:
     import questionary
 
     return _ask(
-        question, questionary.text(question, **_look()), lambda answer: show(answer.strip()) or "none"
+        question,
+        questionary.text(question, default, **_look()),
+        lambda answer: show(answer.strip()) or "none",
     ).strip()
 
 
