@@ -6,7 +6,6 @@ from typing_extensions import override
 
 from ci_doctor.cli._console.output.pager import page
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 from ci_doctor.telemetry.client import EVENTS, PROPERTIES
 
 
@@ -19,7 +18,6 @@ class SchemaCommand(Command):
     @override
     def run(self) -> None:
         doc = {
-            "version": TELEMETRY_CONTRACT_VERSION,
             "events": sorted(EVENTS),
             "properties": sorted(PROPERTIES),
         }

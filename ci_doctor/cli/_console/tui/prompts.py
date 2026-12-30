@@ -1,4 +1,4 @@
-"""Asking the user: pick several, pick one, yes or no. Inline `questionary` prompts, no full-screen UI.
+"""Asking the user: pick several, pick one, yes or no, a line of text. Inline `questionary` prompts, no full-screen UI.
 
 questionary is imported on first use: it costs ~150ms, and most commands never ask.
 Once answered, a question is erased and redrawn as one `frame.step` line. Every question
@@ -118,6 +118,26 @@ def yes_no(question: str, *, default: bool = True, detail: str = "") -> bool:
 
     prompt = questionary.confirm(f"{question} {detail}".rstrip(), default=default, **_look())
     return _ask(question, prompt, lambda yes: "yes" if yes else "no")
+
+
+def text(question: str, show: Callable[[str], str] = str) -> str:
+    """Ask for one line of text; Enter alone leaves it empty.
+
+    Args:
+        question: The question.
+        show: Turns the answer into what stays on screen, e.g. to hide a secret in it.
+
+    Returns:
+        The answer, without spaces around it.
+
+    Raises:
+        Cancelled: On Ctrl-C or end of input.
+    """
+    import questionary
+
+    return _ask(
+        question, questionary.text(question, **_look()), lambda answer: show(answer.strip()) or "none"
+    ).strip()
 
 
 def _choice(option: Option, *, checked: bool = False) -> "Choice":

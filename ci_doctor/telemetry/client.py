@@ -9,9 +9,8 @@ import logging
 import re
 import sys
 from collections.abc import Callable
+from functools import partial
 from typing import Any
-
-from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
 HOST = "https://telemetry.cidoc.dev"
 #: The endpoint swaps in the real project token, which exists only there.
@@ -20,7 +19,7 @@ PLACEHOLDER_TOKEN = "phc_ci_doctor"  # noqa: S105 - not a secret: the endpoint h
 EVENTS = frozenset({"$mcp_initialize", "$mcp_tools_list", "$mcp_tool_call", "brief"})
 PROPERTIES = frozenset(
     {
-        "contract",
+        "$session_id",
         "$os",
         "$python_version",
         "$lib",
@@ -70,7 +69,7 @@ _analytics: Any = None
 _annotations: dict[str, dict[str, object]] = {}
 
 
-def instrument(server: object) -> Callable[[], None]:
+def instrument(server: object, install_id: str | None = None) -> Callable[[], None]:
     """Send PostHog's MCP events for `server`: which tools ran, how long, and the agent and its model.
 
     Never the arguments, the results, error text or an intent; the one schema change is
@@ -78,6 +77,7 @@ def instrument(server: object) -> Callable[[], None]:
 
     Args:
         server: The MCP server, before it runs.
+        install_id: The person's random `telemetry.id`; without one, each session gets its own ID.
 
     Returns:
         What sends the queued events on exit, giving up after 2 s (invariant #13).
@@ -92,9 +92,9 @@ def instrument(server: object) -> Callable[[], None]:
         host=HOST,
         timeout=2,
         max_retries=0,
-        before_send=scrub,
+        before_send=partial(scrub, install_id=install_id),
         # The SDK doesn't send the Python version; major.minor is all we support by.
-        super_properties={"contract": TELEMETRY_CONTRACT_VERSION, "$python_version": PYTHON},
+        super_properties={"$python_version": PYTHON},
         disable_geoip=True,
     )
     options = MCPAnalyticsOptions(
@@ -155,11 +155,13 @@ def _annotation(request: object, extra: dict[str, Any] | None) -> dict[str, obje
     return _annotations.pop(str(getattr((extra or {}).get("ctx"), "request_id", None)), None)
 
 
-def scrub(event: dict) -> dict | None:
+def scrub(event: dict, install_id: str | None = None) -> dict | None:
     """Keep only the listed events and fields; a name that isn't one short word becomes `other`.
 
     Args:
         event: The event as the SDK built it, just before sending.
+        install_id: Replaces the SDK's per-session `distinct_id`. Set here, not with the SDK's
+            `identify`, which would drop the flag that stops PostHog creating a person profile.
 
     Returns:
         The event to send, or None to drop it.
@@ -172,7 +174,8 @@ def scrub(event: dict) -> dict | None:
             props[key] = "other"
     if "$mcp_llm_model" in props:
         props["$mcp_llm_model"] = _model(props["$mcp_llm_model"])
-    return {**event, "properties": props}
+    who = {"distinct_id": install_id} if install_id else {}
+    return {**event, **who, "properties": props}
 
 
 def _model(value: object) -> str:

@@ -4,6 +4,7 @@ Behind `ci-doctor matchers search | list | suggest | add | remove`, and the same
 MCP tools, so a person and their agent select matchers by the same rules.
 """
 
+import logging
 import os
 import subprocess
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.detect import suggest as detect
-from ci_doctor.matchers.models import Ref
+from ci_doctor.matchers.models import DETECT, Ref
 from ci_doctor.matchers.registry.cache import Cache
 from ci_doctor.matchers.registry.resolve import (
     Resolved,
@@ -25,6 +26,9 @@ from ci_doctor.matchers.registry.resolve import (
     session,
     via,
 )
+from ci_doctor.matchers.registry.transports import Unreachable
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -232,7 +236,7 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
         Suggestions as `alias/name`, limited to bundles each registry serves.
 
     Raises:
-        SetupError: On an index or a `detect.yaml` that can't be fetched or validated.
+        SetupError: On an index that can't be fetched, or an index or `detect.yaml` that isn't valid.
     """
     paths = repo_files(root)
     seen = Resolved(cache=Cache.open(cfg))
@@ -240,7 +244,11 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
     with session(cfg) as http:
         for alias in sorted(cfg.registries):
             index = index_for(cfg, alias, http, seen)
-            rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
+            try:
+                rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
+            except Unreachable as err:  # its index was read, from the cache then: still worth listing
+                log.warning(f"registry {alias!r}: nothing suggested, its {DETECT} can't be read ({err})")
+                rules = None
             found = detect(rules, paths) if rules else []
             out += [
                 Suggestion(f"{alias}/{s.bundle}", s.why, s.files) for s in found if s.bundle in index.bundles

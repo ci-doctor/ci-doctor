@@ -15,10 +15,11 @@ from ci_doctor.config.files import ConfigFiles
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.service import telemetry as service
-from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION, client
+from ci_doctor.telemetry import client
 from tests.support import invoke
 
-YES = {"enabled": True, "contract": TELEMETRY_CONTRACT_VERSION}
+ID = "7d0c1c52-52a9-4c0e-9f0b-3a4b8f0f6f1e"
+YES = {"enabled": True, "id": ID}
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +34,12 @@ def _write(path, block):
     path.write_text(yaml.safe_dump({"telemetry": block}), encoding=ENCODING)
 
 
+@pytest.fixture
+def _one_id(monkeypatch):
+    """The next random ID is `ID`."""
+    monkeypatch.setattr(service.uuid, "uuid4", lambda: ID)
+
+
 def _saved(user_dir):
     path = user_dir / "config.yml"
     return yaml.safe_load(path.read_text(encoding=ENCODING))["telemetry"] if path.exists() else None
@@ -44,6 +51,7 @@ def _saved(user_dir):
         (None, None, {}, False, True),
         (YES, None, {}, True, False),
         ({"enabled": True}, None, {}, True, False),
+        ({"enabled": True, "contract": 1}, None, {}, True, False),
         (None, None, {"CI_DOCTOR_TELEMETRY__ENABLED": "true"}, True, False),
         (YES, None, {"DO_NOT_TRACK": "1"}, False, False),
         (YES, None, {"DO_NOT_TRACK": "0"}, True, False),
@@ -55,6 +63,7 @@ def _saved(user_dir):
         "never-asked",
         "personal-yes",
         "hand-written-yes",
+        "a-yes-from-rc4",
         "env-yes",
         "do-not-track",
         "do-not-track-0",
@@ -74,11 +83,62 @@ def test_the_decision(tmp_path, _user_config_dir, user, repo, environ, on, ask):
     assert service.decision(files, environ) == service.Decision(on=on, ask=ask)
 
 
-def test_a_yes_to_an_older_list_asks_again(_user_config_dir, monkeypatch):
-    """A new kind of data raises the version, and a yes saved for the old one lapses."""
+def test_the_id_lasts_until_a_no(_user_config_dir):
+    """A second yes keeps it, a no deletes it, and the yes after that gets a new one."""
+    invoke("telemetry", "on")
+    first = service.install_id()
+    invoke("telemetry", "on")
+    assert first and service.install_id() == first
+    invoke("telemetry", "off")
+    assert _saved(_user_config_dir) == {"enabled": False}
+    invoke("telemetry", "on")
+    assert service.install_id() not in (None, first)
+
+
+def test_a_repo_can_neither_set_nor_delete_the_id(tmp_path, monkeypatch, _user_config_dir):
+    """A repo's file is shared: its ID would count a team as one person, and its no is not the person's."""
+    monkeypatch.chdir(tmp_path)
+    repo = tmp_path / ".ci-doctor.yml"
+    _write(repo, {"id": ID})
+    assert service.install_id() is None
     _write(_user_config_dir / "config.yml", YES)
-    monkeypatch.setattr(service, "TELEMETRY_CONTRACT_VERSION", TELEMETRY_CONTRACT_VERSION + 1)
-    assert service.decision(ConfigFiles([]), {}) == service.Decision(on=False, ask=True)
+    invoke("--write-to", repo, "telemetry", "off")
+    assert service.install_id() == ID
+
+
+def test_a_yes_fills_in_an_empty_id(_user_config_dir):
+    """`id: null` is the documented default, so a copied config has it."""
+    _write(_user_config_dir / "config.yml", {"enabled": None, "id": None})
+    invoke("telemetry", "on")
+    assert service.install_id()
+
+
+def test_a_yes_from_before_the_id_gets_none(_user_config_dir):
+    """Those people were told there is no lasting ID: only a new yes creates one."""
+    _write(_user_config_dir / "config.yml", {"enabled": True, "contract": 1})
+    assert service.install_id() is None
+    invoke("telemetry", "on")
+    assert _saved(_user_config_dir) == {"enabled": True, "id": service.install_id()}
+
+
+@pytest.mark.parametrize("install_id", [ID, None], ids=["with-an-id", "without"])
+def test_sessions_share_the_install_id_only(sent, install_id):
+    """Two server sessions: one user when there is an ID, two when there is none, and never a profile."""
+    for _ in range(2):
+        server = build(ConfigFiles([]))
+        flush = client.instrument(server, install_id)
+
+        async def call(server=server):
+            async with Client(server) as mcp:
+                await mcp.list_tools()
+
+        anyio.run(call)
+        flush()
+    events = [event for batch in sent for event in batch["batch"]]
+    assert len({e["session_id"] for e in events}) == 2
+    users = {e["distinct_id"] for e in events}
+    assert users == {ID} if install_id else len(users) == 2
+    assert all(e["options"] == {"process_person_profile": False} for e in events)
 
 
 def test_an_invalid_block_is_a_setup_error(_user_config_dir):
@@ -88,7 +148,7 @@ def test_an_invalid_block_is_a_setup_error(_user_config_dir):
         service.decision(ConfigFiles([]), {})
 
 
-def test_a_yes_goes_to_the_user_config_whatever_write_to_says(tmp_path, _user_config_dir):
+def test_a_yes_goes_to_the_user_config_whatever_write_to_says(tmp_path, _user_config_dir, _one_id):
     """A yes written anywhere else would not count, so it always lands in the user config."""
     repo = tmp_path / ".ci-doctor.yml"
     assert service.save(True, ConfigFiles([], repo)) == _user_config_dir / "config.yml"
@@ -157,13 +217,15 @@ def test_sigterm_still_sends_what_is_queued(monkeypatch, _user_config_dir):
 
     _write(_user_config_dir / "config.yml", YES)
     flushed = []
-    monkeypatch.setattr("ci_doctor.cli.mcp.instrument", lambda server: lambda: flushed.append(True))
+    monkeypatch.setattr(
+        "ci_doctor.cli.mcp.instrument", lambda server, install_id: lambda: flushed.append(install_id)
+    )
     monkeypatch.setattr(
         "ci_doctor.agent.server.MCPServer.run", lambda self, transport: os.kill(os.getpid(), signal.SIGTERM)
     )
     before = signal.getsignal(signal.SIGTERM)
     assert invoke("mcp").exit_code == 0
-    assert flushed == [True]
+    assert flushed == [ID]
     assert signal.getsignal(signal.SIGTERM) is before
 
 
@@ -329,8 +391,8 @@ def test_posthog_is_not_imported_until_telemetry_starts():
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
-def test_on_explains_and_saves_a_yes(_user_config_dir):
-    """`telemetry on` prints what is sent, and saves the yes with its version."""
+def test_on_explains_and_saves_a_yes(_user_config_dir, _one_id):
+    """`telemetry on` prints what is sent, and saves the yes with a random ID."""
     result = invoke("telemetry", "on")
     assert result.exit_code == 0 and "Never sent" in result.stdout
     assert _saved(_user_config_dir) == YES
@@ -348,7 +410,6 @@ def test_schema_is_the_list_the_endpoint_accepts():
     """`telemetry schema` is what the endpoint's `contract.json` is made from."""
     doc = json.loads(invoke("telemetry", "schema").stdout)
     assert doc == {
-        "version": TELEMETRY_CONTRACT_VERSION,
         "events": sorted(client.EVENTS),
         "properties": sorted(client.PROPERTIES),
     }
@@ -360,7 +421,7 @@ def terminal(monkeypatch):
     monkeypatch.setattr("ci_doctor.cli.telemetry.on.interactive", lambda: True)
 
 
-def test_asked_once_after_a_command_and_a_yes_is_saved(terminal, keys, _user_config_dir):
+def test_asked_once_after_a_command_and_a_yes_is_saved(terminal, keys, _user_config_dir, _one_id):
     """The question comes after the command's own output; `y` saves a yes in the user config."""
     keys.send_text("y")
     keys.close()

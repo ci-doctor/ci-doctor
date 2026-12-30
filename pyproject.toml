@@ -1,7 +1,6 @@
 [project]
 name = "ci-doctorr"
-# PEP 440, and the release pipeline owns it — see GUIDELINES.md §8. Each release runs
-# `uv version --bump rc` towards 1.0.0: 0.0.1b3 (the last beta) → 1.0.0rc1 → 1.0.0rc2.
+# PEP 440, and the release PRs own it: see GUIDELINES.md §8.
 version = "1.0.0rc4"
 description = "Postmortem CI failure analyzer: deterministic phase attribution plus one LLM explanation. Read-only, air-gap friendly."
 requires-python = ">=3.11"
@@ -60,6 +59,7 @@ ci-doctor = "ci_doctor.cli:main"
 
 [dependency-groups]
 dev = [
+    "git-cliff>=2.14",
     "pytest>=8",
     "pytest-cov>=7.1.0",
     "pytest-github-actions-annotate-failures>=0.4.2",
@@ -118,7 +118,3 @@ relative_files = true
 # A floor, not a target: raise it when a real gap closes, never lower it to go green.
 fail_under = 92
 show_missing = true
-
-# No [tool.semantic_release]: python-semantic-release is SemVer-only and cannot express
-# a PEP 440 pre-release — it reads `0.0.1b1` as unparseable and writes `0.0.1-b.2`. The
-# pipeline bumps with `uv version` instead (GUIDELINES.md §8).

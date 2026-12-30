@@ -239,8 +239,10 @@ are on the docs site for [GitHub Actions](https://docs.cidoc.dev/cicd/github/) a
 
 ci-doctor makes no network calls except to the GitLab/GitHub and LLM endpoints you
 configure and the matcher registries you declare: no update checks, no model or schema
-downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). Registries are read on every run, with no cache: clone one
-inside the network and point `matchers.registries` at the local path. Build once where
+downloads, and no [telemetry](#telemetry) unless you say yes (never in CI). For the matchers, copy
+the registry where there is internet (`ci-doctor registry mirror official matchers`), bring the
+folder inside, and run `ci-doctor init`: when it can't reach the official registry, it asks for
+yours, a folder or an `https://` or `git+https://` address. For ci-doctor itself, build once where
 there is internet, then ship inside:
 
 ```sh
@@ -307,8 +309,9 @@ deterministic report instead of failing.
 Off until you say yes. With your consent, the MCP server sends anonymous usage events:
 which tool ran, how long it took and whether it failed, your coding agent's name,
 version and model, and for each failed job analyzed, how well ci-doctor recognised it
-(which official matchers fired and their version, the excerpt's size). Never arguments, results, logs, code, names, or anything about you. It
-never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
+(which official matchers fired and their version, the excerpt's size). A random ID, not derived from you or your machine, lets us count users; it
+links events from the same install, and `telemetry off` deletes it. Never arguments, results, logs,
+code, names, or anything about you. It never runs in CI, and any `DO_NOT_TRACK`, `CI` or `enabled: false` turns it off. A repo's
 `.ci-doctor.yml` can say no for everyone, but only you can say yes:
 
 ```sh

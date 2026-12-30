@@ -1,119 +1,274 @@
 name: release
 
-# Every push to master with a feat/fix/BREAKING commit publishes the next release candidate
-# for 1.0.0 (1.0.0rcN). The base version never moves; GA is a decision. See GUIDELINES.md §8.
+# Publishes a version once its release PR is merged, then refreshes the two PRs that drive
+# releases: the next release candidate, and the last candidate as stable. See GUIDELINES.md §8.
+# Safe to re-run: a version is done only when its GitHub Release exists, which is the last step.
 on:
-  push:
-    branches: [master]
+  # ci.yml's last job starts it, for each master commit that passed.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The master commit to release from. Empty means the latest.
+        type: string
 
 concurrency:
   group: release
-  cancel-in-progress: false
+  queue: max   # by default a newer run replaces a waiting one, which may be the one to publish
 
 permissions:
-  contents: write       # create the GitHub Release and upload its assets
-  id-token: write       # PyPI Trusted Publishing (OIDC)
-  attestations: write   # build provenance for the distributions
+  contents: read
 
 jobs:
-  release:
+  publish:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the GitHub Release and upload its assets
+      checks: read          # did this commit pass CI
+      id-token: write       # PyPI Trusted Publishing (OIDC)
+      attestations: write   # build provenance for the distributions
+    outputs:
+      docs: ${{ steps.release.outputs.docs }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ inputs.sha || github.sha }}
     steps:
+      # ci.yml starts this only for such a commit; checked here too, for a run started by hand.
+      - name: Is this commit on master, and did it pass CI?
+        run: |
+          place=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...master" --jq .status)
+          verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=all-green" \
+            --jq '.check_runs[0].conclusion')
+          echo "master, compared to $SHA: $place. all-green: $verdict"
+          [[ "$place" == ahead || "$place" == identical ]] && [[ "$verdict" == success ]]
+
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0               # the gate reads every commit since the last tag
-          persist-credentials: false   # the push authenticates as the release App
-
-      # Docs, chores and refactors ride along in the next rc instead of cutting one.
-      - name: Is there anything to release?
-        id: gate
-        run: |
-          last=$(git describe --tags --abbrev=0 2>/dev/null || true)
-          range=${last:+$last..}HEAD
-          if git log "$range" --format='%s%n%b' \
-             | grep -qE '^(feat|fix)(\(.+\))?!?:|^BREAKING CHANGE:'; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No feat/fix/BREAKING commit since ${last:-the start of history} — nothing to release."
-          fi
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 0               # the plan reads every commit since the last stable tag
+          persist-credentials: false   # the tag push authenticates as the release App
 
       # No cache: this job publishes, and a restored cache is writable by any branch's workflow.
       - uses: astral-sh/setup-uv@v10.4.2
-        if: steps.gate.outputs.release == 'true'
         with:
           enable-cache: false
 
-      # Working tree only: nothing is committed until everything below has built.
-      - name: Bump to the next release candidate
-        id: bump
-        if: steps.gate.outputs.release == 'true'
+      - name: Is there a version to publish?
+        id: plan
         run: |
-          uv version --bump rc --no-sync   # 1.0.0rc1 -> 1.0.0rc2
-          echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
+          plan="$RUNNER_TEMP/plan.txt"   # not in the checkout: the sdist would pack it
+          uv run --locked python scripts/release_plan.py > "$plan"
+          tee -a "$GITHUB_OUTPUT" < "$plan"
+          version=$(sed -n 's/^version=//p' "$plan")
+          source=$(sed -n 's/^source=//p' "$plan")
+          # A draft is a release that was cut off while its files were uploading.
+          if [[ "$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
+            echo "v$version is already released."
+          elif [[ -z "$source" ]]; then
+            echo "::warning::$version is not the version the commits call for; the release PR will propose the right one."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A candidate may ship without a Mac having been free; stable may not.
+      - name: Stable needs a macOS pass on its candidate
+        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          SOURCE: ${{ steps.plan.outputs.source }}
+        run: |
+          [[ "$SOURCE" != "v$VERSION" ]] || exit 0   # finishing a release that passed this already
+          commit=$(git rev-list -n1 "$SOURCE")
+          verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=test-macos" \
+            --jq '.check_runs[0].conclusion')
+          [[ "$verdict" == success ]] || { echo "::error::test-macos on $SOURCE: $verdict. Re-run it, then this job."; exit 1; }
+
+      # Release notes come first: they need this commit's cliff.toml, not the source's.
+      - name: Write the release notes
+        if: steps.plan.outputs.publish
+        env:
+          SOURCE: ${{ steps.plan.outputs.source }}
+          SINCE: ${{ steps.plan.outputs.since }}
+        run: uv run --locked git-cliff --config cliff.toml --output "$RUNNER_TEMP/notes.md" "$SINCE..$SOURCE"
+
+      # A candidate is this commit. Stable is its candidate's commit with only the version changed.
+      - name: Check out what to build
+        if: steps.plan.outputs.publish
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          SOURCE: ${{ steps.plan.outputs.source }}
+        run: |
+          git checkout --quiet --detach "$SOURCE"
+          [[ "$(uv version --short)" == "$VERSION" ]] || uv version "$VERSION" --no-sync
 
       - name: Build the distributions
-        if: steps.gate.outputs.release == 'true'
+        if: steps.plan.outputs.publish
         run: uv build
 
-      # Editors resolve it via its $id, /releases/latest/download/ci-doctor.schema.json.
-      - name: Generate the config JSON Schema
-        if: steps.gate.outputs.release == 'true'
-        run: uv run --locked ci-doctor config --schema > ci-doctor.schema.json
-
-      # One per known version; matcher files resolve /releases/latest/download/matcher-v<N>.schema.json.
-      - name: Generate the matcher JSON Schemas
-        if: steps.gate.outputs.release == 'true'
-        run: uv run --locked ci-doctor matchers schema --out schemas
-
-      # Runtime deps only: what a user installs.
-      - name: Generate the SBOM
-        if: steps.gate.outputs.release == 'true'
+      # Editors and matcher files resolve the schemas through /releases/latest/download/.
+      # The SBOM lists runtime deps only: what a user installs.
+      - name: Generate the schemas and the SBOM
+        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
         run: |
+          uv run --locked ci-doctor config --schema > ci-doctor.schema.json
+          uv run --locked ci-doctor matchers schema --out schemas
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
           uvx --from cyclonedx-bom cyclonedx-py requirements requirements.txt -o ci-doctor.sbom.json
 
-      # master and v* tags are behind rulesets; this App is the one actor allowed through.
+      # v* tags are behind a ruleset; this App is the one actor allowed through.
       - uses: actions/create-github-app-token@v3
         id: app
-        if: steps.gate.outputs.release == 'true'
+        if: steps.plan.outputs.publish
         with:
           client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write   # the push and the tag; nothing else the App could grant
+          permission-contents: write   # the tag; nothing else the App could grant
 
-      - name: Commit and tag
-        if: steps.gate.outputs.release == 'true'
+      # Everything above has built, so from here on the version is public. Stable's version bump
+      # lives on a commit next to master, reachable from its tag only.
+      - name: Tag
+        if: steps.plan.outputs.publish
         env:
-          VERSION: ${{ steps.bump.outputs.version }}
+          VERSION: ${{ steps.plan.outputs.version }}
           APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
+          if git rev-parse --quiet --verify "refs/tags/v$VERSION" >/dev/null; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # [skip ci] is what stops this push from re-triggering the pipeline forever.
-          git commit -am "chore(release): $VERSION [skip ci]"
-          # Annotated tag pushed by name, --atomic: never a bump without its tag or vice versa.
+          git diff --quiet || git commit -am "chore(release): $VERSION"
           git tag -a "v$VERSION" -m "v$VERSION"
-          git push --atomic "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            "HEAD:$GITHUB_REF_NAME" "refs/tags/v$VERSION"
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v$VERSION"
 
       - uses: actions/attest-build-provenance@v4
-        if: steps.gate.outputs.release == 'true'
+        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
         with:
           subject-path: dist/*
 
-      # Not `--prerelease`: /releases/latest skips prereleases and the schema $id depends on it.
-      - name: Create the GitHub Release
-        if: steps.gate.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.bump.outputs.version }}
-        run: |
-          gh release create "v$VERSION" \
-            --title "v$VERSION" \
-            --generate-notes \
-            ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
-
       # The PyPI publisher is bound to this repo and this file name.
       - name: Publish distributions to PyPI
-        if: steps.gate.outputs.release == 'true'
+        if: steps.plan.outputs.publish
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true   # a re-run after a failed GitHub Release
+
+      # Last: it is what marks the version as done. Candidates are prereleases, so
+      # /releases/latest, which the schema $id depends on, stays on stable.
+      - name: Create the GitHub Release
+        id: release
+        if: steps.plan.outputs.publish
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          KIND: ${{ steps.plan.outputs.kind }}
+        run: |
+          if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+            gh release delete "v$VERSION" --yes   # the tag stays
+          fi
+          if [[ "$KIND" == rc ]]; then
+            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
+          else
+            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest \
+              ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
+            echo "docs=v$VERSION" >> "$GITHUB_OUTPUT"
+          fi
+
+  docs:
+    needs: publish
+    if: needs.publish.outputs.docs
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: $/.github/workflows/docs.yml
+    with:
+      ref: ${{ needs.publish.outputs.docs }}
+
+  # From master's tip, so the PRs always apply. Both edit the version line: once a newer
+  # candidate is merged, an old promote PR conflicts until this job updates it.
+  pull-requests:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - id: plan
+        shell: bash   # adds pipefail: with an empty plan, the steps below would close both PRs
+        run: uv run --locked python scripts/release_plan.py | tee -a "$GITHUB_OUTPUT"
+
+      # Its own token, not GITHUB_TOKEN: CI runs on the PRs without someone approving each run.
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Propose the next release candidate
+        env:
+          NEXT: ${{ steps.plan.outputs.next }}
+          SINCE: ${{ steps.plan.outputs.since }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          [[ -n "$NEXT" ]] || exit 0
+          {
+            echo "Merging this publishes **$NEXT** as a release candidate: a tag, a GitHub prerelease and PyPI. No docs."
+            echo
+            uv run --locked git-cliff --config cliff.toml "v$VERSION..HEAD" 2>/dev/null \
+              || uv run --locked git-cliff --config cliff.toml "$SINCE..HEAD"
+          } > "$RUNNER_TEMP/next.md"
+          [[ "$NEXT" == "$VERSION" ]] || uv version "$NEXT" --no-sync
+      # With nothing to propose there is no diff, and the action closes a PR left open.
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.app.outputs.token }}
+          branch: chore/release-candidate
+          delete-branch: true
+          add-paths: |
+            pyproject.toml
+            uv.lock
+          title: "chore(release): ${{ steps.plan.outputs.next }}"
+          commit-message: "chore(release): ${{ steps.plan.outputs.next }}"
+          body-path: ${{ steps.plan.outputs.next && format('{0}/next.md', runner.temp) || '' }}
+
+      - name: Propose the last candidate as stable
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          PROMOTE: ${{ steps.plan.outputs.promote }}
+        run: |
+          git checkout --quiet -- .
+          [[ -n "$PROMOTE" ]] || exit 0
+          verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-list -n1 "v$VERSION")/check-runs?check_name=test-macos" \
+            --jq '.check_runs[0].conclusion')
+          if [[ "$verdict" != success ]]; then
+            echo "v$VERSION can't be promoted yet: test-macos is '$verdict' on its commit. Re-run that job." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "Merging this publishes **$PROMOTE**, built from \`v$VERSION\` with only the version changed, and deploys the docs."
+            echo
+            echo "Commits merged after \`v$VERSION\` are not in it. They go into the next candidate."
+          } > "$RUNNER_TEMP/promote.md"
+          uv version "$PROMOTE" --no-sync
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.app.outputs.token }}
+          branch: chore/release-stable
+          delete-branch: true
+          add-paths: |
+            pyproject.toml
+            uv.lock
+          title: "chore(release): ${{ steps.plan.outputs.promote }}"
+          commit-message: "chore(release): ${{ steps.plan.outputs.promote }}"
+          body-path: ${{ steps.promote.outputs.ready && format('{0}/promote.md', runner.temp) || '' }}

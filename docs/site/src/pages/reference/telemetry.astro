@@ -11,7 +11,8 @@ DO_NOT_TRACK=1 ci-doctor ...  # off for this shell, whatever any config says`;
 
 const example = `{
   "event": "$mcp_tool_call",
-  "distinct_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
+  "distinct_id": "7d0c1c52-52a9-4c0e-9f0b-3a4b8f0f6f1e",
+  "session_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
   "options": { "process_person_profile": false },
   "properties": {
     "$mcp_tool_name": "analyze_run",
@@ -33,14 +34,14 @@ const example = `{
     "$lib_version": "8.18.0",
     "$python_version": "3.13",
     "$os": "Linux",
-    "$geoip_disable": true,
-    "contract": 1
+    "$geoip_disable": true
   }
 }`;
 
 const brief = `{
   "event": "brief",
-  "distinct_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
+  "distinct_id": "7d0c1c52-52a9-4c0e-9f0b-3a4b8f0f6f1e",
+  "session_id": "ses_01a2895c-3622-74dd-93ba-f3aa881b6fee",
   "options": { "process_person_profile": false },
   "properties": {
     "ci": "github",
@@ -53,14 +54,13 @@ const brief = `{
     "custom_fired": 0,
     "evidence": "full",
     "evidence_tokens": 1200,
-    "matchers_rev": "9f2c41d07ab3",
-    "contract": 1
+    "matchers_rev": "9f2c41d07ab3"
   }
 }`;
 
 const config = `telemetry:
   enabled: true      # true, false, or unset (never asked: nothing is sent)
-  contract: 1        # the event list version the yes was for; telemetry on writes it`;
+  id: 7d0c1c52-52a9-4c0e-9f0b-3a4b8f0f6f1e   # random; telemetry on writes it, off deletes it`;
 ---
 
 <Base
@@ -126,15 +126,27 @@ const config = `telemetry:
         <li>Tool arguments and results: no run IDs, branches, commits or users, no evidence.</li>
         <li>Error messages: only whether a call failed.</li>
         <li>Logs, code, file, repo or project names.</li>
-        <li>Anything about you: no account, no lasting ID, no IP address, no location.</li>
+        <li>Anything about you: no account, no IP address, no location.</li>
         <li>Anything from the CLI: <code>analyze</code>, <code>report</code> and the rest send nothing.</li>
     </ul>
 
+    <h2>The random ID</h2>
+    <p>
+        A random ID, not derived from you or your machine, lets us count users; it links
+        events from the same install. Saying yes creates it, as <code>telemetry.id</code> in
+        your user config. <code>ci-doctor telemetry off</code> deletes it there, and a later
+        yes makes a new one. Events already sent stay, under the old ID.
+    </p>
+    <p>
+        If you said yes before this ID existed, or only in the environment, you have none:
+        each server session gets its own, and two sessions can't be linked.
+        <code>ci-doctor telemetry on</code> creates one.
+    </p>
+
     <h2>An example event</h2>
     <p>
-        A <code>$mcp_tool_call</code> as it leaves your machine. <code>distinct_id</code> is
-        random for each server session and never stored, so two sessions can't be linked
-        to each other or to you.
+        A <code>$mcp_tool_call</code> as it leaves your machine. <code>session_id</code> is
+        new for each server session; <code>distinct_id</code> is your install's random ID.
     </p>
     <Code code={example} lang="json" theme="github-dark" />
     <p>A <code>brief</code> from the same session, with the same fields as above:</p>
@@ -171,9 +183,8 @@ const config = `telemetry:
             the repo, but never yes.
         </li>
         <li>
-            <strong>A yes covers one event list.</strong> When a new kind of data is added,
-            the list's version goes up, and a yes saved by <code>telemetry on</code> lapses:
-            you are asked again.
+            <strong>A yes stays a yes.</strong> You are not asked again when the list
+            changes; <code>ci-doctor telemetry schema</code> prints the current one.
         </li>
     </ul>
     <Code code={config} lang="yaml" theme="github-dark" />

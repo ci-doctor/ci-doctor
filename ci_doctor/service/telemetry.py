@@ -5,6 +5,7 @@ for everyone but never yes for anyone. Only a person's own config or environment
 """
 
 import os
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,6 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.telemetry import TelemetryConfig
 from ci_doctor.engine import Output, estimate_tokens
 from ci_doctor.errors import SetupError
-from ci_doctor.telemetry import TELEMETRY_CONTRACT_VERSION
 
 if TYPE_CHECKING:
     from ci_doctor.service.analyze import Diagnosis
@@ -71,12 +71,26 @@ def decision(files: ConfigFiles, environ: Mapping[str, str] | None = None) -> De
     shared = [_read(str(p), read_block(p, KEY)) for p in repo_paths(files.paths()) if p != user_config()]
     if any(cfg.enabled is False for cfg in personal + shared):
         return Decision(on=False)
-    on = any(cfg.enabled and cfg.contract >= TELEMETRY_CONTRACT_VERSION for cfg in personal)
+    on = any(cfg.enabled for cfg in personal)
     return Decision(on=on, ask=not on)
+
+
+def install_id() -> str | None:
+    """The random ID saved with a yes, from the user config only: a repo's file is shared by many people.
+
+    Returns:
+        The ID; None for a yes saved before there was one, set by hand or from the environment.
+
+    Raises:
+        SetupError: If the user config's `telemetry:` block is invalid.
+    """
+    return _read(str(user_config()), read_block(user_config(), KEY)).id
 
 
 def save(yes: bool, files: ConfigFiles) -> Path:
     """Save an answer: a yes always in the user config, the only file where it counts.
+
+    A yes gets a random ID, unless it has one; a no deletes it.
 
     Args:
         yes: The answer.
@@ -89,8 +103,11 @@ def save(yes: bool, files: ConfigFiles) -> Path:
 
     def answer(block: dict) -> None:
         block["enabled"] = yes
+        block.pop("contract", None)  # written by the first release candidates, no longer used
         if yes:
-            block["contract"] = TELEMETRY_CONTRACT_VERSION
+            block["id"] = block.get("id") or str(uuid.uuid4())  # the documented default is `id: null`
+        else:
+            block.pop("id", None)
 
     target.edit(KEY, answer)
     return target.target()

@@ -53,9 +53,9 @@ class LocalTransport(Transport):
             SetupError: If it can't be read, is over `cap`, or resolves outside the registry.
         """
         path = contained(Path(location), rel)
-        if path.exists() and not path.is_file():
-            raise SetupError(f"{rel} is not a regular file")  # a FIFO would block the read forever
         try:
+            if path.exists() and not path.is_file():
+                raise SetupError(f"{rel} is not a regular file")  # a FIFO would block the read forever
             with path.open("rb") as f:
                 body = f.read(cap + 1)  # bounded even if the file grows while it is read
         except OSError as err:

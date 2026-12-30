@@ -30,7 +30,7 @@ from ci_doctor.engine import SCHEMAS, Output, Spec
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import DETECT, INDEX, MAX_BUNDLE_DEPTH, Bundle, Detect, Index, Ref
 from ci_doctor.matchers.registry.cache import Cache, ago
-from ci_doctor.matchers.registry.transports import Unreachable, decode, redact, transport_for
+from ci_doctor.matchers.registry.transports import Unreachable, decode, redact, transport_for, trust
 from ci_doctor.matchers.validate import bundle_from, matcher_from, parse_yaml
 
 log = logging.getLogger("ci_doctor.matchers.registry")
@@ -239,6 +239,32 @@ def fetch_index(alias: str, location: str, client: httpx.Client, cache: Cache | 
     return parse_index(alias, location, index_text(alias, location, client, cache))
 
 
+def detect_text(alias: str, location: str, client: httpx.Client, cache: Cache | None = None) -> str | None:
+    """A registry's `detect.yaml` as published, through the cache like its index.
+
+    Args:
+        alias: The registry's alias.
+        location: Its directory, from :func:`registry_dir`.
+        client: The run's shared HTTP client.
+        cache: The run's cache, or None to always fetch.
+
+    Returns:
+        The file's text, unparsed, or None for a registry that publishes none.
+
+    Raises:
+        Unreachable: If the registry doesn't answer and no copy is cached.
+        SetupError: If it isn't UTF-8.
+    """
+    try:
+        body = _conditional_body(alias, location, DETECT, cap=INDEX_CAP, client=client, cache=cache)
+    except Unreachable:
+        raise
+    except SetupError as err:
+        log.debug(f"registry {alias!r}: no {DETECT} ({err})")
+        return None
+    return decode(DETECT, body)
+
+
 def fetch_detect(
     alias: str, location: str, client: httpx.Client, cache: Cache | None = None
 ) -> Detect | None:
@@ -256,14 +282,9 @@ def fetch_detect(
     Raises:
         SetupError: If the file is there but isn't valid.
     """
-    try:
-        body = _conditional_body(alias, location, DETECT, cap=INDEX_CAP, client=client, cache=cache)
-    except Unreachable:
-        raise
-    except SetupError as err:
-        log.debug(f"registry {alias!r}: no {DETECT} ({err})")
+    if (text := detect_text(alias, location, client, cache)) is None:
         return None
-    data = parse_yaml(decode(DETECT, body), redact(f"registry {alias!r} ({location}): {DETECT}"))
+    data = parse_yaml(text, redact(f"registry {alias!r} ({location}): {DETECT}"))
     try:
         return Detect.model_validate(data)
     except ValidationError as err:
@@ -285,7 +306,7 @@ def session(cfg: MatchersConfig, client: httpx.Client | None = None) -> Generato
         yield client
         return
     limits = httpx.Limits(max_connections=max(cfg.fetch_workers, 10))
-    with httpx.Client(timeout=cfg.timeout_seconds, limits=limits) as fresh:
+    with httpx.Client(verify=trust(), timeout=cfg.timeout_seconds, limits=limits) as fresh:
         yield fresh
 
 
