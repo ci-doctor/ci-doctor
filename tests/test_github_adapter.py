@@ -4,6 +4,7 @@ The full run through the GitHub path proves core needed no changes for it.
 """
 
 import json
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -323,6 +324,16 @@ def test_the_jobs_api_step_results_keep_only_the_steps_the_log_shows():
         StepResult("Check changelog entry", True),
     ]
     assert _steps({}) == []
+
+
+def test_a_crafted_step_name_is_read_at_once():
+    """Whoever opens a pull request picks its step names; matching one took time quadratic in its length."""
+    from ci_doctor.providers.github.provider import _steps
+
+    name = f"Build {'@' * 30_000} "
+    start = time.process_time()
+    assert [s.name for s in _steps({"steps": [{"name": name, "conclusion": "success"}]})] == [name]
+    assert time.process_time() - start < 1
 
 
 def _ranged(body: bytes):
