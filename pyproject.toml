@@ -1,7 +1,7 @@
 [project]
 name = "ci-doctorr"
 # PEP 440, and the release PRs own it: see GUIDELINES.md §8.
-version = "1.0.0rc5"
+version = "1.0.0rc6"
 description = "Postmortem CI failure analyzer: deterministic phase attribution plus one LLM explanation. Read-only, air-gap friendly."
 requires-python = ">=3.11"
 license = "MIT"
