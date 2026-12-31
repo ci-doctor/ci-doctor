@@ -93,7 +93,7 @@ class GitTransport(Transport):
             with _LOCK:
                 snapshot = _SNAPSHOTS.get(location)
                 if rel == INDEX or snapshot is None:
-                    snapshot = _refresh(location, client.timeout.read, since.etag if since else None)
+                    snapshot = _refresh(location, client.timeout.read, since)
         except SetupError:
             raise
         except (NotGitRepository, HTTPUnauthorized):
@@ -115,16 +115,18 @@ class GitTransport(Transport):
         return Fetched(files[rel], Validators(etag=commit))
 
 
-def _refresh(location: str, timeout: float | None, cached: str | None) -> tuple[str, dict[str, bytes]] | None:
+def _refresh(
+    location: str, timeout: float | None, since: Validators | None
+) -> tuple[str, dict[str, bytes]] | None:
     """Ask where the ref points now, and download that commit unless it is here already.
 
     Args:
         location: The repository, ref and folder.
         timeout: Seconds to wait on each connect and read.
-        cached: The commit the caller's own copy came from.
+        since: The caller's cached copy's validators.
 
     Returns:
-        The commit and its files, or None if it is the `cached` one.
+        The commit and its files, or None if the cached copy came from it.
     """
     url = urlsplit(location.removeprefix("git+"))
     path, _, ref = url.path.partition("@")
@@ -134,7 +136,7 @@ def _refresh(location: str, timeout: float | None, cached: str | None) -> tuple[
     if snapshot and snapshot[0] != head:
         snapshot = None
         del _SNAPSHOTS[location]
-    if head == cached:
+    if since is not None and since.etag == head:
         return None
     if snapshot is None:
         snapshot = head, _download(git, path, head, url.fragment.removeprefix("subdirectory="))
