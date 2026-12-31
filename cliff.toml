@@ -20,6 +20,7 @@ commit_parsers = [
     { message = "^chore\\(release\\)", skip = true },
     { message = "^feat", group = "<!-- 0 -->Features" },
     { message = "^fix", group = "<!-- 1 -->Fixes" },
+    { message = "^revert", group = "<!-- 1.5 -->Reverts" },
     { message = "^perf", group = "<!-- 2 -->Performance" },
     { message = "^docs", group = "<!-- 3 -->Documentation" },
     { message = "^build\\(deps", group = "<!-- 5 -->Dependencies" },

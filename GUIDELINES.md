@@ -60,6 +60,7 @@ tests/              synthetic-log builders (support.py) + unit and e2e tests
 docs/site/          Astro documentation site — see docs/site/GUIDELINES.md before editing
 assets/             logo, icons and favicons; the README uses them and the site serves them
 examples/           .gitlab-ci.yml + GitHub Actions workflows
+sandbox/            a shell on a cut-off Docker network, run by hand (see its README)
 ```
 
 | You are adding | It belongs in | Rule |
@@ -636,16 +637,14 @@ A merge to `master` publishes nothing. When it passes CI, `release.yml` opens or
 
 | Pull request | Merging it |
 |---|---|
-| `chore(release): 1.1.0rc2` | Publishes that candidate: a tag, a GitHub prerelease and PyPI. No docs. |
-| `chore(release): 1.1.0` | Promotes the last candidate: tag, GitHub release with the schemas and the SBOM, PyPI, then the docs site. |
+| `chore(release): 1.1.0rc2` | Publishes that candidate: a tag, a GitHub prerelease with the schemas and the SBOM, and PyPI. No docs. |
+| `chore(release): 1.1.0` | Promotes the last candidate: the same steps, as the latest GitHub release, then the docs site. |
 
 - **Stable is built from its candidate's tag, not from `master`**, with only the version
   changed. What landed after the candidate waits for the next one. So the stable tag sits on
   a commit next to `master`, not on it.
 - **Found a bug in a candidate?** Merge the fix, then the next candidate's PR. The promote PR
   moves to the new one.
-- **The promote PR appears once `test-macos` passed on the candidate.** When GitHub had no Mac,
-  re-run that job on the candidate's commit.
 
 The full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 
@@ -656,9 +655,9 @@ The full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 
 | Since the last stable version | Example, after `1.0.0` |
 |---|---|
-| Only fixes | `1.0.1rc1` |
+| Only fixes or reverts | `1.0.1rc1` |
 | A feature | `1.1.0rc1` |
-| A breaking change (`feat!:`, or `BREAKING CHANGE:` in the body) | `2.0.0rc1` |
+| A breaking change (`feat!:`, or `BREAKING CHANGE:` as its own paragraph in the body) | `2.0.0rc1` |
 
 The counter is the highest existing candidate of that exact version, plus one: `1.1.0rc2` goes to
 `1.1.0rc3`, and a jump to `2.0.0` starts at `2.0.0rc1`. The candidates left behind stay on PyPI,
