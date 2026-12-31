@@ -21,7 +21,7 @@ from ci_doctor.config.loader import load_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
-from ci_doctor.errors import SetupError
+from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.registry.resolve import load_with_revisions
@@ -76,8 +76,8 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     def reported(*args: _P.args, **kwargs: _P.kwargs) -> _T:
         try:
             return tool(*args, **kwargs)
-        except SetupError as err:
-            raise ToolError(str(err)) from None
+        except (SetupError, CiUnavailable) as err:
+            raise ToolError(redact_text(str(err))) from None
         except Exception as err:  # noqa: BLE001 - one failed call is an answer, not a dead server
             # The built-in rules, not the loaded config's: loading it may be what failed.
             raise ToolError(redact_text(f"{type(err).__name__}: {err}")) from None
@@ -170,7 +170,7 @@ def build(files: ConfigFiles) -> MCPServer:
         Pass job_id to look at a single job; don't call it again for a job it already briefed.
         Empty when the run has no failed job.
         """
-        cfg = load_config(files.paths())
+        cfg = load_config(files.paths(), uses=("ci",))  # never the model (invariant #12)
         tell = _teller(ctx, cfg)
         tell("Loading matchers")
         specs, revisions = load_with_revisions(cfg.matchers)
@@ -214,7 +214,7 @@ def build(files: ConfigFiles) -> MCPServer:
         current branch.
         """
         run_filter = RunFilter(status, branch, sha, actor, event, since, until, limit)
-        return list_runs(load_config(files.paths()), run_filter)
+        return list_runs(load_config(files.paths(), uses=("ci",)), run_filter)
 
     @server.tool(title="Search matchers", annotations=_READ_REMOTE)
     @_reported
@@ -277,6 +277,6 @@ def build(files: ConfigFiles) -> MCPServer:
 
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
         """
-        return validate(files.paths())
+        return validate(files.paths(), uses=("ci",))
 
     return server

@@ -266,5 +266,8 @@ def test_an_api_failure_becomes_a_message_not_a_traceback(monkeypatch):
     monkeypatch.setattr(
         service, "make_ci_provider", lambda cfg: _Fake(error=ApiError("GitHub", 401, "Bad credentials"))
     )
-    with pytest.raises(SetupError, match="could not list runs: GitHub API: HTTP 401: Bad credentials"):
+    monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", "t")
+    with pytest.raises(
+        SetupError, match="could not list runs: the token in CI_DOCTOR_GITHUB_TOKEN was refused"
+    ):
         service.list_runs(load_config(environ={}), RunFilter())

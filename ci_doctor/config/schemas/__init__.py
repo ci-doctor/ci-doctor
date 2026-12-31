@@ -41,7 +41,7 @@ class Config(Strict):
         default=None,
         description=(
             "Which git host to post the MR/PR note to. Defaults to `ci`, which is right whenever the "
-            "CI system is also the git host. Set it for mixed setups — `ci: jenkins` with `scm: gitlab`. "
+            "CI system is also the git host. Set it when the two differ. "
             'Use "none" to never post.'
         ),
     )

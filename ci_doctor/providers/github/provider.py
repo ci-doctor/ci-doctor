@@ -128,12 +128,10 @@ class GitHubProvider(CIProvider, SCMProvider):
             transport: Replaces the network, for tests.
 
         Raises:
-            ValueError: If `github.base_url` is empty or the CA bundle cannot be read.
+            ValueError: If the CA bundle cannot be read.
         """
         self.cfg = config.github
         self.environ = os.environ if environ is None else environ
-        if not self.cfg.base_url:
-            raise ValueError("github.base_url must not be empty")
         token = read_token(self.cfg.token_file, self.cfg.token_env, self.environ)
         self.api = ApiClient(
             "GitHub",

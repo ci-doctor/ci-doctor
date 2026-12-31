@@ -3,7 +3,7 @@
 from pydantic import Field
 
 from ci_doctor.config.schemas._api import ApiLimits
-from ci_doctor.config.schemas._base import Strict
+from ci_doctor.config.schemas._base import ADDRESS, Strict
 
 
 class GitHubConfig(Strict):
@@ -11,6 +11,7 @@ class GitHubConfig(Strict):
 
     base_url: str = Field(
         default="https://api.github.com",
+        pattern=ADDRESS,
         description="GitHub API base URL. Override for GitHub Enterprise, e.g. https://ghe.internal/api/v3.",
     )
     token_env: str = Field(

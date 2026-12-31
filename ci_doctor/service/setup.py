@@ -3,35 +3,34 @@
 import logging
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from ci_doctor.config.edit import read_block
 from ci_doctor.config.loader import load_config
 from ci_doctor.config.schemas import Config
+from ci_doctor.config.trust import Uses
 from ci_doctor.core.models import RunFilter
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.outage import server_error
 from ci_doctor.matchers.models import Ref
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.providers.api_client import ApiError
 from ci_doctor.providers.git_origin import origin
-from ci_doctor.providers.hosts import HOSTS, base_url
+from ci_doctor.providers.hosts import HOSTS, likely
 from ci_doctor.providers.registry import make_ci_provider
 from ci_doctor.providers.tokens import read_token
 
 log = logging.getLogger("ci_doctor.setup")
-
-CERTIFICATE = "its certificate isn't trusted. Set REQUESTS_CA_BUNDLE to your company's certificates"
 
 
 class WrongAddress(SetupError):
     """Nothing answered at the CI system's address, or something other than its API did."""
 
 
-def validate(paths: list[Path]) -> str:
+def validate(paths: list[Path], uses: Uses = ("ci", "llm")) -> str:
     """Load the config and every selected matcher; summarize the setup in one line.
 
     Args:
         paths: The `-f` files, lowest precedence first.
+        uses: Whose secrets the caller would use; see :func:`~ci_doctor.config.loader.load_config`.
 
     Returns:
         A one-line summary, including whether the CI system's API token is set.
@@ -39,7 +38,7 @@ def validate(paths: list[Path]) -> str:
     Raises:
         SetupError: On the first setup problem.
     """
-    cfg = load_config(paths)
+    cfg = load_config(paths, uses=uses)
     matchers = load_matchers(cfg.matchers)
     registries = len({Ref.parse(r).alias for r in cfg.matchers.include})
     summary = f"config ok: ci={cfg.ci}, scm={cfg.scm_vendor}, {len(matchers)} matchers from {registries} registries."
@@ -54,30 +53,14 @@ def token_status(cfg: Config) -> str:
         return ""
     if read_token(block.token_file, env, os.environ):
         return "API token: set."
-    return f"No API token: set {env} to read private projects and job logs."
+    return f"No API token: set {env} to read private projects and job logs.{_other_ci(cfg)}"
 
 
-def sends_token_as_expected(cfg: Config, shared: list[Path]) -> bool:
-    """Whether checking the connection sends the token only where its owner would expect.
-
-    A cloned repo's config can name any server, and any variable to read the token from.
-
-    Args:
-        cfg: The effective config.
-        shared: The config files that come with the repo.
-
-    Returns:
-        False when such a file picks the token's source, or a host that is neither the public
-        one nor the git remote's.
-    """
-    keys = {key for path in shared for key in read_block(path, cfg.ci)}
-    if keys & {"token_env", "token_file"}:
-        return False
-    if "base_url" not in keys:
-        return True
-    hosts = {HOSTS[cfg.ci].public, origin()[0]} - {None}
-    expected = {urlsplit(base_url(cfg.ci, str(host))).hostname for host in hosts}
-    return urlsplit(getattr(cfg, cfg.ci).base_url).hostname in expected
+def _other_ci(cfg: Config) -> str:
+    """A hint for a repo of another CI system than the default, which nobody chose here."""
+    if "ci" in cfg.model_fields_set or (guess := likely(Path.cwd(), origin()[0])) == cfg.ci:
+        return ""
+    return f" This looks like a {HOSTS[guess].label} repo: set `ci: {guess}`, or run `ci-doctor init`."
 
 
 def check_ci(cfg: Config) -> tuple[bool, str]:
@@ -109,10 +92,12 @@ def check_ci(cfg: Config) -> tuple[bool, str]:
     try:
         make_ci_provider(cfg.model_copy(update={cfg.ci: quick})).list_runs(RunFilter(limit=1))
     except ApiError as err:
-        return False, _explain(err, block.token_env, has_token=_has_token(cfg))
+        if _wrong_address(err):
+            raise WrongAddress(why_failed(err, cfg)) from None
+        return False, why_failed(err, cfg)
     except (AttributeError, KeyError, TypeError):  # JSON, but not this API's
         log.debug("the CI check got an unexpected reply", exc_info=True)
-        raise WrongAddress("something else answers there") from None
+        raise WrongAddress(f"something other than {HOSTS[cfg.ci].label} answers there") from None
     except ValueError as err:  # no git remote, or an unreadable certificate file
         return False, f"not checked: {err}"
     finally:
@@ -120,29 +105,41 @@ def check_ci(cfg: Config) -> tuple[bool, str]:
     return (True, "can read this repo's runs") if _has_token(cfg) else (False, token_status(cfg))
 
 
-def _explain(err: ApiError, env: str, *, has_token: bool) -> str:
-    """What to do about a failed check.
+def why_failed(err: ApiError, cfg: Config, run_id: str | None = None) -> str:
+    """What to do about a failed call to the CI system.
 
-    Raises:
-        WrongAddress: If the address itself looks wrong.
+    Args:
+        err: The failure.
+        cfg: The effective config.
+        run_id: The run asked for, if any: a 404 may be about it.
+
+    Returns:
+        A sentence or two, naming the token's variable but never the token.
     """
-    if "not valid for" in err.cause:
-        raise WrongAddress("its certificate is for another name") from None
-    if "certificate" in err.cause.lower():
-        return CERTIFICATE
+    block, label = getattr(cfg, cfg.ci), HOSTS[cfg.ci].label
     if err.status is None:
-        raise WrongAddress(f"no answer ({err.cause or err.detail})") from None
-    if err.foreign and err.status < 500:  # an outage answers with a web page too
-        raise WrongAddress(f"something else answers there ({err.detail})") from None
+        return f"{err.detail.removesuffix('.')}.{_other_ci(cfg)}"
+    if err.status >= 500:
+        return server_error(label, err.detail)
+    if err.foreign:
+        return f"something other than {label} answers there ({err.detail})"
     if "rate limited" in err.detail:
-        return f"not checked: {err.detail}"
-    if err.status == 401 and has_token:
-        return f"the token in {env} was refused: it is wrong or expired"
+        return f"{label}: {err.detail}"
+    if err.status == 401 and _has_token(cfg):
+        return f"the token in {block.token_env} was refused: it is wrong or expired"
     if err.status in (401, 403, 404):
-        if has_token:
-            return f"the token in {env} can't see this repo's runs ({err.detail})"
-        return f"this repo isn't visible without an API token: set {env}"
-    return f"not checked: {err.detail}"
+        run = f"no run {run_id} here, or " if run_id and err.status == 404 else ""
+        if _has_token(cfg):
+            return f"{run}the token in {block.token_env} can't see this repo's runs ({err.detail}).{_other_ci(cfg)}"
+        return f"{run}this repo isn't visible without an API token: set {block.token_env}.{_other_ci(cfg)}"
+    return f"{label}: {err.detail}"
+
+
+def _wrong_address(err: ApiError) -> bool:
+    """Whether typing another address could help."""
+    if err.outage:
+        return err.outage.unreachable
+    return err.status is None or (err.foreign and err.status < 500)
 
 
 def _has_token(cfg: Config) -> bool:

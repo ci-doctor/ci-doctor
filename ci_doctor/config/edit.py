@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from ci_doctor.config.explain import explain
 from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.edit.yaml import set_key
@@ -91,5 +92,6 @@ def set_value(path: Path, key: str, value: object) -> None:
             raise SetupError(f"{path}: refusing to edit, the result would change more than `{key}`")
         Config.model_validate(reparsed)
     except (yaml.YAMLError, ValidationError) as err:
-        raise SetupError(f"{path}: refusing to write an invalid config: {err}") from None
+        why = explain(err) if isinstance(err, ValidationError) else err
+        raise SetupError(f"{path}: refusing to write an invalid config: {why}") from None
     atomic_write(path, new_text)

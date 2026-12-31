@@ -7,6 +7,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.outage import outage, server_error
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, redact
 
 log = logging.getLogger("ci_doctor.matchers.registry")
@@ -73,7 +74,7 @@ class HttpTransport(Transport):
             except httpx.InvalidURL:  # not an HTTPError
                 raise SetupError("not a usable address") from None  # `err` can quote part of a password
             except httpx.HTTPError as err:
-                raise Unreachable(f"GET {rel}: {str(err) or type(err).__name__}") from None
+                raise Unreachable.after(outage(err, httpx.URL(url).host)) from None
         raise SetupError(f"{rel}: more than {MAX_REDIRECTS} redirects")
 
 
@@ -174,7 +175,7 @@ def _body(rel: str, resp: httpx.Response, cap: int) -> bytes:
         SetupError: On a non-200 answer or a body over `cap`.
     """
     if resp.status_code >= 500:
-        raise Unreachable(f"GET {rel}: HTTP {resp.status_code}")
+        raise Unreachable(server_error(resp.url.host, f"HTTP {resp.status_code} for {rel}"))
     if resp.status_code != 200:
         raise SetupError(f"GET {rel}: HTTP {resp.status_code}")
     body = bytearray()

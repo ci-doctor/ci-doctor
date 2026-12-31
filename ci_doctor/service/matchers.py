@@ -10,23 +10,27 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
+from ci_doctor.config.loader import REPO_CONFIG, shared_paths
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.detect import suggest as detect
-from ci_doctor.matchers.models import DETECT, Ref
+from ci_doctor.matchers.models import DETECT, Index, Ref
 from ci_doctor.matchers.registry.cache import Cache
 from ci_doctor.matchers.registry.resolve import (
     Resolved,
     check_ref,
     fetch_detect,
+    fetch_index,
     index_for,
+    registry_dir,
     resolve,
     session,
     via,
 )
-from ci_doctor.matchers.registry.transports import Unreachable
+from ci_doctor.matchers.registry.transports import Unreachable, transport_for
 
 log = logging.getLogger(__name__)
 
@@ -150,6 +154,53 @@ def included(cfg: MatchersConfig) -> list[Included]:
     return rows
 
 
+def check_registry(cfg: MatchersConfig, alias: str, location: str, *, cached: bool = False) -> Index:
+    """Read a registry's index, to prove it can be used.
+
+    Args:
+        cfg: The `matchers:` block, for its timeout and cache settings.
+        alias: The registry's alias.
+        location: A folder or an address, as the config would hold it.
+        cached: Accept a cached copy.
+
+    Returns:
+        The validated index.
+
+    Raises:
+        SetupError: If it can't be read or doesn't validate.
+    """
+    with session(cfg) as http:
+        return fetch_index(alias, registry_dir(alias, location), http, Cache.open(cfg) if cached else None)
+
+
+def registry_owner(files: ConfigFiles, alias: str) -> Path | None:
+    """The repo's file that sets a registry's address, or None when no shared file does."""
+    shared = shared_paths(files.paths())
+    return next((p for p in shared if alias in (read_block(p, "matchers").get("registries") or {})), None)
+
+
+def save_registry(files: ConfigFiles, alias: str, location: str) -> Path:
+    """Save a registry's address where it helps: the repo's file, or the user's for a folder.
+
+    Teammates can use a URL, but not a folder on this machine.
+
+    Args:
+        files: The config read; `write_to` wins when given.
+        alias: The registry's alias.
+        location: Its folder or address.
+
+    Returns:
+        The file written.
+
+    Raises:
+        SetupError: If the file can't be edited.
+    """
+    folder = not transport_for(location).cacheable
+    target = ConfigFiles(files.files, files.write_to or (None if folder else REPO_CONFIG))
+    target.edit("matchers", lambda m: m.setdefault("registries", {}).update({alias: location}))
+    return target.target()
+
+
 def add(files: ConfigFiles, refs: list[str]) -> AddResult:
     """Add matchers or bundles to the target file's `matchers.include`.
 
@@ -247,7 +298,7 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
             try:
                 rules = fetch_detect(alias, seen.locations[alias], http, seen.cache)
             except Unreachable as err:  # its index was read, from the cache then: still worth listing
-                log.warning(f"registry {alias!r}: nothing suggested, its {DETECT} can't be read ({err})")
+                log.warning(f"registry {alias!r}: nothing suggested, its {DETECT} can't be read. {err}")
                 rules = None
             found = detect(rules, paths) if rules else []
             out += [

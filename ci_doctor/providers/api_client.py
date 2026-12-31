@@ -22,6 +22,7 @@ import httpx
 from ci_doctor import __version__
 from ci_doctor.config.schemas._api import ApiLimits
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.outage import Outage, outage
 
 log = logging.getLogger("ci_doctor.providers")
 
@@ -42,30 +43,36 @@ class ApiError(Exception):
         status: The HTTP status, or None when there was no response.
         detail: The status and the API's message. Never the URL: it can be a signed one.
         foreign: Whether the reply wasn't JSON, so probably not from this vendor's API.
-        cause: With no response, the network error's own words.
+        outage: Why there was no response, when the connection failed.
     """
 
     def __init__(
-        self, vendor: str, status: int | None, message: str = "", *, foreign: bool = False, cause: str = ""
+        self,
+        vendor: str,
+        status: int | None,
+        message: str = "",
+        *,
+        foreign: bool = False,
+        outage: Outage | None = None,
     ) -> None:
         """Build the error.
 
         Args:
             vendor: Whose API, e.g. "GitHub".
             status: The HTTP status, or None.
-            message: What the API said, or the error type when there was no response.
+            message: What the API said, or why there was no response.
             foreign: Whether the reply wasn't JSON.
-            cause: The network error's own words.
+            outage: Why the connection failed; its text is then the message.
         """
         if status is None:
-            self.detail = message or "no response"
+            self.detail = outage.text if outage else message or "no response"
         else:
             message = message.removeprefix(f"{status} ")  # GitLab says "404 Project Not Found"
             self.detail = f"HTTP {status}: {message}" if message else f"HTTP {status}"
         self.vendor = vendor
         self.status = status
         self.foreign = foreign
-        self.cause = cause
+        self.outage = outage
         super().__init__(f"{vendor} API: {self.detail}")
 
 
@@ -215,7 +222,7 @@ class ApiClient:
                     return None
             return bytes(body)
         except httpx.HTTPError as err:
-            raise ApiError(self.vendor, None, type(err).__name__) from None
+            raise ApiError(self.vendor, None, outage=outage(err, resp.url.host)) from None
         finally:
             resp.close()
 
@@ -327,9 +334,7 @@ class ApiClient:
                 )
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
             except httpx.HTTPError as err:
-                # An unsendable header is quoted in full, and one of them holds the token.
-                cause = "" if isinstance(err, httpx.LocalProtocolError) else str(err)
-                raise ApiError(self.vendor, None, type(err).__name__, cause=cause) from None
+                raise ApiError(self.vendor, None, outage=outage(err, httpx.URL(url).host)) from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()

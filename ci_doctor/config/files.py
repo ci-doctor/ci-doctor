@@ -46,6 +46,8 @@ class ConfigFiles:
     def editable(self) -> Config:
         """The effective config, tolerating a `target()` that doesn't exist yet.
 
+        For editing and for matchers: neither the CI system nor the model is contacted with it.
+
         Returns:
             The effective config.
 
@@ -53,7 +55,7 @@ class ConfigFiles:
             SetupError: If it does not validate, or a file other than the target is missing.
         """
         edited = self.target()
-        return load_config([p for p in self.paths() if p != edited or p.is_file()])
+        return load_config([p for p in self.paths() if p != edited or p.is_file()], uses=())
 
     def read(self, key: str) -> dict:
         """The target file's own `key:` block, `{}` when absent.

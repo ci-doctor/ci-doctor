@@ -39,6 +39,7 @@ INDEX_CAP = 1024 * 1024
 FILE_CAP = 64 * 1024
 #: How much of an index's sha256 names its revision.
 REVISION_CHARS = 12
+COPY_HINT = "With no internet, use a copy of the registry: see `ci-doctor registry mirror --help`."
 EMPTY_INCLUDE = (
     "no matchers or bundles selected: `matchers.include` is empty. Remove it to run every "
     "official matcher, or run `ci-doctor matchers add official/<name>`"
@@ -56,7 +57,8 @@ def _fail(alias: str, location: str, cause: object) -> SetupError:
     Returns:
         The error, for the caller to raise.
     """
-    return SetupError(redact(f"registry {alias!r} ({location}): {cause}"))
+    copy = f"\n{COPY_HINT}" if isinstance(cause, Unreachable) and cause.offline else ""
+    return SetupError(redact(f"registry {alias!r} ({location}): {cause}{copy}"))
 
 
 def registry_dir(alias: str, value: str) -> str:
@@ -163,7 +165,7 @@ def _conditional_body(
             raise
         what = "index" if rel == INDEX else rel
         log.warning(
-            f"registry {alias!r} is unreachable ({err}); using its {what} cached {ago(time.time() - cached.fetched_at)} ago"
+            f"registry {alias!r} is unreachable; using its {what} cached {ago(time.time() - cached.fetched_at)} ago. {err}"
         )
         return cached.body
     if fetched.body is None and cached is not None and store is not None:

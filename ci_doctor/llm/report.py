@@ -248,8 +248,8 @@ def deterministic_report(
     factors = [f"warnings in the {p} phase (non-causal)" for p in attr.secondary_phases]
     if job.log_error:
         factors.append(
-            f"the job's log could not be read ({job.log_error}), so there is no log excerpt and the "
-            "phase rests on the CI system's own failure reason alone."
+            "the job's log could not be read, so there is no log excerpt and the "
+            f"phase rests on the CI system's own failure reason alone. {job.log_error}"
         )
     if degraded:
         factors.append("ci-doctor could not reach the LLM; this is the deterministic fallback report.")

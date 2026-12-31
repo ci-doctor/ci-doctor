@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from ci_doctor.config.schemas._base import Strict
+from ci_doctor.config.schemas._base import HOST_PART, Strict
 
 #: The settings block each cloud backend requires.
 _BACKEND_BLOCK = {
@@ -43,6 +43,7 @@ class AwsConfig(Strict):
 
     region: str | None = Field(
         default=None,
+        pattern=HOST_PART,
         serialization_alias="region_name",
         description="AWS region. Falls back to AWS_DEFAULT_REGION/AWS_REGION if unset.",
     )
@@ -55,7 +56,7 @@ class GcpConfig(Strict):
         default=None, description="Google Cloud project. Falls back to the environment's."
     )
     location: str | None = Field(
-        default=None, description="Google Cloud location, e.g. us-central1 or global."
+        default=None, pattern=HOST_PART, description="Google Cloud location, e.g. us-central1 or global."
     )
 
 

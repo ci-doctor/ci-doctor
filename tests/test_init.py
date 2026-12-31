@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.outage import outage
 from ci_doctor.matchers.registry.transports import Fetched, Unreachable
 from ci_doctor.matchers.registry.transports.http import HttpTransport
 from tests.support import PY_BUNDLES, PY_MATCHERS, invoke, write_registry
@@ -224,7 +226,8 @@ def test_a_certificate_error_says_which_variables_to_set(offline, monkeypatch, k
     """The registry is there; the company's certificate isn't trusted."""
 
     def untrusted(*_args, **_kwargs):
-        raise Unreachable("GET index.yaml: [SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate")
+        err = httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed")
+        raise Unreachable.after(outage(err, "matchers.cidoc.dev"))
 
     monkeypatch.setattr("ci_doctor.matchers.registry.transports.http.HttpTransport.read", untrusted)
     assert "REQUESTS_CA_BUNDLE" in _init(monkeypatch, keys, ENTER * 2).stdout
@@ -299,3 +302,15 @@ def test_offline_a_file_that_cannot_be_written_closes_the_frame(offline, monkeyp
     result = _init(monkeypatch, keys, "https://up.test/" + ENTER * 2)
     assert result.exit_code == 0 and "cannot write: Permission denied" in result.stdout
     assert result.stdout.rstrip().endswith("└  Done.")
+
+
+def test_an_error_halfway_closes_the_frame(offline, monkeypatch, keys):
+    """The frame must not stay open, and what was saved is said."""
+
+    def broken(_self):
+        raise SetupError("no")
+
+    monkeypatch.setattr("ci_doctor.cli.init.InitCommand._ci", broken)
+    result = _init(monkeypatch, keys, ENTER * 2)
+    assert result.exit_code == 1
+    assert "└  Stopped by an error. What was saved above stays." in result.stdout

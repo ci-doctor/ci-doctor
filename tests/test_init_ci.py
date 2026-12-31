@@ -8,7 +8,7 @@ from ci_doctor.config.loader import load_config
 from ci_doctor.providers import git_origin
 from ci_doctor.providers.hosts import HOSTS, base_url, likely
 from ci_doctor.providers.registry import SEGMENTERS
-from ci_doctor.service.setup import WrongAddress, check_ci, sends_token_as_expected
+from ci_doctor.service.setup import WrongAddress, check_ci
 from tests.support import invoke
 
 DOWN, ENTER, ERASE = "\x1b[B", "\r", "\x15"
@@ -20,7 +20,7 @@ def origin(monkeypatch):
     """Sets the git remote: `origin("git.acme.com")`. None at first."""
 
     def point(host, repo="acme/app"):
-        for module in ("providers.git_origin", "service.setup", "cli.init"):
+        for module in ("providers.git_origin", "config.trust", "service.setup", "cli.init"):
             monkeypatch.setattr(f"ci_doctor.{module}.origin", lambda: (host, repo))
         git_origin.origin_repo.cache_clear()
 
@@ -55,7 +55,13 @@ def api(monkeypatch):
 @pytest.fixture
 def repo(tmp_path, monkeypatch, origin, api):
     """An empty repo as the cwd, with every other step of `init` left out."""
-    for var in ("CI_DOCTOR_CI", "CI_DOCTOR_GITHUB_TOKEN", "CI_DOCTOR_GITLAB_TOKEN", "GITHUB_REPOSITORY"):
+    for var in (
+        "CI",
+        "CI_DOCTOR_CI",
+        "CI_DOCTOR_GITHUB_TOKEN",
+        "CI_DOCTOR_GITLAB_TOKEN",
+        "GITHUB_REPOSITORY",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.delenv("CI_PROJECT_ID", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -117,9 +123,11 @@ def test_a_wrong_address_is_asked_again(repo, origin, api, monkeypatch, keys):
     api.answer = answer
     typed = ["typo.acme.com", "https://wiki.acme.com", "https://ghe.acme.com"]
     out = _init(keys, ENTER + "".join(ERASE + address + ENTER for address in typed))
-    assert "Can't reach https://typo.acme.com/api/v3 · no answer (Name or service not known)" in out
-    assert "something else answers there (HTTP 404: Not Found)" in out
+    assert "That address doesn't work yet · Can't reach typo.acme.com. Check the address, your VPN" in out
+    assert "something other than GitHub answers there (HTTP 404: Not Found)" in out
     assert _saved(repo) == {"ci": "github", "github": {"base_url": "https://ghe.acme.com/api/v3"}}
+    # It isn't the git remote's host, so the next command would stop: say now what allows it.
+    assert "set CI_DOCTOR_GITHUB__BASE_URL=https://ghe.acme.com/api/v3 in your environment" in out
 
 
 def test_enter_again_keeps_an_address_that_does_not_answer(repo, origin, api, keys):
@@ -131,8 +139,8 @@ def test_enter_again_keeps_an_address_that_does_not_answer(repo, origin, api, ke
 
     api.answer = down
     out = _init(keys, DOWN + ENTER * 3)
-    assert out.count("Can't reach https://git.acme.com") == 1
-    assert "▲  CI · GitLab: kept https://git.acme.com, though no answer (timed out)" in out
+    assert out.count("That address doesn't work yet") == 1
+    assert "▲  CI · GitLab: kept https://git.acme.com. git.acme.com isn't answering." in out
     assert _saved(repo)["gitlab"] == {"base_url": "https://git.acme.com"}
 
 
@@ -193,7 +201,7 @@ def test_the_remote_s_host_in_the_repo_config_is_expected(repo, origin):
     origin("git.acme.com")
     path = repo / ".ci-doctor.yml"
     path.write_text(yaml.safe_dump({"ci": "gitlab", "gitlab": {"base_url": "https://git.acme.com"}}))
-    assert sends_token_as_expected(load_config([path]), [path])
+    assert load_config([path]).gitlab.base_url == "https://git.acme.com"
 
 
 @pytest.mark.parametrize(
@@ -206,7 +214,7 @@ def test_the_remote_s_host_in_the_repo_config_is_expected(repo, origin):
         ),
         ("t", httpx.Response(404, json={"message": "Not Found"}), "can't see this repo's runs"),
         ("", httpx.Response(404, json={"message": "Not Found"}), "isn't visible without an API token"),
-        ("", httpx.Response(503, html="<h1>Down</h1>"), "not checked: HTTP 503"),
+        ("", httpx.Response(503, html="<h1>Down</h1>"), "GitHub has a problem right now (HTTP 503"),
     ],
     ids=["refused", "no-access", "private", "server-error"],
 )
@@ -224,7 +232,7 @@ def test_an_untrusted_certificate_is_not_a_wrong_address(repo, origin, api):
     origin("github.com")
 
     def untrusted(_request):
-        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] self-signed certificate")
+        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed")
 
     api.answer = untrusted
     assert "REQUESTS_CA_BUNDLE" in check_ci(load_config([]))[1]
@@ -347,6 +355,5 @@ def test_a_token_that_cannot_be_sent_is_not_quoted(repo, origin, api, monkeypatc
         raise httpx.LocalProtocolError("Illegal header value b'Bearer s3cret'")
 
     api.answer = illegal
-    with pytest.raises(WrongAddress) as err:
-        check_ci(load_config([]))
-    assert "s3cret" not in str(err.value)
+    ok, said = check_ci(load_config([]))
+    assert not ok and "Check the token for stray characters" in said and "s3cret" not in said

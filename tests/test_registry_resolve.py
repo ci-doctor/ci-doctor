@@ -281,18 +281,19 @@ def test_an_unreachable_registry_is_a_setup_error():
         raise httpx.ConnectError("connection refused", request=request)
 
     client = httpx.Client(transport=httpx.MockTransport(down))
-    with pytest.raises(SetupError, match="registry 'fx' .*connection refused"):
+    with pytest.raises(SetupError, match="registry 'fx' .*Can't reach reg.test") as err:
         load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=client)
+    assert "ci-doctor registry mirror" in str(err.value)  # how to go on without internet
 
 
-def test_a_transport_failure_without_a_message_is_named_by_its_type():
+def test_a_timeout_without_a_message_is_still_explained():
     """A timeout carries no text; the error still says what happened."""
 
     def slow(request):
         raise httpx.ReadTimeout("", request=request)
 
     client = httpx.Client(transport=httpx.MockTransport(slow))
-    with pytest.raises(SetupError, match="GET index.yaml: ReadTimeout"):
+    with pytest.raises(SetupError, match="reg.test isn't answering"):
         load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=client)
 
 

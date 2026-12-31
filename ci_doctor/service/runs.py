@@ -9,6 +9,7 @@ from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from ci_doctor.providers.api_client import ApiError
 from ci_doctor.providers.registry import make_ci_provider
+from ci_doctor.service.setup import why_failed
 
 #: The most runs one listing returns: enough to pick from, small enough to read.
 MAX_LIMIT = 50
@@ -30,7 +31,9 @@ def list_runs(cfg: Config, run_filter: RunFilter) -> list[RunSummary]:
     _check(run_filter)
     try:
         runs = make_ci_provider(cfg).list_runs(run_filter)
-    except (ApiError, ValueError) as err:
+    except ApiError as err:
+        raise SetupError(f"could not list runs: {why_failed(err, cfg)}") from None
+    except ValueError as err:
         raise SetupError(f"could not list runs: {err}") from None
     return [replace(r, title=redact_text(r.title, cfg.redaction)) if r.title else r for r in runs]
 

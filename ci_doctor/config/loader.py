@@ -16,10 +16,14 @@ from urllib.parse import urlsplit
 
 import click
 import yaml
+from pydantic import ValidationError
 
+from ci_doctor.config import trust
+from ci_doctor.config.explain import explain
 from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.providers.hosts import HOSTS
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +81,7 @@ def _load_yaml(text: str) -> dict:
     """
     data = yaml.load(text, Loader=_LOADER) or {}  # noqa: S506 - _LOADER is a *safe* loader
     if not isinstance(data, dict):
-        raise TypeError("config root must be a mapping")
+        raise TypeError("the top level must be a mapping, such as `ci: github`")
     return data
 
 
@@ -182,6 +186,11 @@ def repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Pa
     return paths
 
 
+def shared_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Path]:
+    """The config files that come with the repo: all of :func:`repo_paths` but the user's own."""
+    return [p for p in repo_paths(repo_config) if p != user_config()]
+
+
 def _file_layer(path: Path) -> dict:
     """Read one config file, its relative registry paths anchored to its directory.
 
@@ -190,19 +199,80 @@ def _file_layer(path: Path) -> dict:
 
     Returns:
         The file's layer, not yet validated.
+
+    Raises:
+        SetupError: If it can't be read, or isn't a YAML mapping.
     """
-    layer = _load_yaml(path.read_text(encoding=ENCODING))
-    registries = (layer.get("matchers") or {}).get("registries")
+    try:
+        layer = _load_yaml(path.read_text(encoding=ENCODING))
+    except yaml.YAMLError as err:
+        mark = getattr(err, "problem_mark", None)
+        line = f" on line {mark.line + 1}" if mark else ""
+        why = getattr(err, "problem", None) or "it can't be parsed"
+        raise SetupError(f"{_shown(path)}: not valid YAML{line}: {why}") from None
+    except UnicodeDecodeError:
+        raise SetupError(f"{_shown(path)}: not UTF-8 text") from None
+    except OSError as err:
+        raise SetupError(f"{_shown(path)}: can't be read: {err.strerror}") from None
+    except TypeError as err:
+        raise SetupError(f"{_shown(path)}: {err}") from None
+    matchers = layer.get("matchers")
+    registries = matchers.get("registries") if isinstance(matchers, dict) else None
     if isinstance(registries, dict):  # anything else fails validation later
         for alias, value in registries.items():
             registries[alias] = anchor_registry(value, path.parent)
     return layer
 
 
+def _shown(path: Path) -> str:
+    """A path without the home folder's name: errors get pasted into public issues."""
+    try:
+        return f"~/{path.relative_to(Path.home()).as_posix()}"
+    except (ValueError, RuntimeError):  # elsewhere, or no home folder
+        return str(path)
+
+
+def _merged(layers: Iterable[dict]) -> dict:
+    merged: dict = {}
+    for layer in layers:
+        merged = _deep_merge(merged, layer)
+    return merged
+
+
+def unconfirmed(
+    cfg: Config,
+    repo_config: str | Path | Iterable[str | Path] | None,
+    uses: trust.Uses,
+    overrides: dict | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> str:
+    """What the repo's files decide about this person's secrets that they haven't allowed.
+
+    Args:
+        cfg: The effective config, or one about to be saved.
+        repo_config: As given to :func:`load_config`, like `overrides` and `environ`.
+        uses: Whose secrets are about to be used: `ci`, `llm` or both.
+        overrides: The CLI-flag layer.
+        environ: Environment to read.
+
+    Returns:
+        See :func:`ci_doctor.config.trust.unconfirmed`. Empty in CI, where the repo's own pipeline
+        already decides which secrets it gets.
+    """
+    environ = os.environ if environ is None else environ
+    if not uses or environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+        return ""
+    user = user_config()
+    theirs = _merged(_file_layer(p) for p in shared_paths(repo_config))
+    own = _merged([_file_layer(user) if user.is_file() else {}, env_overlay(environ), overrides or {}])
+    return trust.unconfirmed(cfg, theirs, own, uses)
+
+
 def load_config(
     repo_config: str | Path | Iterable[str | Path] | None = None,
     overrides: dict | None = None,
     environ: Mapping[str, str] | None = None,
+    uses: trust.Uses = ("ci", "llm"),
 ) -> Config:
     """Assemble and validate the effective config from every layer.
 
@@ -213,24 +283,34 @@ def load_config(
         overrides: The CLI-flag layer, applied last and therefore winning.
         environ: Environment to read. Defaults to :data:`os.environ`; tests pass
             ``{}`` to get a hermetic load.
+        uses: What the caller will contact with the user's secrets: the CI system (`ci`), the
+            model (`llm`). Pass `()` only when neither is contacted: it skips the checks for both.
 
     Returns:
         The validated config.
 
     Raises:
-        SetupError: If a file is missing, unreadable or not YAML, or the result
-            doesn't validate (an unknown or ill-typed key).
+        SetupError: If a file is missing, unreadable or not YAML, the result doesn't validate (an
+            unknown or ill-typed key), `ci` names a system that can't be read, or a repo's file
+            decides about a secret and the user hasn't allowed it.
     """
-    layers = [_shipped_defaults()]
+    environ = os.environ if environ is None else environ
+    files = [*(p for p in [user_config()] if p.is_file()), *repo_paths(repo_config)]
+    log.debug(f"config files: {', '.join(map(str, files)) or 'none'}")
+    layers = [
+        ("the shipped defaults", _shipped_defaults()),
+        *((_shown(path), _file_layer(path)) for path in files),
+        ("CI_DOCTOR_* environment variables", env_overlay(environ)),
+        ("command line", overrides or {}),
+    ]
     try:
-        files = [*(p for p in [user_config()] if p.is_file()), *repo_paths(repo_config)]
-        log.debug(f"config files: {', '.join(map(str, files)) or 'none'}")
-        layers += [_file_layer(path) for path in files]
-        layers.append(env_overlay(os.environ if environ is None else environ))
-        layers.append(overrides or {})
-        merged: dict = {}
-        for layer in layers:
-            merged = _deep_merge(merged, layer)
-        return Config(**merged)  # extra="forbid" -> unknown keys raise ValidationError
-    except (OSError, ValueError, TypeError, yaml.YAMLError) as exc:  # ValidationError is a ValueError
-        raise SetupError(f"invalid config: {exc}") from None
+        cfg = Config(**_merged(layer for _, layer in layers))  # extra="forbid" -> unknown keys raise
+    except ValidationError as err:
+        raise SetupError(explain(err, layers)) from None
+    except TypeError as err:  # a top-level key that isn't text
+        raise SetupError(f"invalid config: {err}") from None
+    if "ci" in uses and cfg.ci not in HOSTS:
+        raise SetupError(f"ci: {cfg.ci} isn't supported yet. Use {' or '.join(HOSTS)}.")
+    if asked := unconfirmed(cfg, repo_config, uses, overrides, environ):
+        raise SetupError(asked)
+    return cfg

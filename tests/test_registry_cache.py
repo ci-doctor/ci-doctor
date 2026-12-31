@@ -226,7 +226,7 @@ def test_an_outage_with_nothing_cached_fails_setup(tmp_path, registry):
     """No cached index, nothing to fall back on: the setup error it always was."""
     server = Server(registry)
     server.down = 503
-    with pytest.raises(SetupError, match="GET index.yaml: HTTP 503"):
+    with pytest.raises(SetupError, match=r"has a problem right now \(HTTP 503 for index.yaml\)"):
         _load(_cfg(tmp_path), server)
 
 
@@ -246,7 +246,7 @@ def test_an_outage_with_a_file_missing_from_the_cache_fails_setup_naming_it(tmp_
     sha = hashlib.sha256((registry / "matchers/python/pytest/matcher.yaml").read_bytes()).hexdigest()
     (tmp_path / "cache" / "blobs" / "sha256" / sha[:2] / sha).unlink()
     server.down = 503
-    with pytest.raises(SetupError, match="GET matchers/python/pytest/matcher.yaml: HTTP 503"):
+    with pytest.raises(SetupError, match=r"HTTP 503 for matchers/python/pytest/matcher.yaml"):
         _load(cfg, server)
 
 

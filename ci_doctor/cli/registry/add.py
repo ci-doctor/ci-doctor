@@ -11,7 +11,8 @@ from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import edit, editable
 from ci_doctor.config.loader import anchor_registry
 from ci_doctor.errors import SetupError
-from ci_doctor.matchers.registry.resolve import fetch_index, redact, registry_dir, session
+from ci_doctor.matchers.registry.resolve import redact
+from ci_doctor.service.matchers import check_registry
 
 
 class AddCommand(Command):
@@ -35,9 +36,8 @@ class AddCommand(Command):
     ) -> None:
         cfg = editable().matchers
         new = dict(self._split(pair) for pair in pairs)
-        with session(cfg) as http:
-            for name, location in new.items():
-                fetch_index(name, registry_dir(name, location), http)
+        for name, location in new.items():
+            check_registry(cfg, name, location)
         edit("matchers", lambda m: m.setdefault("registries", {}).update(new))
         for name, location in new.items():
             old = cfg.registries.get(name)
