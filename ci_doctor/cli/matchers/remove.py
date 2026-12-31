@@ -7,7 +7,7 @@ from typing_extensions import override
 
 from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done, say, warn
-from ci_doctor.cli._console.tui import Cancelled, Mark, Option, interactive, intro, outro, pick_many, step
+from ci_doctor.cli._console.tui import Mark, Option, interactive, intro, outro, pick_many, step
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files, target
 from ci_doctor.cli.telemetry.on import offer, skip
@@ -53,7 +53,7 @@ class RemoveCommand(Command):
         intro(f"ci-doctor {__version__} · remove matchers")
         try:
             picked = pick_many("Which should be removed?", [Option(r, r) for r in include], [])
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Nothing removed.")
             return

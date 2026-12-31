@@ -30,7 +30,8 @@ def outage(err: Exception, host: str) -> Outage:
     Returns:
         A sentence for the user, and whether the host is out of reach.
     """
-    if isinstance(err, httpx.LocalProtocolError):  # its message quotes the header, which can be the token
+    # The first one's message quotes the header, which can be the token.
+    if isinstance(err, (httpx.LocalProtocolError, UnicodeEncodeError)):
         return Outage(False, f"The request to {host} can't be sent. Check the token for stray characters.")
     words = str(err)
     log.debug(f"{host}: {type(err).__name__}: {words}")

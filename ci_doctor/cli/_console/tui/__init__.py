@@ -12,7 +12,6 @@ pieces in its own private members (`agent install` is the example).
 
 from ci_doctor.cli._console.tui.frame import gap, intro, note, outro, spinner, step
 from ci_doctor.cli._console.tui.prompts import (
-    Cancelled,
     Option,
     interactive,
     pick_many,
@@ -23,7 +22,6 @@ from ci_doctor.cli._console.tui.prompts import (
 from ci_doctor.cli._console.tui.theme import Mark
 
 __all__ = [
-    "Cancelled",
     "Mark",
     "Option",
     "gap",

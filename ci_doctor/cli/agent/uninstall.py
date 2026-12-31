@@ -12,7 +12,7 @@ from ci_doctor.agent.harness.targets.base import Location, Target
 from ci_doctor.cli._console.output.changes import plan, show, summary
 from ci_doctor.cli._console.output.message import say
 from ci_doctor.cli._console.output.paths import short
-from ci_doctor.cli._console.tui import Cancelled, interactive, intro, outro, spinner, yes_no
+from ci_doctor.cli._console.tui import interactive, intro, outro, spinner, yes_no
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli.telemetry.on import offer, skip
 
@@ -68,7 +68,7 @@ class UninstallCommand(Command):
                 offer()
                 outro("Nothing removed.")
                 return
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Nothing removed.")
             return

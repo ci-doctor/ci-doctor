@@ -227,6 +227,14 @@ def test_each_failure_says_what_to_do(repo, origin, api, monkeypatch, token, res
     assert not ok and said in text
 
 
+def test_a_token_with_a_stray_character_is_not_a_wrong_address(repo, origin, api, monkeypatch):
+    """Copied from a page that shortened it: asking for the address again wouldn't help."""
+    origin("github.com")
+    monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", "ghp_abc\u2026")
+    ok, text = check_ci(load_config([]))
+    assert not ok and "Check the token for stray characters" in text and "ghp_abc" not in text
+
+
 def test_an_untrusted_certificate_is_not_a_wrong_address(repo, origin, api):
     """The server is there; the company's certificate isn't trusted yet."""
     origin("github.com")
@@ -303,11 +311,14 @@ def test_the_likely_system(tmp_path, files, host, expected):
         ("git@git.acme.com:group/sub/app.git", ("git.acme.com", "group/sub/app")),
         ("ssh://git@git.acme.com:2222/acme/app.git", ("git.acme.com", "acme/app")),
         ("https://me:t0ken@git.acme.com/acme/app", ("git.acme.com", "acme/app")),
+        ("https://git.acme.com:8443/acme/app", ("git.acme.com:8443", "acme/app")),
+        ("https://gitlab.com:443/acme/app", ("gitlab.com", "acme/app")),
+        ("https://git.acme.com:99999/acme/app", (None, None)),
         ("work:acme/app.git", (None, "acme/app")),
         ("/srv/git/app.git", (None, None)),
         ("", (None, None)),
     ],
-    ids=["scp", "ssh", "https", "ssh-alias", "folder", "none"],
+    ids=["scp", "ssh", "https", "https-port", "default-port", "bad-port", "ssh-alias", "folder", "none"],
 )
 def test_the_host_in_a_git_remote(monkeypatch, url, expected):
     """Only the host and the path: a token in the remote stays there."""

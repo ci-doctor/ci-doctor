@@ -56,6 +56,7 @@ def _saved(user_dir):
         (YES, None, {"DO_NOT_TRACK": "1"}, False, False),
         (YES, None, {"DO_NOT_TRACK": "0"}, True, False),
         (YES, None, {"CI": "true"}, False, False),
+        (YES, None, {"CI": "false"}, False, False),
         (YES, {"enabled": False}, {}, False, False),
         (None, {"enabled": True}, {}, False, True),
     ],
@@ -68,6 +69,7 @@ def _saved(user_dir):
         "do-not-track",
         "do-not-track-0",
         "ci-beats-yes",
+        "ci-false-too",
         "a-repo-no-beats-a-yes",
         "a-repo-yes-is-ignored",
     ],
@@ -404,6 +406,15 @@ def test_off_in_the_repo_file_beats_a_personal_yes(tmp_path, _user_config_dir):
     invoke("telemetry", "on")
     assert invoke("--write-to", repo, "telemetry", "off").exit_code == 0
     assert "It stays off here" in invoke("-f", repo, "telemetry", "on").stdout
+
+
+def test_off_on_a_broken_config_says_which_line(_user_config_dir):
+    """The same sentence every other command gives, and the file stays as it is."""
+    path = _user_config_dir / "config.yml"
+    path.write_text("ci: github\nllm: [\n")
+    result = invoke("telemetry", "off")
+    assert result.exit_code == 1 and "not valid YAML on line 3" in result.stderr
+    assert path.read_text() == "ci: github\nllm: [\n"
 
 
 def test_schema_is_the_list_the_endpoint_accepts():

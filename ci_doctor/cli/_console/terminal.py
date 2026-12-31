@@ -1,6 +1,5 @@
 """The global `--plain` (implies `--no-color`) and `--no-color`, and the consoles to print on."""
 
-import os
 from collections.abc import Callable
 from contextvars import ContextVar
 from typing import TextIO
@@ -8,6 +7,8 @@ from typing import TextIO
 from rich.console import Console
 from rich.style import Style
 from rich.theme import Theme
+
+from ci_doctor.lib.environ import switched_on
 
 # Ours, not click's context: typer 0.26+ runs on its own copy of click (see cli/_lib/context.py).
 _PLAIN: ContextVar[bool] = ContextVar("ci_doctor_plain", default=False)
@@ -71,7 +72,7 @@ def watched(stream: TextIO | None) -> bool:
     Args:
         stream: `sys.stdout` or `sys.stderr`; Python makes it None when the process started with it closed.
     """
-    return stream is not None and stream.isatty() and not plain() and not os.environ.get("CI")
+    return stream is not None and stream.isatty() and not plain() and not switched_on("CI")
 
 
 def console(*, soft_wrap: bool = False) -> Console:

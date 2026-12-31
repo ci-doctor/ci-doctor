@@ -7,7 +7,7 @@ from typing_extensions import override
 
 from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done, say
-from ci_doctor.cli._console.tui import Cancelled, Option, interactive, intro, outro, pick_many, step
+from ci_doctor.cli._console.tui import Option, interactive, intro, outro, pick_many, step
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import edit, read, target
 from ci_doctor.cli.telemetry.on import offer, skip
@@ -54,7 +54,7 @@ class RemoveCommand(Command):
         ]
         try:
             picked = pick_many("Which registries should be removed?", options, [])
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Nothing removed.")
             return

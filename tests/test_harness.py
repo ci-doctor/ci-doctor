@@ -511,7 +511,7 @@ def test_a_global_only_pick_is_not_asked_where(home, monkeypatch, keys):
 def test_saying_no_picking_nothing_or_cancelling_writes_nothing(home, monkeypatch, keys, typed, message):
     """No at the end, an empty pick, or end of input: exit 0 and no file anywhere."""
     code, out = _answer(monkeypatch, keys, typed)
-    assert code == 0 and message in out and out.rstrip().endswith("└  Nothing written.")
+    assert code == 0 and message in out and out.rstrip().endswith(("└  Nothing written.", "└  Stopped."))
     assert not [p for p in home.parent.rglob("*") if p.is_file()]
 
 

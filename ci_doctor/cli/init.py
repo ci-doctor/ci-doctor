@@ -7,7 +7,6 @@ from typing_extensions import override
 
 from ci_doctor import __version__
 from ci_doctor.cli._console.tui import (
-    Cancelled,
     Mark,
     Option,
     gap,
@@ -89,7 +88,7 @@ class InitCommand(Command):
             gap()
             self._matchers()
             gap()
-        except Cancelled:
+        except KeyboardInterrupt:
             skip()
             outro("Stopped. What was saved above stays.")
             return
@@ -115,7 +114,7 @@ class InitCommand(Command):
         )
         configured = getattr(cfg, vendor).base_url
         public = base_url(vendor, HOSTS[vendor].public)
-        asked = unconfirmed(_with(cfg, vendor, configured), files().paths(), ("ci",))
+        asked = unconfirmed(_with(cfg, vendor, configured), ("ci",))
         if asked:  # and their address isn't offered: one Enter would send the token there
             address, ok, said = configured, False, ""
         elif remote == HOSTS[vendor].public and configured == public:
@@ -141,7 +140,7 @@ class InitCommand(Command):
             return
         step("CI", f"{HOSTS[vendor].label}: {said}", Mark.DONE if ok else Mark.WARN)
         # The address is in the repo's file now, so from here on it needs this person's yes too.
-        _notes(unconfirmed(editable(), files().paths(), ("ci",)))
+        _notes(unconfirmed(editable(), ("ci",)))
 
     @staticmethod
     def _address(cfg: Config, vendor: str, start: str) -> tuple[str, bool, str]:
@@ -175,7 +174,7 @@ class InitCommand(Command):
         if cfg.ci not in HOSTS:
             step("CI", f"your config says {cfg.ci}, but ci-doctor reads {' or '.join(HOSTS)}", Mark.WARN)
             return
-        if asked := unconfirmed(cfg, files().paths(), ("ci",)):
+        if asked := unconfirmed(cfg, ("ci",)):
             _not_checked(asked)
             return
         ok, said = _check(cfg)
