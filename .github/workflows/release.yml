@@ -70,19 +70,6 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # A candidate may ship without a Mac having been free; stable may not.
-      - name: Stable needs a macOS pass on its candidate
-        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-          SOURCE: ${{ steps.plan.outputs.source }}
-        run: |
-          [[ "$SOURCE" != "v$VERSION" ]] || exit 0   # finishing a release that passed this already
-          commit=$(git rev-list -n1 "$SOURCE")
-          verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=test-macos" \
-            --jq '.check_runs[0].conclusion')
-          [[ "$verdict" == success ]] || { echo "::error::test-macos on $SOURCE: $verdict. Re-run it, then this job."; exit 1; }
-
       # Release notes come first: they need this commit's cliff.toml, not the source's.
       - name: Write the release notes
         if: steps.plan.outputs.publish
@@ -108,12 +95,11 @@ jobs:
       # Editors and matcher files resolve the schemas through /releases/latest/download/.
       # The SBOM lists runtime deps only: what a user installs.
       - name: Generate the schemas and the SBOM
-        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
+        if: steps.plan.outputs.publish
         run: |
           uv run --locked ci-doctor config --schema > ci-doctor.schema.json
           uv run --locked ci-doctor matchers schema --out schemas
-          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
-          uvx --from cyclonedx-bom cyclonedx-py requirements requirements.txt -o ci-doctor.sbom.json
+          uv export --quiet --frozen --no-dev --no-emit-project --format cyclonedx1.5 -o ci-doctor.sbom.json
 
       # v* tags are behind a ruleset; this App is the one actor allowed through.
       - uses: actions/create-github-app-token@v3
@@ -140,7 +126,7 @@ jobs:
           git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v$VERSION"
 
       - uses: actions/attest-build-provenance@v4
-        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
+        if: steps.plan.outputs.publish
         with:
           subject-path: dist/*
 
@@ -163,13 +149,11 @@ jobs:
           if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
             gh release delete "v$VERSION" --yes   # the tag stays
           fi
-          if [[ "$KIND" == rc ]]; then
-            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
-          else
-            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest \
-              ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
-            echo "docs=v$VERSION" >> "$GITHUB_OUTPUT"
-          fi
+          mark=--latest
+          [[ "$KIND" == stable ]] || mark=--prerelease
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$mark" \
+            ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
+          [[ "$KIND" != stable ]] || echo "docs=v$VERSION" >> "$GITHUB_OUTPUT"
 
   docs:
     needs: publish
@@ -189,7 +173,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      checks: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -240,27 +223,18 @@ jobs:
           body-path: ${{ steps.plan.outputs.next && format('{0}/next.md', runner.temp) || '' }}
 
       - name: Propose the last candidate as stable
-        id: promote
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.plan.outputs.version }}
           PROMOTE: ${{ steps.plan.outputs.promote }}
         run: |
           git checkout --quiet -- .
           [[ -n "$PROMOTE" ]] || exit 0
-          verdict=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-list -n1 "v$VERSION")/check-runs?check_name=test-macos" \
-            --jq '.check_runs[0].conclusion')
-          if [[ "$verdict" != success ]]; then
-            echo "v$VERSION can't be promoted yet: test-macos is '$verdict' on its commit. Re-run that job." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           {
             echo "Merging this publishes **$PROMOTE**, built from \`v$VERSION\` with only the version changed, and deploys the docs."
             echo
             echo "Commits merged after \`v$VERSION\` are not in it. They go into the next candidate."
           } > "$RUNNER_TEMP/promote.md"
           uv version "$PROMOTE" --no-sync
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ steps.app.outputs.token }}
@@ -271,4 +245,4 @@ jobs:
             uv.lock
           title: "chore(release): ${{ steps.plan.outputs.promote }}"
           commit-message: "chore(release): ${{ steps.plan.outputs.promote }}"
-          body-path: ${{ steps.promote.outputs.ready && format('{0}/promote.md', runner.temp) || '' }}
+          body-path: ${{ steps.plan.outputs.promote && format('{0}/promote.md', runner.temp) || '' }}

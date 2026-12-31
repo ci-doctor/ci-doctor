@@ -15,7 +15,7 @@ FIRST_STABLE = "1.0.0"
 #: Alphas and betas (`v0.0.1b3`) don't match, so they never count.
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:rc(\d+))?")
 #: Any other commit waits for one of these, then ships with it.
-_RELEASABLE = re.compile(r"^(feat|fix)(\(.+\))?:|^\w+(\(.+\))?!:|^BREAKING[ -]CHANGE:", re.MULTILINE)
+_RELEASABLE = re.compile(r"^(feat|fix|revert)(\(.+\))?:|^\w+(\(.+\))?!:|^BREAKING[ -]CHANGE:", re.MULTILINE)
 
 
 @dataclass(frozen=True, order=True)

@@ -75,6 +75,10 @@ run = [
   "uv run ruff format --preview $(git ls-files '*.md' ':!:.claude/**')",
 ]
 
+[tasks.sandbox]
+description = "A shell on a cut-off network: github, gitlab or none (sandbox/README.md; needs Docker)"
+run = "sandbox/run.sh"
+
 [tasks.leaks]
 description = "Scan history for secrets, same as the CI job"
 run = "gitleaks git --no-banner --redact"
