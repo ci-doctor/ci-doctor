@@ -98,7 +98,7 @@ Every PR: the packaging `release.yml` will do, minus publishing.
 
 | Job | Does |
 |---|---|
-| `distributions` | `uv build` + `twine check` — catches the metadata problems PyPI rejects on upload. |
+| `distributions` | `uv build` + `twine check`, then installs the wheel and the sdist and runs each: catches metadata PyPI rejects, and a file or entry point missing from the package. |
 | `schema` | `ci-doctor config --schema` still generates valid JSON |
 | `sbom` | The CycloneDX SBOM generates and parses |
 
@@ -113,7 +113,7 @@ The process is [GUIDELINES §8](../GUIDELINES.md#8-releases); this is how it run
 same: a commit that is not on `master`, or didn't pass, is refused.
 
 1. **`publish`.** `scripts/release_plan.py` reads the version in `pyproject.toml`. If it has no
-   GitHub Release yet, a release PR was just merged, so it is published: build → tag → PyPI →
+   GitHub Release yet, a release PR was just merged, so it is published: build → install and run it → tag → PyPI →
    GitHub Release, with the schemas, the SBOM and provenance. Candidates run the same steps.
    Only stable is built from its candidate's tag, with a commit for the version, and deploys the docs.
 2. **`docs`**, after a stable release only.
@@ -121,6 +121,8 @@ same: a commit that is not on `master`, or didn't pass, is refused.
 
 **A failure halfway** is fixed by "Re-run failed jobs". The GitHub Release comes last, so a version
 without one is unfinished: the re-run builds the same tag again, and PyPI skips files it has.
+If a stable build itself is broken, a re-run can't help, and the bot can't propose the next
+candidate either: fix it on `master` and set the next candidate's version by hand, in a PR.
 
 **What it refuses to publish.** A candidate whose version no longer fits the commits (a breaking
 change landed just before the merge) gets a corrected PR instead. Both release PRs edit the
@@ -135,7 +137,8 @@ finish: that trigger also reacts to runs from forks, and PyPI may
 [stop trusting it](https://docs.pypi.org/trusted-publishers/troubleshooting/).
 
 **Caching is off here.** A restored cache is writable by any branch's workflow; in a job that
-publishes, that trades a few seconds for a wider supply chain.
+publishes, that trades a few seconds for a wider supply chain. For the same reason the built
+package is run with the locked dependencies, not the newest ones.
 
 ## `docs.yml`
 
