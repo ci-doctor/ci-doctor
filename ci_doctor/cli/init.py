@@ -9,11 +9,13 @@ from ci_doctor import __version__
 from ci_doctor.cli._console.tui import (
     Cancelled,
     Mark,
+    Option,
     gap,
     interactive,
     intro,
     note,
     outro,
+    pick_one,
     spinner,
     step,
     text,
@@ -25,14 +27,17 @@ from ci_doctor.cli.matchers.add import AddCommand
 from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import REPO_CONFIG, anchor_registry, repo_paths, user_config
+from ci_doctor.config.loader import REPO_CONFIG, anchor_registry, env_overlay, repo_paths, user_config
+from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import Index
 from ci_doctor.matchers.registry.cache import Cache
 from ci_doctor.matchers.registry.resolve import fetch_index, redact, registry_dir, session
 from ci_doctor.matchers.registry.transports import transport_for
-from ci_doctor.service.setup import token_status
+from ci_doctor.providers.git_origin import origin
+from ci_doctor.providers.hosts import HOSTS, base_url, likely
+from ci_doctor.service.setup import WrongAddress, check_ci, sends_token_as_expected
 
 OFFICIAL = "official"
 DEFAULT_INCLUDE = [f"{OFFICIAL}/all"]
@@ -52,16 +57,17 @@ CERTIFICATE = (
     "then run `ci-doctor init` again."
 )
 SCRIPTED = (
-    "init asks questions, so it needs a terminal. From a script, run the steps it would: "
+    "init asks questions, so it needs a terminal. From a script, set `ci` in .ci-doctor.yml "
+    "(and `base_url` for your own server), then run the other steps: "
     "`ci-doctor agent install --target ...`, `ci-doctor matchers suggest`, "
     "`ci-doctor matchers add ...`, `ci-doctor telemetry on|off`."
 )
 
 
 class InitCommand(Command):
-    """Set up ci-doctor here: connect your coding agents, check the CI token, and pick matchers.
+    """Set up ci-doctor here: connect your coding agents, your CI system, and pick matchers.
 
-    Asks before each change. Matchers picked here go in `./.ci-doctor.yml` unless
+    Asks before each change. The CI system and the matchers picked here go in `./.ci-doctor.yml` unless
     `--write-to` names another file. Every step is also its own command, for scripts:
     `agent install`, `matchers suggest` and `matchers add`. In a terminal only.
     """
@@ -77,7 +83,8 @@ class InitCommand(Command):
         try:
             installed = InstallCommand().ask()
             gap()
-            self._token()
+            self._ci()
+            gap()
             self._matchers()
             gap()
         except Cancelled:
@@ -87,12 +94,84 @@ class InitCommand(Command):
         offer()
         outro(RESTART if installed else "Done.")
 
-    @staticmethod
-    def _token() -> None:
+    def _ci(self) -> None:
+        """Which CI system, at which address, and whether ci-doctor can read this repo's runs there."""
         cfg = editable()
-        if status := token_status(cfg):
-            step("CI token", f"{cfg.ci}: {status}", Mark.DONE if status.endswith("set.") else Mark.WARN)
-            gap()
+        shared = [p for p in repo_paths(files().paths()) if p != user_config()]
+        if "ci" in env_overlay(os.environ) or any(read_block(p, "ci") for p in (user_config(), *shared)):
+            self._chosen_ci(cfg, shared)
+            return
+        vendors, remote = list(HOSTS), origin()[0]
+        vendor = pick_one(
+            "Which CI system runs your jobs?",
+            [Option(name, HOSTS[name].label) for name in vendors],
+            default=vendors.index(likely(Path.cwd(), remote)),
+        )
+        configured = getattr(cfg, vendor).base_url
+        public = base_url(vendor, HOSTS[vendor].public)
+        checked = sends_token_as_expected(_with(cfg, vendor, configured), shared)
+        if not checked:  # and their address isn't offered: one Enter would send the token there
+            address, ok, said = configured, False, ""
+        elif remote == HOSTS[vendor].public and configured == public:
+            address = public
+            ok, said = _check(_with(cfg, vendor, address))
+        else:
+            known = remote and remote not in [host.public for host in HOSTS.values()]
+            start = f"https://{remote}" if known else f"https://{HOSTS[vendor].public}"
+            address, ok, said = self._address(cfg, vendor, configured if configured != public else start)
+        # Teammates use the same CI, so it goes in the repo's file.
+        target = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
+        try:
+            # Also when it's from this person's own config, which teammates don't have.
+            if target.read(vendor).get("base_url") != address and {address, configured} != {public}:
+                target.edit(vendor, lambda block: block.update(base_url=address))
+            target.set("ci", vendor)
+        except SetupError as err:
+            step("CI", str(err), Mark.WARN)
+            return
+        step(f"Saved in {target.target()}")
+        if not checked:
+            _not_checked(vendor, address)
+            return
+        step("CI", f"{HOSTS[vendor].label}: {said}", Mark.DONE if ok else Mark.WARN)
+
+    @staticmethod
+    def _address(cfg: Config, vendor: str, start: str) -> tuple[str, bool, str]:
+        """Ask for the address until one answers, or the same one is given twice.
+
+        Returns:
+            The `base_url`, and the check's result.
+        """
+        answer, refused = start, ""
+        while True:
+            answer = text(f"Your {HOSTS[vendor].label}'s address", show=redact, default=answer) or start
+            try:
+                address = base_url(vendor, answer)
+            except ValueError as err:
+                step("Can't use it", str(err), Mark.WARN)
+                answer = start
+                continue
+            try:
+                with spinner("Checking it"):
+                    return address, *check_ci(_with(cfg, vendor, address))
+            except WrongAddress as err:
+                if address == refused:
+                    return address, False, f"kept {address}, though {err}"
+                step(f"Can't reach {address}", str(err), Mark.WARN)
+                note("Correct it, or press Enter to keep it.")
+                refused = address
+
+    @staticmethod
+    def _chosen_ci(cfg: Config, shared: list[Path]) -> None:
+        """A config file already says which CI system: ask nothing, only check it."""
+        if cfg.ci not in HOSTS:
+            step("CI", f"your config says {cfg.ci}, but ci-doctor reads {' or '.join(HOSTS)}", Mark.WARN)
+            return
+        if not sends_token_as_expected(cfg, shared):
+            _not_checked(cfg.ci, getattr(cfg, cfg.ci).base_url)
+            return
+        ok, said = _check(cfg)
+        step("CI", f"{HOSTS[cfg.ci].label}: {said}", Mark.DONE if ok else Mark.WARN)
 
     def _matchers(self) -> None:
         """`matchers add`'s list, into this repo's file; an empty pick keeps every official matcher."""
@@ -168,6 +247,25 @@ class InitCommand(Command):
         step("Matchers", NO_REGISTRY, Mark.WARN)
         note(COPY)
         return None
+
+
+def _not_checked(vendor: str, address: str) -> None:
+    step("CI", f"{HOSTS[vendor].label} at {redact(address)}, not checked", Mark.WARN)
+    note("This repo's config picks that server or the token to use. Check both before setting a token.")
+
+
+def _with(cfg: Config, vendor: str, address: str) -> Config:
+    block = getattr(cfg, vendor).model_copy(update={"base_url": address})
+    return cfg.model_copy(update={"ci": vendor, vendor: block})
+
+
+def _check(cfg: Config) -> tuple[bool, str]:
+    """The connection check, for an address nobody is asked about: a wrong one is only a warning."""
+    try:
+        with spinner("Checking the connection"):
+            return check_ci(cfg)
+    except WrongAddress as err:
+        return False, f"{redact(getattr(cfg, cfg.ci).base_url)}: {err}"
 
 
 def _index(cfg: MatchersConfig, location: str) -> Index:

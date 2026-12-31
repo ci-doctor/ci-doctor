@@ -51,12 +51,14 @@ ci_doctor/
   providers/
     registry.py     vendor name -> adapter / segmenter, imported on demand
     api_client.py   the HTTP client every provider calls its API through
+    hosts.py        the CI systems `init` offers, and where each one's API lives
     gitlab/         REST adapter + segmenter + reasons
     github/         REST adapter + segmenter + reasons
 tests/              synthetic-log builders (support.py) + unit and e2e tests
 docs/site/          Astro documentation site — see docs/site/GUIDELINES.md before editing
 assets/             logo, icons and favicons; the README uses them and the site serves them
 examples/           .gitlab-ci.yml + GitHub Actions workflows
+sandbox/            a shell on a cut-off Docker network, run by hand (see its README)
 ```
 
 | You are adding | It belongs in | Rule |
@@ -472,7 +474,7 @@ token read and a second version probe for nothing.
 2. Canonicalise section names to the tokens the `phases:` map already uses
    (`checkout`, `run`, `post`, …) so phase assignment needs no core change.
 3. One line in `providers/registry.py`'s `ADAPTERS`, and one in `SEGMENTERS` if it
-   is a CI. `make_ci_provider` / `make_scm_provider` sort out which ports the class
+   is a CI. A CI also gets an entry in `providers/hosts.py`, so `init` offers it. `make_ci_provider` / `make_scm_provider` sort out which ports the class
    implements; a CI with no git host simply posts no note.
 4. `SEGMENTERS` keys on `ci`, never on `scm` — log framing is whatever the *runner*
    printed, which is why one segmenter can serve several CI systems (Forgejo and

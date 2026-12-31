@@ -44,6 +44,7 @@ mise run test:matrix  # the suite on 3.11-3.14, like the CI matrix
 mise run cov          # the suite with coverage, against the floor CI enforces
 mise run lint         # ruff check + format (Python and markdown), then ty
 mise run check        # everything CI runs: test, lint, leaks
+mise run sandbox none # a shell with no internet, to try the air-gapped paths (needs Docker)
 mise run cleanup      # delete rebuildable junk: caches, build output, report.*
 ```
 
