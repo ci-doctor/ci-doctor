@@ -19,7 +19,7 @@ _REF = re.compile(rf"{_ALIAS.pattern}/{BARE_ID}")
 _OUTPUT_REF = re.compile(rf"{_REF.pattern}(\.{BARE_ID})?")
 
 
-def _alias(value: str) -> str:
+def alias(value: str) -> str:
     """Validate a registry alias.
 
     Args:
@@ -85,7 +85,7 @@ def _output_ref(value: str) -> str:
 class MatchersConfig(Strict):
     """Which registries to read matchers from, and what to load from them."""
 
-    registries: dict[Annotated[str, AfterValidator(_alias)], str] = Field(
+    registries: dict[Annotated[str, AfterValidator(alias)], str] = Field(
         default_factory=dict,
         description=(
             "Registry alias -> its folder (the one holding index.yaml): a path (relative to the "

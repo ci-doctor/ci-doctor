@@ -284,7 +284,7 @@ def diagnose_run(
 
 
 def analyze_run(
-    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None
+    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None, tell: Tell = _silent
 ) -> tuple[Run, CIProvider, list[JobResult]]:
     """Fetch a run from the provider and analyze its failed jobs.
 
@@ -293,13 +293,14 @@ def analyze_run(
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
         job_id: Restrict to a single job id, or None for all failed ones.
+        tell: Told each step as it starts or ends.
 
     Returns:
         A ``(run, provider, results)`` tuple. The provider is returned so the
         caller can post an MR note without reconnecting.
     """
-    run, provider, jobs = _fetch(run_id, cfg, job_id)
-    return run, provider, _analyze(jobs, cfg, matchers, run_jobs=run.jobs)
+    run, provider, jobs = _fetch(run_id, cfg, job_id, tell)
+    return run, provider, _analyze(jobs, cfg, matchers, run_jobs=run.jobs, tell=tell)
 
 
 def _each(
@@ -347,6 +348,7 @@ def _analyze(
     matchers: list[Spec],
     segmenter: LogSegmenter | None = None,
     run_jobs: Sequence[Job] = (),
+    tell: Tell = _silent,
 ) -> list[JobResult]:
     """Diagnose and explain every job, sharing one LLM client.
 
@@ -359,6 +361,7 @@ def _analyze(
         matchers: The evidence matchers, loaded from the configured registries.
         segmenter: Parser for the log format, or None to derive it per job.
         run_jobs: Every job in the run; none for a replayed log.
+        tell: Told when the model is asked.
 
     Returns:
         One result per job, in the order given.
@@ -367,6 +370,8 @@ def _analyze(
 
     plan = compile_plan(matchers, cfg.matchers.exclude)
     client = client_for_run(cfg)
+    if client is not None and jobs:
+        tell(f"Asking {cfg.llm.model} about {len(jobs)} job(s)")
     try:
         return _each(jobs, cfg, lambda job: process_job(job, cfg, plan, segmenter, client, run_jobs))
     finally:
@@ -374,13 +379,14 @@ def _analyze(
             client.close()
 
 
-def analyze_log(path: Path, cfg: Config, matchers: list[Spec]) -> list[JobResult]:
+def analyze_log(path: Path, cfg: Config, matchers: list[Spec], tell: Tell = _silent) -> list[JobResult]:
     """Analyze a captured job log offline.
 
     Args:
         path: The log file.
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
+        tell: Told when the model is asked.
 
     Returns:
         One result per job in the synthetic run — today always exactly one.
@@ -393,7 +399,7 @@ def analyze_log(path: Path, cfg: Config, matchers: list[Spec]) -> list[JobResult
     # The format comes from the log, not from `config.ci`: a replayed file has no
     # run metadata, so `ci` here is whatever the config defaults to.
     segmenter = segmenter_for_log(jobs[0].log or "", cfg.ci)
-    return _analyze(jobs, cfg, matchers, segmenter)
+    return _analyze(jobs, cfg, matchers, segmenter, tell=tell)
 
 
 def run_from_file(path: Path) -> Run:

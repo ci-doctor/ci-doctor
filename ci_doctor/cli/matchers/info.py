@@ -11,6 +11,7 @@ from typing_extensions import override
 from ci_doctor.cli._console.output.json_output import JsonFlag, emit
 from ci_doctor.cli._console.output.message import say
 from ci_doctor.cli._console.output.table import Cell, Row, table
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.matchers.models import Ref
@@ -48,7 +49,7 @@ class InfoCommand(Command):
     ) -> None:
         cfg = editable().matchers
         seen = Resolved(cache=Cache.open(cfg))
-        with session(cfg) as http:
+        with spinner("Reading the matcher registries"), session(cfg) as http:
             info = self._describe(check_ref(ref, cfg, http, seen), seen, http)
             if info["kind"] == "bundle":
                 info["matchers"] = list(via(cfg, [ref], http))

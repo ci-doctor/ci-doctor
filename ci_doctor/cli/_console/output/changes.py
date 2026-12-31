@@ -6,7 +6,7 @@ interactive flow.
 
 from ci_doctor.agent.harness.install import Outcome
 from ci_doctor.agent.harness.targets.base import Location, Target
-from ci_doctor.cli._console.output.message import done, say, skipped
+from ci_doctor.cli._console.output.message import done, say, skipped, warn
 from ci_doctor.cli._console.output.paths import short
 from ci_doctor.cli._console.tui import Mark, note, step
 from ci_doctor.errors import SetupError
@@ -44,7 +44,7 @@ def preview(agents: list[Target], location: Location) -> None:
         for path in agent.paths(location):
             say(f"  {short(path)}")
         if agent.requires:
-            say(f"  needs {agent.requires}", "yellow")
+            warn(f"  needs {agent.requires}")
         say(agent.snippet(location))
 
 
@@ -73,9 +73,9 @@ def show(outcomes: list[Outcome], location: Location) -> None:
             else:
                 done(f"  {change.action} {short(change.path)}")
         if outcome.target.requires:
-            say(f"  needs {outcome.target.requires}", "yellow")
+            warn(f"  needs {outcome.target.requires}")
         if any(c.action == "skipped" for c in outcome.changes):
-            say("  Add this by hand:", "yellow")
+            warn("  Add this by hand:")
             say(outcome.target.snippet(location))
     if unsafe:
         raise SetupError(f"{unsafe} file(s) were left as they were; add the config shown above by hand")

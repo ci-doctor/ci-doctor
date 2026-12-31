@@ -9,7 +9,7 @@ import pytest
 from rich.color import ColorSystem
 
 from ci_doctor import cli
-from ci_doctor.cli._console import terminal
+from ci_doctor.cli._console import logs, terminal
 from ci_doctor.cli._console.output import pager
 from ci_doctor.cli.analyze import AnalyzeCommand
 from ci_doctor.errors import SetupError
@@ -123,7 +123,7 @@ def test_the_log_level_comes_from_the_flag_then_the_env_then_info(monkeypatch, f
         monkeypatch.delenv("CI_DOCTOR_LOG_LEVEL", raising=False)
     else:
         monkeypatch.setenv("CI_DOCTOR_LOG_LEVEL", env)
-    terminal.configure_logging(flag)
+    logs.configure_logging(flag)
     assert logging.getLogger("ci_doctor").level == expected
 
 
@@ -360,7 +360,6 @@ def test_a_gitlab_repo_without_ci_set_is_told_so(monkeypatch, registry_config):
 def test_a_long_log_line_is_not_folded(monkeypatch, capsys):
     """A folded command or address can't be copied."""
     monkeypatch.setattr(terminal.LOG_CONSOLE, "width", 40)
-    monkeypatch.setattr(terminal.LOG_CONSOLE, "file", sys.stderr)
-    terminal.configure_logging("info", colour=False)
+    logs.configure_logging("info", colour=False)
     logging.getLogger("ci_doctor.cli").error("see " + "x" * 60 + " and more\nsecond [line]")
     assert capsys.readouterr().err == "ERROR    see " + "x" * 60 + " and more\n         second [line]\n"

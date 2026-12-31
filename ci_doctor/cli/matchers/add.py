@@ -7,7 +7,7 @@ import typer
 from typing_extensions import override
 
 from ci_doctor import __version__
-from ci_doctor.cli._console.output.message import done, say, skipped
+from ci_doctor.cli._console.output.message import done, skipped, warn
 from ci_doctor.cli._console.tui import (
     Cancelled,
     Mark,
@@ -113,13 +113,14 @@ class AddCommand(Command):
 
     @staticmethod
     def _add(refs: list[str]) -> None:
-        result = add(files(), refs)
+        with spinner("Reading the matcher registries"):
+            result = add(files(), refs)
         for left in result.skipped:
             skipped(f"{left.ref}: {left.why}")
         for ref in result.added:
             done(f"added {ref}")
         if result.note:
-            say(result.note, "yellow")
+            warn(result.note)
 
 
 def _short(ref: str) -> str:

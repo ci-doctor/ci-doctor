@@ -8,7 +8,8 @@ const cli = `ci-doctor [-f PATH]... analyze [OPTIONS] [TARGET]
 Global options (before the command, for every command):
   -f, --config PATH      Path to a .ci-doctor.yml. Repeatable — later files
                          override earlier ones.
-  --plain                Bare text for scripts: no tables, no colour, no pager.
+  --plain                Bare text for scripts: no tables, no colour,
+                         no marks, no pager.
   --no-color             Disable coloured output (also honours NO_COLOR).
   --log-level LEVEL      debug, info (the default), warning or error, on stderr.
                          CI_DOCTOR_LOG_LEVEL sets it without the flag.
@@ -39,7 +40,7 @@ const validateOut = `$ ci-doctor config --validate
 config ok: ci=gitlab, scm=gitlab, 23 matchers from 1 registries.`;
 
 const matchersUse = `ci-doctor matchers add [ALIAS/NAME...]    # append to matchers.include; none: pick bundles in a terminal
-ci-doctor matchers remove [ALIAS/NAME...] # drop entries from matchers.include; none: pick them in a terminal
+ci-doctor matchers remove [ALIAS/NAME...] # drop entries from matchers.include; none: pick them in a terminal; the last one brings the default back
 ci-doctor matchers list [--json]          # what include resolves to, and via which bundle
 ci-doctor matchers search TERM [--registry ALIAS] [--json]
 ci-doctor matchers suggest [PATH] [--json]  # the bundles a repo needs, from its file names; writes nothing
@@ -55,7 +56,7 @@ const matchersAuthor = `ci-doctor matchers verify [ROOT] [--only NAME[.OUTPUT]].
                           [--min-positive N] [--min-negative N] [--cross-fire] [--json FILE]
 ci-doctor matchers schema [--version N | --out DIR]  # a matcher file's JSON Schema; --out writes every version`;
 
-const registryUse = `ci-doctor registry add NAME=LOCATION...  # add or override, after fetching its index.yaml
+const registryUse = `ci-doctor registry add [NAME=LOCATION...]  # add or override, after fetching its index.yaml; none: asks in a terminal
 ci-doctor registry remove [NAME...]      # refused while include still uses it; none: pick in a terminal
 ci-doctor registry list [--json]
 ci-doctor registry ping [NAME...] [--json]  # reachability, latency, matcher and bundle count
@@ -362,6 +363,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         config, the matchers loaded, the blamed phase and the rule that settled it,
         how much evidence was kept, and how the report was written. No line ever
         contains log content, only names, counts and times.
+        In a terminal a mark such as <code>·</code> or <code>■</code> takes the place of
+        the level name; a pipe, a CI job and <code>--log-level debug</code> keep it.
     </p>
     <Code code={logs} lang="text" theme="github-dark" />
     <p>

@@ -4,14 +4,15 @@ Output only, through the rich console, so `--no-color` holds. A question collaps
 a `step` once answered (see `prompts`).
 """
 
-from collections.abc import Generator
+import sys
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from itertools import cycle
 
 from rich.live import Live
 from rich.text import Text
 
-from ci_doctor.cli._console.terminal import console
+from ci_doctor.cli._console.terminal import LOG_CONSOLE, console, watched
 from ci_doctor.cli._console.tui.theme import Mark, colour, glyph, spinner_frames
 
 
@@ -52,19 +53,42 @@ def outro(text: str) -> None:
 
 
 @contextmanager
-def spinner(text: str) -> Generator[None]:
-    """A spinning mark while the body runs; it leaves no line, so print the settled step after.
+def spinner(text: str) -> Generator[Callable[[str], None]]:
+    """A spinning mark while the body runs. It leaves no line, so print what came of it after.
+
+    On stderr, with the log lines above it, so stdout stays clean for a pipe. Nothing without a
+    person watching.
 
     Args:
-        text: What is happening, e.g. "Writing".
+        text: What is happening, e.g. "Reading the registry".
+
+    Yields:
+        Call it with a new text when the work moves on.
     """
+    now = text
+
+    def tell(text: str) -> None:
+        nonlocal now
+        now = text
+
+    if not watched(sys.stderr):
+        yield tell
+        return
     frames = cycle(spinner_frames())
 
     def render() -> Text:
-        return Text.assemble((next(frames), colour(Mark.ASK)), "  ", text)
+        return Text.assemble((next(frames), colour(Mark.ASK)), "  ", now)
 
-    with Live(get_renderable=render, console=console(), refresh_per_second=8, transient=True):
-        yield
+    # Not redirected: rich's stand-in for `sys.stderr` hides its encoding, and the log's marks turn ASCII.
+    with Live(
+        get_renderable=render,
+        console=LOG_CONSOLE,
+        refresh_per_second=8,
+        transient=True,
+        redirect_stdout=False,
+        redirect_stderr=False,
+    ):
+        yield tell
 
 
 def _mark(mark: Mark) -> Text:

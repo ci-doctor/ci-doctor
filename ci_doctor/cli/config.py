@@ -1,11 +1,14 @@
 """`ci-doctor config`."""
 
+import sys
 from typing import Annotated
 
 import typer
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.pager import page
+from ci_doctor.cli._console.terminal import watched
+from ci_doctor.cli._console.tui import spinner, step
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import config_files
 from ci_doctor.config.dump import as_yaml, diff_lines, schema_json
@@ -42,7 +45,9 @@ class ConfigCommand(Command):
         ] = False,
     ) -> None:
         if validate:
-            typer.echo(validate_setup(config_files()))
+            with spinner("Reading the matcher registries"):
+                summary = validate_setup(config_files())
+            step(summary) if watched(sys.stdout) else typer.echo(summary)
         elif schema:
             page(schema_json(), "json", force=less)
         elif diff:

@@ -121,6 +121,14 @@ def test_remove_drops_a_direct_ref(cfg):
     assert _block(cfg)["include"] == ["official/python_traceback"]
 
 
+def test_removing_the_last_entry_brings_the_default_back(cfg, fx_registry):
+    """An empty list would select nothing, and every other command would then refuse to run."""
+    _write(cfg, f"ci: gitlab\nmatchers:\n  registries: {{fx: {fx_registry}}}\n  include: [fx/pytest]\n")
+    code, out, _ = _run("matchers", "remove", "fx/pytest")
+    assert code == 0 and "That was the last entry in this file. What runs now: official/all." in out
+    assert "include" not in cfg.read_text() and "ci: gitlab" in cfg.read_text()
+
+
 def test_remove_of_a_bundle_only_ref_names_the_bundle(cfg):
     """Remove of a bundle only ref names the bundle."""
     _write(cfg, "matchers:\n  include: [official/python]\n")

@@ -6,6 +6,7 @@ import typer
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.config.schemas.matchers import MatchersConfig
@@ -38,7 +39,8 @@ class PullCommand(Command):
         wanted = MatchersConfig.model_validate(
             cfg.model_dump() | {"include": refs or cfg.include, "exclude": []}
         )
-        specs = load(wanted)
+        with spinner("Fetching matchers"):
+            specs = load(wanted)
         registries = len({spec.id.split("/", 1)[0] for spec in specs})
         done(
             f"cached {len(specs)} matchers from {registries} registr{'y' if registries == 1 else 'ies'} in {root_for(cfg)}"

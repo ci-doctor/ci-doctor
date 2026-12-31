@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.json_output import JsonFlag, emit
-from ci_doctor.cli._console.output.message import say
+from ci_doctor.cli._console.output.message import say, warn
 from ci_doctor.cli._console.output.table import Row, table
+from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
 from ci_doctor.service.matchers import included
@@ -33,13 +34,15 @@ class ListCommand(Command):
     @override
     def run(self, json_output: JsonFlag = False) -> None:
         cfg = editable().matchers
+        with spinner("Reading the matcher registries"):
+            rows = included(cfg)
         if json_output:
-            emit({"included": included(cfg), "excluded": cfg.exclude})
+            emit({"included": rows, "excluded": cfg.exclude})
             return
         if not cfg.include:
-            say("nothing included. Run `ci-doctor matchers add <registry>/<name>`.", "yellow")
+            warn("nothing included. Run `ci-doctor matchers add <registry>/<name>`.")
             return
-        table(self._Included, [self._Included(i.matcher, i.via, ", ".join(i.tags)) for i in included(cfg)])
+        table(self._Included, [self._Included(i.matcher, i.via, ", ".join(i.tags)) for i in rows])
         if cfg.exclude:
             say("excluded outputs:", "bold")
             for ref in cfg.exclude:

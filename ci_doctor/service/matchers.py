@@ -104,6 +104,19 @@ class AddResult:
     note: str | None = None
 
 
+@dataclass(frozen=True)
+class RemoveResult:
+    """What one `remove` did.
+
+    Attributes:
+        removed: The refs dropped from `matchers.include`, deduplicated, in the order given.
+        note: Set when nothing was left in this file: what runs now, by default or by another config.
+    """
+
+    removed: list[str]
+    note: str | None = None
+
+
 def search(cfg: MatchersConfig, term: str, registry: str | None = None) -> list[Hit]:
     """Find matchers and bundles by name, description or tag.
 
@@ -236,15 +249,17 @@ def add(files: ConfigFiles, refs: list[str]) -> AddResult:
     return AddResult(new, skipped, None if "include" in own else REPLACES_DEFAULT)
 
 
-def remove(files: ConfigFiles, refs: list[str]) -> list[str]:
-    """Drop entries from the target file's `matchers.include`.
+def remove(files: ConfigFiles, refs: list[str]) -> RemoveResult:
+    """Drop entries from the target file's `matchers.include`, and the list itself once it is empty.
+
+    An empty list would select no matcher at all, which every other command refuses.
 
     Args:
         files: The config read, and the file edited.
         refs: `alias/name` entries to drop.
 
     Returns:
-        The entries removed, deduplicated, in the order given.
+        What was removed, and what runs now when that was everything.
 
     Raises:
         SetupError: If a ref is not in the file's own include, naming the bundle
@@ -254,8 +269,13 @@ def remove(files: ConfigFiles, refs: list[str]) -> list[str]:
     current = list(files.read("matchers").get("include", []))
     if missing := [r for r in refs if r not in current]:
         raise _not_included(missing[0], cfg, current)
-    files.edit("matchers", lambda m: m.__setitem__("include", [r for r in current if r not in refs]))
-    return list(dict.fromkeys(refs))
+    kept, removed = [r for r in current if r not in refs], list(dict.fromkeys(refs))
+    if kept:
+        files.edit("matchers", lambda m: m.__setitem__("include", kept))
+        return RemoveResult(removed)
+    files.edit("matchers", lambda m: m.pop("include"))
+    runs = ", ".join(files.editable().matchers.include) or "nothing"
+    return RemoveResult(removed, f"That was the last entry in this file. What runs now: {runs}.")
 
 
 def _not_included(ref: str, cfg: MatchersConfig, include: list[str]) -> SetupError:

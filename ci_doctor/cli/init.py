@@ -24,12 +24,12 @@ from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable, files
 from ci_doctor.cli.agent.install import RESTART, InstallCommand
 from ci_doctor.cli.matchers.add import AddCommand
+from ci_doctor.cli.registry.add import AddCommand as AddRegistryCommand
 from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import (
     REPO_CONFIG,
-    anchor_registry,
     env_overlay,
     shared_paths,
     unconfirmed,
@@ -39,7 +39,7 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import Index
-from ci_doctor.matchers.registry.resolve import redact
+from ci_doctor.matchers.registry.resolve import reason, redact
 from ci_doctor.providers.git_origin import origin
 from ci_doctor.providers.hosts import HOSTS, base_url, likely
 from ci_doctor.service.matchers import check_registry, registry_owner, save_registry
@@ -219,23 +219,15 @@ class InitCommand(Command):
             SetupError: If the address can't be saved.
         """
         location = cfg.registries[OFFICIAL]
-        step("Matchers", f"can't read {redact(location)}: {_cause(str(err))}", Mark.WARN)
+        step("Matchers", f"can't read {redact(location)}: {reason(str(err), OFFICIAL)}", Mark.WARN)
         if path := registry_owner(files(), OFFICIAL):
             note(f"{path} sets that address. To change it for everyone using that file:")
             note(f"ci-doctor --write-to {path} registry add official=<folder or address>")
             return None
         note(OWN)
-        while answer := text("Your matcher registry (empty if you have none)", show=redact):
-            if redact(answer) != answer:
-                step("Leave the password or token out: the address is saved in a file", mark=Mark.WARN)
-                continue
-            try:
-                location = anchor_registry(os.path.expanduser(answer), Path.cwd())  # noqa: PTH111 - Path's raises on an unknown user
-                with spinner("Checking it"):
-                    index = check_registry(cfg, OFFICIAL, location, cached=True)
-            except (SetupError, OSError, ValueError) as bad:  # ValueError: urlsplit, on a malformed address
-                step("Can't read it", _cause(str(bad)), Mark.WARN)
-                continue
+        question = "Your matcher registry (empty if you have none)"
+        if found := AddRegistryCommand.ask_address(cfg, OFFICIAL, question, cached=True):
+            location, index = found
             step(f"Saved in {save_registry(files(), OFFICIAL, location)}")
             if editable().matchers.registries[OFFICIAL] != location:
                 step(
@@ -272,9 +264,3 @@ def _check(cfg: Config) -> tuple[bool, str]:
             return check_ci(cfg)
     except WrongAddress as err:
         return False, f"{redact(getattr(cfg, cfg.ci).base_url)}: {err}"
-
-
-def _cause(message: str) -> str:
-    """The error's first line, without the registry and address the line already names."""
-    first = message.splitlines()[0]
-    return first.split("): ", 1)[-1] if first.startswith(f"registry {OFFICIAL!r} (") else first

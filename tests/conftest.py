@@ -7,6 +7,7 @@ that would surface only in the one environment where it can't be debugged).
 
 import os
 import socket
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Never
@@ -107,6 +108,22 @@ def _wide_log_console(monkeypatch: pytest.MonkeyPatch) -> None:
     from ci_doctor.cli._console.terminal import LOG_CONSOLE
 
     monkeypatch.setattr(LOG_CONSOLE, "width", 10_000)
+
+
+@pytest.fixture
+def watching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A person watches stdout and stderr: our marks and the spinner are on.
+
+    Args:
+        monkeypatch: pytest fixture to replace `watched` in every module that uses it.
+    """
+    import ci_doctor.cli
+    from ci_doctor.cli._console import terminal
+
+    original = terminal.watched
+    for name, module in list(sys.modules.items()):
+        if name.startswith(ci_doctor.cli.__name__) and getattr(module, "watched", None) is original:
+            monkeypatch.setattr(module, "watched", lambda _stream: not terminal.plain())
 
 
 @pytest.fixture

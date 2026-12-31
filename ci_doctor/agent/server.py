@@ -268,7 +268,8 @@ def build(files: ConfigFiles) -> MCPServer:
 
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
         """
-        return Change(file=str(files.target()), changed=matchers.remove(files, refs))
+        result = matchers.remove(files, refs)
+        return Change(file=str(files.target()), changed=result.removed, note=result.note)
 
     @server.tool(title="Check ci-doctor setup", annotations=_READ_REMOTE)
     @_reported

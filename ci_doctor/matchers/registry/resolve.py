@@ -46,6 +46,12 @@ EMPTY_INCLUDE = (
 )
 
 
+def reason(error: str, alias: str) -> str:
+    """An error's first line, without the registry and address, for where those are shown already."""
+    first = error.partition("\n")[0]
+    return first.split("): ", 1)[-1] if first.startswith(f"registry {alias!r} (") else first
+
+
 def _fail(alias: str, location: str, cause: object) -> SetupError:
     """The one shape every loading error takes: registry, where, why — redacted.
 
