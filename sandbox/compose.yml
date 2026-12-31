@@ -1,0 +1,76 @@
+# Who is on which network. run.sh starts one shell and what it needs; README.md has the picture.
+name: ci-doctor-sandbox
+
+# --- networks: `internal` means Docker gives them no route out ---
+networks:
+  github: { internal: true }
+  gitlab: { internal: true }
+  none: { internal: true }
+  internet:   # only the proxies are on it
+
+volumes:
+  tls:   # the certificates to trust, from the registry to the shells
+
+x-shell: &shell
+  image: ci-doctor-sandbox   # built by `registry` below, which every shell needs
+  volumes: ["tls:/tls"]
+
+x-proxy: &proxy
+  image: ci-doctor-sandbox-proxy
+  build: proxy
+  healthcheck: { test: nc -z 127.0.0.1 3128, interval: 1s, retries: 20 }
+
+services:
+  # --- the shells: one per network, named after it ---
+  github:
+    <<: *shell
+    networks: [github]
+    depends_on:
+      registry: { condition: service_healthy }
+      github-proxy: { condition: service_healthy }
+    environment:
+      HTTPS_PROXY: http://github-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITHUB_TOKEN:   # from your own environment, if set
+  gitlab:
+    <<: *shell
+    networks: [gitlab]
+    depends_on:
+      registry: { condition: service_healthy }
+      gitlab-proxy: { condition: service_healthy }
+    environment:
+      HTTPS_PROXY: http://gitlab-proxy:3128
+      NO_PROXY: registry.internal
+      CI_DOCTOR_GITLAB_TOKEN:
+  none:
+    <<: *shell
+    networks: [none]
+    depends_on:
+      registry: { condition: service_healthy }
+
+  # --- the proxies: the only containers with internet, each with its own allowlist ---
+  github-proxy:
+    <<: *proxy
+    networks: [github, internet]
+    volumes: ["./proxy/allow/github:/etc/squid/allow/active:ro"]
+  gitlab-proxy:
+    <<: *proxy
+    networks: [gitlab, internet]
+    volumes: ["./proxy/allow/gitlab:/etc/squid/allow/active:ro"]
+
+  # --- the internal registry: on every network, as registry.internal ---
+  registry:
+    <<: *shell
+    build: { context: .., dockerfile: sandbox/shell/Dockerfile }
+    command: /opt/registry/start.sh
+    networks:
+      github: { aliases: [registry.internal] }
+      gitlab: { aliases: [registry.internal] }
+      none: { aliases: [registry.internal] }
+    healthcheck:
+      # The body, not curl's exit code, for git: Python's server ends TLS abruptly, which only curl minds.
+      test: >-
+        curl -sfo /dev/null https://registry.internal/index.yaml &&
+        curl -s "https://registry.internal:8443/matchers/info/refs?service=git-upload-pack" | grep -aq refs/heads/main
+      interval: 1s
+      retries: 20
