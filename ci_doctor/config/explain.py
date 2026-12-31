@@ -94,6 +94,6 @@ def _shown(value: object) -> str:
     if value is None:
         return "empty"
     if isinstance(value, (dict, list)):
-        return "a mapping" if isinstance(value, dict) else "a list"
+        return _KINDS["dict" if isinstance(value, dict) else "list"]
     text = repr(value)
     return text if len(text) <= _SHOWN_CHARS else f"{text[:_SHOWN_CHARS]}…"

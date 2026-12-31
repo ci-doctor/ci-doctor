@@ -6,6 +6,7 @@ Adding a version to one and not the others is silent: the classifier promises 3.
 nothing tests it, and the first user on 3.15 finds out. This pins them together.
 """
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -32,8 +33,14 @@ def _ci_jobs() -> dict:
 
 
 def _ci_matrix_versions() -> list[str]:
-    """The versions the `test` job in ci.yml actually runs."""
-    return list(_ci_jobs()["test"]["strategy"]["matrix"]["python-version"])
+    """The versions the `test` job in ci.yml runs, unless the code was tested already."""
+    return _ci_matrix_choices()[1]
+
+
+def _ci_matrix_choices() -> list[list[str]]:
+    """What the `test` job runs on code that was tested already, and on any other."""
+    choice = _ci_jobs()["test"]["strategy"]["matrix"]["python-version"]
+    return [json.loads(versions) for versions in re.findall(r"'(\[.*?\])'", choice)]
 
 
 def _mise_task_versions() -> list[str]:
@@ -48,6 +55,14 @@ def _mise_task_versions() -> list[str]:
 def test_ci_matrix_matches_the_classifiers():
     """A version claimed on PyPI is a version CI has to prove."""
     assert _ci_matrix_versions() == _classifier_versions()
+
+
+def test_the_short_run_is_the_leg_sonar_reads():
+    """A version dropped from the full list only would first break on master, and stop releases."""
+    short, full = _ci_matrix_choices()
+    assert short == full[:1]
+    upload = next(s for s in _ci_jobs()["test"]["steps"] if s.get("with", {}).get("name") == "coverage-xml")
+    assert f"matrix.python-version == '{short[0]}'" in upload["if"]
 
 
 def test_mise_task_matches_the_ci_matrix():

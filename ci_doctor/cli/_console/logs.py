@@ -41,7 +41,11 @@ class _LogHandler(RichHandler):
 
     @staticmethod
     def _mark(level: int) -> Text:
-        mark = Mark.ERROR if level >= logging.ERROR else Mark.WARN if level >= logging.WARNING else Mark.MINOR
+        mark = Mark.MINOR
+        if level >= logging.ERROR:
+            mark = Mark.ERROR
+        elif level >= logging.WARNING:
+            mark = Mark.WARN
         return Text.assemble((glyph(mark, sys.stderr), colour(mark)), "  ")
 
 

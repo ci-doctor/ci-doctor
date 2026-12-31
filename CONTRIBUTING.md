@@ -93,8 +93,8 @@ There is no coverage tab like GitLab's, so the run page carries it instead:
 | Type and lint errors | The `lint` job's log. |
 
 History and trends live in **SonarQube Cloud**: the `sonar` check on every PR links to
-the analysis — coverage of new code, duplications, code smells. It is informational; the
-coverage floor in `pyproject.toml` is what gates.
+the analysis — coverage of new code, duplications, code smells. A failed quality gate fails
+the check. The coverage floor in `pyproject.toml` fails `test`.
 
 ## 3. Branches
 

@@ -200,7 +200,8 @@ jobs:
         shell: bash   # adds pipefail: with an empty plan, the steps below would close both PRs
         run: uv run --locked python scripts/release_plan.py | tee -a "$GITHUB_OUTPUT"
 
-      # Its own token, not GITHUB_TOKEN: CI runs on the PRs without someone approving each run.
+      # Its own token, not GITHUB_TOKEN: with that one, someone has to approve each run, and the
+      # required checks have to report, even if only as skipped.
       - uses: actions/create-github-app-token@v3
         id: app
         with:

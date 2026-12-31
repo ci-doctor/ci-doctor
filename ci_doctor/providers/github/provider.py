@@ -426,7 +426,7 @@ class GitHubProvider(CIProvider, SCMProvider):
 # ponytail: a user step named `Post …` is dropped too, the counts differ and the API verdicts go
 # unused (the log alone decides); match API names to log headers if that turns up in practice.
 _NOT_LOGGED_AS_STEP = re.compile(
-    r"^(Set up job|Complete job|Initialize containers|Stop containers|Build \S+@\S+|(Pre|Post) .+)$"
+    r"^(Set up job|Complete job|Initialize containers|Stop containers|Build [^\s@]+@\S+|(Pre|Post) .+)$"
 )
 
 

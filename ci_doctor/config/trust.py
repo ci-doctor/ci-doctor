@@ -95,14 +95,7 @@ def _llm(cfg: Config, mine: dict, shipped: dict) -> Iterator[tuple[Path, Any, st
     if not (llm.enabled and llm.model):
         return
     yield ("llm", "api_key_env"), llm.api_key_env, f"reads your LLM key from {_quoted(llm.api_key_env)}"
-    effective, block = cfg.model_dump(), llm.provider_settings
-    unused = [name for name in ("azure", "gcp") if block is None or getattr(llm, name) is not block]
-    moved = {
-        path: value
-        for path in _MODEL_SERVER
-        if path[1] not in unused and (value := _at(effective, path)) != _at(mine, path)
-        if path[1] != "model" or value.startswith("projects/")
-    }
+    moved = _moved(cfg, mine)
     remote, public = origin()[0], "https://api.openai.com"
     if remote in [host.public for host in HOSTS.values()]:  # anyone can have a project there
         remote = None
@@ -119,6 +112,18 @@ def _llm(cfg: Config, mine: dict, shipped: dict) -> Iterator[tuple[Path, Any, st
         else:
             sets = f"sets {'.'.join(path)} to {_quoted(value)}" if value else f"clears {'.'.join(path)}"
             yield path, value, f"{sets}, which decides who gets your logs"
+
+
+def _moved(cfg: Config, mine: dict) -> dict[Path, Any]:
+    """What the repo's files change about the model's server, minus the settings of a cloud nothing uses."""
+    effective, block = cfg.model_dump(), cfg.llm.provider_settings
+    unused = [name for name in ("azure", "gcp") if block is None or getattr(cfg.llm, name) is not block]
+    return {
+        path: value
+        for path in _MODEL_SERVER
+        if path[1] not in unused and (value := _at(effective, path)) != _at(mine, path)
+        if path[1] != "model" or value.startswith("projects/")
+    }
 
 
 def _expected(address: str, expected: list[str], public: str, local: Collection[str] = ()) -> bool:

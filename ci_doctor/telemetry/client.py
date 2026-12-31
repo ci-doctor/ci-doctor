@@ -16,6 +16,7 @@ HOST = "https://telemetry.cidoc.dev"
 #: The endpoint swaps in the real project token, which exists only there.
 PLACEHOLDER_TOKEN = "phc_ci_doctor"  # noqa: S105 - not a secret: the endpoint holds the real one
 
+_MODEL = "$mcp_llm_model"
 EVENTS = frozenset({"$mcp_initialize", "$mcp_tools_list", "$mcp_tool_call", "brief"})
 PROPERTIES = frozenset(
     {
@@ -31,7 +32,7 @@ PROPERTIES = frozenset(
         "$mcp_protocol_version",
         "$mcp_client_name",
         "$mcp_client_version",
-        "$mcp_llm_model",
+        _MODEL,
         "$mcp_llm_model_source",
         "$mcp_tool_name",
         "$mcp_listed_tool_names",
@@ -172,8 +173,8 @@ def scrub(event: dict, install_id: str | None = None) -> dict | None:
     for key in ("$mcp_client_name", "$mcp_client_version"):
         if key in props and not (isinstance(props[key], str) and _WORD.fullmatch(props[key])):
             props[key] = "other"
-    if "$mcp_llm_model" in props:
-        props["$mcp_llm_model"] = _model(props["$mcp_llm_model"])
+    if _MODEL in props:
+        props[_MODEL] = _model(props[_MODEL])
     who = {"distinct_id": install_id} if install_id else {}
     return {**event, **who, "properties": props}
 
