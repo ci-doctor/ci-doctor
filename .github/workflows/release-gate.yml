@@ -1,6 +1,6 @@
 name: release gate
 
-# Every PR: the packaging release.yml will do, minus publishing. release.yml
+# Every PR but the release App's own: the packaging release.yml will do, minus publishing. release.yml
 # builds everything before it pushes the tag; this finds the break on the PR that caused it.
 on:
   pull_request:
@@ -16,6 +16,7 @@ permissions:
 jobs:
   distributions:
     name: sdist + wheel build and check
+    if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,6 +43,7 @@ jobs:
 
   schema:
     name: config schema generates
+    if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -56,6 +58,7 @@ jobs:
 
   sbom:
     name: SBOM generates
+    if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

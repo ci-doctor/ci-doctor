@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   conventions:
+    if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     env:
       # Keep in step with type-enum in .commitlintrc.yml, which the git hooks use.

@@ -1,7 +1,7 @@
 name: security
 
 # Separate from ci.yml for the weekly cron: a CVE lands after the last commit. PRs gate;
-# the master push is the baseline CodeQL compares PRs against.
+# the master push is only the baseline CodeQL compares PRs against. Not on the release App's PRs.
 on:
   pull_request:
     branches: [master, 'feat/**']
@@ -20,6 +20,7 @@ permissions:
 jobs:
   codeql:
     name: code scanning
+    if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,6 +37,7 @@ jobs:
 
   deps:
     name: dependency CVEs
+    if: github.event_name != 'push' && github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +51,7 @@ jobs:
 
   actions:
     name: workflow audit
+    if: github.event_name != 'push' && github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

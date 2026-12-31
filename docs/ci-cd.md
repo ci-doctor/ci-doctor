@@ -43,17 +43,19 @@ version never needs a ruleset edit. A new job must be added to its `needs`, or n
 requires it.
 
 It also runs on every push to `master`. "Branch must be up to date" is off, so what lands
-can differ from what the PR tested; the push run checks the result and is the baseline
-Sonar compares PRs against. Each master commit runs to the end; on a PR, a new commit cancels
+can differ from what the PR tested, and then everything runs again on the result. When it is
+the very same code (`scope` compares the two), only one `test` leg and `sonar` run: Sonar compares
+PRs against `master`, so it needs that baseline. Each master commit runs to the end; on a PR, a new commit cancels
 the older run.
 
 | Job | Does | Notes |
 |---|---|---|
+| `scope` | On `master`: did this exact code pass on its PR? | Any doubt or API error means no, and everything runs. |
 | `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
 | `lint` | `ruff check` (incl. `S`), `ruff format --check`, markdown formatting, `ty` | `ty` runs over `ci_doctor` only: a type error in the shipped package is what reaches a user. |
 | `docs` | `npm run build` of the site | Build only. Publishing is `docs.yml`, so a PR cannot touch what is live. |
 | `leaks` | `gitleaks` over the PR's whole history | `fetch-depth: 0` — a secret added and then removed is still a leak. |
-| `sonar` | SonarQube Cloud analysis via `sonarqube-scan-action`, with the coverage from `test`; configured by `sonar-project.properties` | Skipped on fork PRs, which get no secrets; `all-green` counts a skip as a pass. Dependabot PRs read `SONAR_TOKEN` from the Dependabot secrets. Its quality gate is informational for now. |
+| `sonar` | SonarQube Cloud analysis via `sonarqube-scan-action`, with the coverage from `test`; configured by `sonar-project.properties` | Skipped on fork PRs, which get no secrets; `all-green` counts a skip as a pass. Dependabot PRs read `SONAR_TOKEN` from the Dependabot secrets. On a PR a failed quality gate fails the job; on `master` it doesn't, or it would hold up releases. |
 | `all-green` | Fails unless every job above succeeded or was skipped | `if: always()`, so a failed or cancelled job turns it red instead of leaving it pending. |
 
 ## `conventions.yml`
@@ -74,8 +76,8 @@ Separate from `ci.yml` for one reason: **the weekly cron**. A CVE is published
 after your last commit, so without a schedule it would surface only on whatever
 PR happens next — which for a small team can be weeks.
 
-It runs on PRs (where it matters) and on pushes to `master` (the baseline CodeQL compares
-a PR against), not on branch pushes: a branch with a PR is covered by the PR run. It is
+It runs on PRs (where it matters) and, for `codeql` alone, on pushes to `master` (the baseline it
+compares a PR against), not on branch pushes: a branch with a PR is covered by the PR run. It is
 not a required check — a CVE published today should not block an unrelated PR.
 
 | Job | Does |
@@ -94,7 +96,7 @@ were the day they were added.
 
 ## `release-gate.yml`
 
-Every PR: the packaging `release.yml` will do, minus publishing.
+Every PR but the release App's: the packaging `release.yml` will do, minus publishing.
 
 | Job | Does |
 |---|---|
@@ -128,8 +130,12 @@ candidate either: fix it on `master` and set the next candidate's version by han
 change landed just before the merge) gets a corrected PR instead. Both release PRs edit the
 version line, so once a newer candidate is merged, an old promote PR conflicts until the bot updates it.
 
+**No checks on the two release PRs.** They change only the version, and the bot rewrites them after
+every merge. Their jobs are skipped, which the ruleset counts as passed. Once one is merged, `ci` runs in
+full on that commit, before anything is published.
+
 **The release App.** `v*` tags are behind a ruleset, so tags are pushed as the `ci-doctor-release`
-GitHub App. It also opens the PRs: CI would not start by itself on PRs opened with `GITHUB_TOKEN`.
+GitHub App. It also opens the PRs: `GITHUB_TOKEN` starts no workflows, so the required checks would never report.
 It needs *contents* and *pull requests*, read and write.
 
 **The trigger.** `ci.yml` starts this workflow, instead of `workflow_run` watching for `ci` to
@@ -161,7 +167,8 @@ Set in the repository settings, not in a file.
   `CODEOWNERS`), an approval of the latest push, stale approvals dismissed, review threads
   resolved, squash-merge only;
 - required checks: `all-green`, `conventions`, `sdist + wheel build and check`,
-  `config schema generates`, `SBOM generates`; branches need not be up to date;
+  `config schema generates`, `SBOM generates`; branches need not be up to date. Sonar's own check is not
+  one of them: it never reports on a PR that skips the scan, and `all-green` covers it;
 - bypass: repository admins only
   (on pull requests — merging a red PR in an emergency, never a direct push).
 

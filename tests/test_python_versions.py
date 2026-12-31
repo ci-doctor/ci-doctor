@@ -6,6 +6,7 @@ Adding a version to one and not the others is silent: the classifier promises 3.
 nothing tests it, and the first user on 3.15 finds out. This pins them together.
 """
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -32,8 +33,9 @@ def _ci_jobs() -> dict:
 
 
 def _ci_matrix_versions() -> list[str]:
-    """The versions the `test` job in ci.yml actually runs."""
-    return list(_ci_jobs()["test"]["strategy"]["matrix"]["python-version"])
+    """The versions the `test` job in ci.yml runs, unless the code was tested already."""
+    choice = _ci_jobs()["test"]["strategy"]["matrix"]["python-version"]
+    return json.loads(re.findall(r"'(\[.*?\])'", choice)[-1])
 
 
 def _mise_task_versions() -> list[str]:

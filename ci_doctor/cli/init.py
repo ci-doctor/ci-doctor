@@ -121,9 +121,7 @@ class InitCommand(Command):
             address = public
             ok, said = _check(_with(cfg, vendor, address))
         else:
-            known = remote and remote not in [host.public for host in HOSTS.values()]
-            start = f"https://{remote}" if known else f"https://{HOSTS[vendor].public}"
-            address, ok, said = self._address(cfg, vendor, configured if configured != public else start)
+            address, ok, said = self._address(cfg, vendor, _offered(vendor, configured, remote))
         # Teammates use the same CI, so it goes in the repo's file.
         target = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
         try:
@@ -239,6 +237,14 @@ class InitCommand(Command):
         step("Matchers", NO_REGISTRY, Mark.WARN)
         note(COPY)
         return None
+
+
+def _offered(vendor: str, configured: str, remote: str | None) -> str:
+    """The address to start from: the configured one, else the git remote's, else the public one."""
+    if configured != base_url(vendor, HOSTS[vendor].public):
+        return configured
+    known = remote and remote not in [host.public for host in HOSTS.values()]
+    return f"https://{remote if known else HOSTS[vendor].public}"
 
 
 def _not_checked(asked: str) -> None:

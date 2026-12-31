@@ -89,21 +89,11 @@ class GitTransport(Transport):
             SetupError: If the repository, ref or file isn't there, or is over a cap.
         """
         url = urlsplit(location.removeprefix("git+"))
-        path, _, ref = url.path.partition("@")
         try:
             with _LOCK:
-                commit, files = _SNAPSHOTS.get(location, ("", {}))
-                if rel == INDEX or not commit:
-                    git = _connect(url.netloc, client.timeout.read)
-                    head = _resolve(git, path, ref)
-                    if head != commit:
-                        _SNAPSHOTS.pop(location, None)
-                    if since is not None and since.etag == head:
-                        return Fetched(None, since)
-                    if head != commit:
-                        files = _download(git, path, head, url.fragment.removeprefix("subdirectory="))
-                        _SNAPSHOTS[location] = head, files
-                        commit = head
+                snapshot = _SNAPSHOTS.get(location)
+                if rel == INDEX or snapshot is None:
+                    snapshot = _refresh(location, client.timeout.read, since.etag if since else None)
         except SetupError:
             raise
         except (NotGitRepository, HTTPUnauthorized):
@@ -115,11 +105,41 @@ class GitTransport(Transport):
             if isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError):
                 raise Unreachable.after(outage(cause, url.hostname or url.netloc)) from None
             raise SetupError(f"git: {str(err) or type(err).__name__}") from None
+        if snapshot is None:
+            return Fetched(None, since or Validators())
+        commit, files = snapshot
         if rel not in files:
             raise SetupError(f"{rel} is not in the repository at {commit[:12]}")
         if len(files[rel]) > cap:
             raise SetupError(f"{rel} is over the {cap}-byte cap")
         return Fetched(files[rel], Validators(etag=commit))
+
+
+def _refresh(location: str, timeout: float | None, cached: str | None) -> tuple[str, dict[str, bytes]] | None:
+    """Ask where the ref points now, and download that commit unless it is here already.
+
+    Args:
+        location: The repository, ref and folder.
+        timeout: Seconds to wait on each connect and read.
+        cached: The commit the caller's own copy came from.
+
+    Returns:
+        The commit and its files, or None if it is the `cached` one.
+    """
+    url = urlsplit(location.removeprefix("git+"))
+    path, _, ref = url.path.partition("@")
+    git = _connect(url.netloc, timeout)
+    head = _resolve(git, path, ref)
+    snapshot = _SNAPSHOTS.get(location)
+    if snapshot and snapshot[0] != head:
+        snapshot = None
+        del _SNAPSHOTS[location]
+    if head == cached:
+        return None
+    if snapshot is None:
+        snapshot = head, _download(git, path, head, url.fragment.removeprefix("subdirectory="))
+        _SNAPSHOTS[location] = snapshot
+    return snapshot
 
 
 def _connect(host: str, timeout: float | None) -> HttpGitClient:
