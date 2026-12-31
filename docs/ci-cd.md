@@ -43,14 +43,14 @@ version never needs a ruleset edit. A new job must be added to its `needs`, or n
 requires it.
 
 It also runs on every push to `master`. "Branch must be up to date" is off, so what lands
-can differ from what the PR tested, and then everything runs again on the result. When it is
-the very same code (`scope` compares the two), only one `test` leg and `sonar` run: Sonar compares
-PRs against `master`, so it needs that baseline. Each master commit runs to the end; on a PR, a new commit cancels
-the older run.
+can differ from what the PR tested, and then everything runs again on the result. When the
+PR was green and up to date with `master`, it is the same code (`scope` finds out), and only
+one `test` leg and `sonar` run: Sonar compares PRs against `master`, so it needs that
+baseline. Each master commit runs to the end; on a PR, a new commit cancels the older run.
 
 | Job | Does | Notes |
 |---|---|---|
-| `scope` | On `master`: did this exact code pass on its PR? | Any doubt or API error means no, and everything runs. |
+| `scope` | On `master`: was the PR green and up to date when it was merged? | Any doubt or API error means no, and everything runs. |
 | `test` | `pytest --cov` on Python 3.11–3.14, on Linux (x86 and Arm) and Windows | `fail-fast: false` — *which* versions break is the useful answer. Coverage lands on the run summary page; the 3.11 leg also uploads `coverage.xml` for Sonar. |
 | `lint` | `ruff check` (incl. `S`), `ruff format --check`, markdown formatting, `ty` | `ty` runs over `ci_doctor` only: a type error in the shipped package is what reaches a user. |
 | `docs` | `npm run build` of the site | Build only. Publishing is `docs.yml`, so a PR cannot touch what is live. |
@@ -135,7 +135,7 @@ every merge. Their jobs are skipped, which the ruleset counts as passed. Once on
 full on that commit, before anything is published.
 
 **The release App.** `v*` tags are behind a ruleset, so tags are pushed as the `ci-doctor-release`
-GitHub App. It also opens the PRs: `GITHUB_TOKEN` starts no workflows, so the required checks would never report.
+GitHub App. It also opens the PRs: on PRs opened with `GITHUB_TOKEN`, someone has to approve each run.
 It needs *contents* and *pull requests*, read and write.
 
 **The trigger.** `ci.yml` starts this workflow, instead of `workflow_run` watching for `ci` to
@@ -197,10 +197,12 @@ authenticates over OIDC against a publisher configured for this repo and workflo
 Put it where it is cheapest to catch, not where it is easiest to write:
 
 - **Fast, and catches a mistake a contributor makes often** → `ci.yml`, and add the job to
-  `all-green`'s `needs`.
+  `all-green`'s `needs`. Give it `needs: scope` and the same `if` as `lint`, or it runs twice.
 - **Security posture, and worth re-running against unchanged code** → `security.yml`,
   so the cron picks it up.
 - **Packaging, and only matters at release time** → `release-gate.yml`, and add its name to
   the ruleset's required checks.
 - **Produces an artifact users consume** → `release.yml`, built before the tag push, and
   added to the Release assets so it is versioned with everything else.
+
+In a PR workflow other than `ci.yml`, give the job the `if` that skips the release App's PRs.

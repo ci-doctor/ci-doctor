@@ -94,7 +94,7 @@ There is no coverage tab like GitLab's, so the run page carries it instead:
 
 History and trends live in **SonarQube Cloud**: the `sonar` check on every PR links to
 the analysis — coverage of new code, duplications, code smells. A failed quality gate fails
-the check, and so does falling under the coverage floor in `pyproject.toml`.
+the check. The coverage floor in `pyproject.toml` fails `test`.
 
 ## 3. Branches
 

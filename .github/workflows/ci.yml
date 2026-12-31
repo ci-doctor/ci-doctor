@@ -9,7 +9,7 @@ on:
   push:
     branches: [master]
 
-# A new commit on a PR replaces the running check. Each master commit keeps its own full run.
+# A new commit on a PR replaces the running check. Each master commit keeps its own run.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
@@ -18,7 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  # Is this master commit exactly the code a PR passed with? Any doubt or error means no.
+  # Was the PR behind this master commit up to date when it was merged, and green? Then this exact
+  # code has passed. Any doubt or error means no.
   scope:
     if: github.event.pull_request.user.login != 'ci-doctor-release[bot]'
     runs-on: ubuntu-latest
@@ -33,16 +34,16 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
           # Nothing ran on the release App's PRs, so their merge is never "tested".
           PR_HEAD: >-
             map(select(.merge_commit_sha == env.GITHUB_SHA and .user.login != "ci-doctor-release[bot]"))
             | .[0].head.sha // empty
         run: |
-          api="repos/$GITHUB_REPOSITORY/commits"
-          if head=$(gh api "$api/$GITHUB_SHA/pulls" --jq "$PR_HEAD") && [[ -n "$head" ]] &&
-            merged=$(gh api "$api/$GITHUB_SHA" --jq .commit.tree.sha) &&
-            tested=$(gh api "$api/$head" --jq .commit.tree.sha) && [[ "$merged" == "$tested" ]] &&
-            verdict=$(gh api "$api/$head/check-runs?check_name=all-green" --jq '.check_runs[0].conclusion') &&
+          api="repos/$GITHUB_REPOSITORY"
+          if head=$(gh api "$api/commits/$GITHUB_SHA/pulls" --jq "$PR_HEAD") && [[ -n "$head" ]] &&
+            behind=$(gh api "$api/compare/$BEFORE...$head" --jq .behind_by) && [[ "$behind" == 0 ]] &&
+            verdict=$(gh api "$api/commits/$head/check-runs?check_name=all-green" --jq '.check_runs[0].conclusion') &&
             [[ "$verdict" == success ]]
           then
             echo "The same code passed as $head."
@@ -60,9 +61,9 @@ jobs:
       matrix:
         # No macOS for now: GitHub is short of Macs, and waiting for one held up every merge.
         # Already tested code runs the one leg whose coverage Sonar reads.
-        os: ${{ fromJSON(needs.scope.outputs.tested && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]') }}
+        os: ${{ fromJSON(needs.scope.outputs.tested == 'true' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]') }}
         # Kept in step with the pyproject classifiers by tests/test_python_versions.py.
-        python-version: ${{ fromJSON(needs.scope.outputs.tested && '["3.11"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
+        python-version: ${{ fromJSON(needs.scope.outputs.tested == 'true' && '["3.11"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
     defaults:
       run:
         shell: bash   # Git Bash on Windows, so every step reads the same
@@ -98,7 +99,7 @@ jobs:
 
   lint:
     needs: scope
-    if: ${{ !needs.scope.outputs.tested }}
+    if: ${{ needs.scope.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -121,7 +122,7 @@ jobs:
 
   docs:
     needs: scope
-    if: ${{ !needs.scope.outputs.tested }}
+    if: ${{ needs.scope.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -141,7 +142,7 @@ jobs:
 
   leaks:
     needs: scope
-    if: ${{ !needs.scope.outputs.tested }}
+    if: ${{ needs.scope.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -160,7 +161,7 @@ jobs:
   # MATCHERS_REF names a registry branch while a migration PR there is in review.
   contract:
     needs: scope
-    if: ${{ !needs.scope.outputs.tested }}
+    if: ${{ needs.scope.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
     env:
       MATCHERS_REF: main
