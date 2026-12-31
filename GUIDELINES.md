@@ -634,8 +634,6 @@ A merge to `master` publishes nothing. When it passes CI, `release.yml` opens or
   a commit next to `master`, not on it.
 - **Found a bug in a candidate?** Merge the fix, then the next candidate's PR. The promote PR
   moves to the new one.
-- **The promote PR appears once `test-macos` passed on the candidate.** When GitHub had no Mac,
-  re-run that job on the candidate's commit.
 
 The full pipeline map is [docs/ci-cd.md](docs/ci-cd.md).
 
