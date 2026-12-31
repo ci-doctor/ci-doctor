@@ -114,8 +114,8 @@ same: a commit that is not on `master`, or didn't pass, is refused.
 
 1. **`publish`.** `scripts/release_plan.py` reads the version in `pyproject.toml`. If it has no
    GitHub Release yet, a release PR was just merged, so it is published: build → tag → PyPI →
-   GitHub Release. Stable also gets the schemas, the SBOM and provenance, and is built from its
-   candidate's tag.
+   GitHub Release, with the schemas, the SBOM and provenance. Candidates run the same steps.
+   Only stable is built from its candidate's tag, with a commit for the version, and deploys the docs.
 2. **`docs`**, after a stable release only.
 3. **`pull-requests`** refreshes the two release PRs from the tip of `master`.
 
@@ -140,8 +140,10 @@ publishes, that trades a few seconds for a wider supply chain.
 ## `docs.yml`
 
 Builds `docs/site` from a release tag and deploys it to GitHub Pages. `release.yml` calls it after a
-stable release, so the site always describes what `pip install` gives you. `workflow_dispatch`
-redeploys the latest stable release.
+stable release, so the site describes what `pip install` gives you. `workflow_dispatch`
+redeploys the latest stable release, or the tag you give it: use that when a candidate changes
+something people must be able to read before stable, such as the telemetry page. The site then
+describes that candidate until the next stable release.
 
 ---
 
@@ -157,8 +159,8 @@ Set in the repository settings, not in a file.
   resolved, squash-merge only;
 - required checks: `all-green`, `conventions`, `sdist + wheel build and check`,
   `config schema generates`, `SBOM generates`; branches need not be up to date;
-- bypass: the `ci-doctor-release` App (always) and repository admins
-  (on pull requests only — merging a red PR in an emergency, never a direct push).
+- bypass: repository admins only
+  (on pull requests — merging a red PR in an emergency, never a direct push).
 
 **`release tags`** (`refs/tags/v*`): only the release App can create, move or delete a
 release tag. A tag is what every PyPI release points at.

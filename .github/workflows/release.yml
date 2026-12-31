@@ -95,12 +95,11 @@ jobs:
       # Editors and matcher files resolve the schemas through /releases/latest/download/.
       # The SBOM lists runtime deps only: what a user installs.
       - name: Generate the schemas and the SBOM
-        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
+        if: steps.plan.outputs.publish
         run: |
           uv run --locked ci-doctor config --schema > ci-doctor.schema.json
           uv run --locked ci-doctor matchers schema --out schemas
-          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
-          uvx --from cyclonedx-bom cyclonedx-py requirements requirements.txt -o ci-doctor.sbom.json
+          uv export --quiet --frozen --no-dev --no-emit-project --format cyclonedx1.5 -o ci-doctor.sbom.json
 
       # v* tags are behind a ruleset; this App is the one actor allowed through.
       - uses: actions/create-github-app-token@v3
@@ -127,7 +126,7 @@ jobs:
           git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v$VERSION"
 
       - uses: actions/attest-build-provenance@v4
-        if: steps.plan.outputs.publish && steps.plan.outputs.kind == 'stable'
+        if: steps.plan.outputs.publish
         with:
           subject-path: dist/*
 
@@ -150,13 +149,11 @@ jobs:
           if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
             gh release delete "v$VERSION" --yes   # the tag stays
           fi
-          if [[ "$KIND" == rc ]]; then
-            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --prerelease
-          else
-            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest \
-              ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
-            echo "docs=v$VERSION" >> "$GITHUB_OUTPUT"
-          fi
+          mark=--latest
+          [[ "$KIND" == stable ]] || mark=--prerelease
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$mark" \
+            ci-doctor.schema.json schemas/matcher-v*.schema.json ci-doctor.sbom.json
+          [[ "$KIND" != stable ]] || echo "docs=v$VERSION" >> "$GITHUB_OUTPUT"
 
   docs:
     needs: publish
