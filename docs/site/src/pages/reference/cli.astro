@@ -135,7 +135,14 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
     </p>
     <ul>
         <li>the questions of <code>agent install</code>;</li>
-        <li>whether the CI system's API token is set;</li>
+        <li>
+            which CI system runs your jobs, GitHub or GitLab, and its address when the git
+            remote isn't github.com or gitlab.com. Both are saved in
+            <code>./.ci-doctor.yml</code>, or in the <code>--write-to</code> file. Then it
+            asks the server for this repo's latest run, to check the address and the API
+            token. An address that doesn't answer is asked again; a missing or refused token
+            is only a warning. It never asks for the token or saves it;
+        </li>
         <li>
             whether to keep every official matcher or run only the bundles
             <code>matchers suggest</code> finds. They are written to
@@ -147,9 +154,13 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         </li>
     </ul>
     <p>
-        The bundles aren't asked for when the repo already picked its matchers. Then comes the
+        The CI system isn't asked for when your config already sets <code>ci</code>, nor the
+        bundles when the repo already picked its matchers. If the repo's config points to a server
+        other than the public one or its git remote's, or picks the token to use, the check is
+        skipped, so a repo you cloned can't have your token sent elsewhere. Then comes the
         telemetry question, if you haven't answered it yet. <code>init</code> needs a
-        terminal; a script runs the commands it's made of.
+        terminal; a script sets <code>ci</code> in <code>.ci-doctor.yml</code> and runs the
+        commands the other steps are made of.
     </p>
 
     <h2><code>analyze</code></h2>

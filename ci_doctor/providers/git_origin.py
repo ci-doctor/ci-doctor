@@ -17,6 +17,35 @@ from urllib.parse import urlsplit
 log = logging.getLogger("ci_doctor.git")
 
 
+def origin() -> tuple[str | None, str | None]:
+    """The host and the repository path of the `origin` remote.
+
+    Returns:
+        E.g. `("git.acme.com", "group/project")`. The host is None for a local path or an SSH
+        alias; both are None outside a checkout or with no `origin`.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "remote", "get-url", "origin"],  # noqa: S607 — git off PATH is the point
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,  # a missing remote is an answer, not an error
+        )
+    except (OSError, subprocess.SubprocessError) as exc:  # no git, no repo, hung command
+        log.debug(f"could not read git origin: {exc}")
+        return None, None
+    url = proc.stdout.strip().removesuffix(".git")
+    # Two shapes: "https://host/group/project" and scp-style "git@host:group/project".
+    # Splitting on the path (not a regex over the tail) keeps GitLab's nested groups.
+    if "://" in url:
+        host, path = urlsplit(url).hostname, urlsplit(url).path
+    else:
+        host, _, path = url.partition(":")
+        host = host.rpartition("@")[2].lower()
+    return host if host and path and "." in host else None, path.strip("/") or None
+
+
 @cache
 def origin_repo(env_var: str) -> str | None:
     """Derive "owner/name" (or "group/sub/project") from the `origin` remote.
@@ -30,23 +59,8 @@ def origin_repo(env_var: str) -> str | None:
         Cached: the answer cannot change mid-run, and neither should the warning
         repeat once per job log.
     """
-    try:
-        proc = subprocess.run(
-            ["git", "remote", "get-url", "origin"],  # noqa: S607 — git off PATH is the point
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,  # a missing remote is an answer, not an error
-        )
-    except (OSError, subprocess.SubprocessError) as exc:  # no git, no repo, hung command
-        log.debug(f"could not read git origin: {exc}")
-        return None
-    url = proc.stdout.strip().removesuffix(".git")
-    # Two shapes: "https://host/group/project" and scp-style "git@host:group/project".
-    # Splitting on the path (not a regex over the tail) keeps GitLab's nested groups.
-    path = urlsplit(url).path if "://" in url else url.partition(":")[2]
-    repo = path.strip("/")
-    if not repo:
+    _, repo = origin()
+    if repo is None:
         return None
     log.warning(f"{env_var} is not set; using {repo!r} from git origin")
     return repo

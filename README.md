@@ -65,7 +65,7 @@ After the restart, ask it *"why did my last CI run fail?"*
 
 ```sh
 uv tool install ci-doctorr                                     # or: pipx install ci-doctorr
-ci-doctor init                                                 # connect your agents, check the token, pick matchers
+ci-doctor init                                                 # connect your agents and your CI, pick matchers
 export CI_DOCTOR_GITHUB_TOKEN=...                              # read-only token, for live runs
 ```
 

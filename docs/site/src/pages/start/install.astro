@@ -62,8 +62,9 @@ pip install "ci-doctorr[google]"`;
 
     <p>
         Then run <code>ci-doctor init</code> in your repo. It connects your coding agents,
-        checks your CI token, and offers to run only the matcher bundles your repo's files
-        call for. Each question also has its own command, for scripts; see the
+        asks which CI system you use, checks it can read your runs, and offers to run only
+        the matcher bundles your repo's files call for. For scripts, set <code>ci</code> in
+        <code>.ci-doctor.yml</code>; every other question has its own command. See the
         <a href={url("/reference/cli/")}>CLI reference</a>.
     </p>
 

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from ci_doctor.config.edit import edit_block, read_block
+from ci_doctor.config.edit import edit_block, read_block, set_value
 from ci_doctor.config.loader import load_config, user_config
 from ci_doctor.config.schemas import Config
 
@@ -75,7 +75,19 @@ class ConfigFiles:
             key: A top-level config key.
             mutate: Changes the block in place.
         """
+        edit_block(self._writable(), key, mutate)
+
+    def set(self, key: str, value: object) -> None:
+        """Set the target file's top-level `key`, like :meth:`edit` for a whole value.
+
+        Args:
+            key: A top-level config key.
+            value: Its new value.
+        """
+        set_value(self._writable(), key, value)
+
+    def _writable(self) -> Path:
         path = self.target()
         if path == user_config():
             path.parent.mkdir(parents=True, exist_ok=True)
-        edit_block(path, key, mutate)
+        return path

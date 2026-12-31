@@ -41,15 +41,21 @@ class ApiError(Exception):
         vendor: Whose API.
         status: The HTTP status, or None when there was no response.
         detail: The status and the API's message. Never the URL: it can be a signed one.
+        foreign: Whether the reply wasn't JSON, so probably not from this vendor's API.
+        cause: With no response, the network error's own words.
     """
 
-    def __init__(self, vendor: str, status: int | None, message: str = "") -> None:
+    def __init__(
+        self, vendor: str, status: int | None, message: str = "", *, foreign: bool = False, cause: str = ""
+    ) -> None:
         """Build the error.
 
         Args:
             vendor: Whose API, e.g. "GitHub".
             status: The HTTP status, or None.
             message: What the API said, or the error type when there was no response.
+            foreign: Whether the reply wasn't JSON.
+            cause: The network error's own words.
         """
         if status is None:
             self.detail = message or "no response"
@@ -58,6 +64,8 @@ class ApiError(Exception):
             self.detail = f"HTTP {status}: {message}" if message else f"HTTP {status}"
         self.vendor = vendor
         self.status = status
+        self.foreign = foreign
+        self.cause = cause
         super().__init__(f"{vendor} API: {self.detail}")
 
 
@@ -272,7 +280,8 @@ class ApiClient:
                 return resp
             wait = self._rate_limit_wait(resp, attempt)
             if wait is None:
-                raise ApiError(self.vendor, resp.status_code, _message(resp))
+                foreign = "json" not in resp.headers.get("content-type", "")
+                raise ApiError(self.vendor, resp.status_code, _message(resp), foreign=foreign)
             if wait > self._limits.rate_limit_max_wait_seconds or attempt == attempts:
                 raise ApiError(self.vendor, resp.status_code, f"rate limited; retry in {wait:.0f}s")
             log.warning(f"{self.vendor} rate limit: waiting {wait:.0f}s (attempt {attempt}/{attempts})")
@@ -318,7 +327,9 @@ class ApiClient:
                 )
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
             except httpx.HTTPError as err:
-                raise ApiError(self.vendor, None, type(err).__name__) from None
+                # An unsendable header is quoted in full, and one of them holds the token.
+                cause = "" if isinstance(err, httpx.LocalProtocolError) else str(err)
+                raise ApiError(self.vendor, None, type(err).__name__, cause=cause) from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()
@@ -403,7 +414,7 @@ class ApiClient:
         try:
             return resp.json()
         except ValueError:
-            raise ApiError(self.vendor, resp.status_code, "the reply was not JSON") from None
+            raise ApiError(self.vendor, resp.status_code, "the reply was not JSON", foreign=True) from None
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:

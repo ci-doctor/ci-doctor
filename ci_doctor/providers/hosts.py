@@ -1,0 +1,83 @@
+"""What `init` needs to know of each vendor before it can connect: its name, its host, its address.
+
+Separate from `registry.py`'s tables, which build an adapter once all of this is configured.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class Host:
+    """One CI system that is also a git host.
+
+    Attributes:
+        label: Its name, as people write it.
+        public: The public instance's host, as in a git remote.
+        marker: The file or folder that says a repo uses its CI.
+        api: Turns the address of an instance, as seen in a browser, into its `base_url`.
+    """
+
+    label: str
+    public: str
+    marker: str
+    api: Callable[[str], str]
+
+
+def _github_api(address: str) -> str:
+    """github.com and `<company>.ghe.com` serve the API on a host of its own, a GitHub Enterprise server on a path."""
+    parts = urlsplit(address)
+    if parts.netloc in ("github.com", "api.github.com"):
+        return "https://api.github.com"
+    if parts.netloc.endswith(".ghe.com"):
+        return f"{parts.scheme}://api.{parts.netloc.removeprefix('api.')}"
+    return address if parts.path else f"{address}/api/v3"
+
+
+HOSTS: dict[str, Host] = {
+    "github": Host("GitHub", "github.com", ".github/workflows", _github_api),
+    "gitlab": Host("GitLab", "gitlab.com", ".gitlab-ci.yml", lambda address: address),
+}
+
+
+def likely(root: Path, remote_host: str | None) -> str:
+    """The CI system a repo probably uses: by its files, then by its git remote, then the default.
+
+    Args:
+        root: The repo's directory.
+        remote_host: The git remote's host, or None.
+
+    Returns:
+        A `HOSTS` key.
+    """
+    marked = [vendor for vendor, host in HOSTS.items() if (root / host.marker).exists()]
+    named = [vendor for vendor in HOSTS if vendor in (remote_host or "")]
+    return next(iter(marked if len(marked) == 1 else named or marked), next(iter(HOSTS)))
+
+
+def base_url(vendor: str, address: str) -> str:
+    """The `base_url` to save for an address someone typed.
+
+    Args:
+        vendor: A `HOSTS` key.
+        address: As typed: with or without `https://`, as seen in a browser or the API's own.
+
+    Returns:
+        The API's address, without a `/` at the end.
+
+    Raises:
+        ValueError: If it is not a web address, or has a password or token in it.
+    """
+    address = address.strip()
+    if "@" in address:
+        raise ValueError("leave the password or token out: the address is saved in a file")
+    try:
+        parts = urlsplit(address if "://" in address else f"https://{address}")
+        usable = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+    except ValueError:  # a bad port or IPv6 address
+        usable = False
+    if not usable or parts.query or parts.fragment:
+        raise ValueError("not a web address, such as https://git.example.com")
+    return HOSTS[vendor].api(parts._replace(netloc=parts.netloc.lower()).geturl().rstrip("/"))
