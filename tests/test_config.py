@@ -246,7 +246,8 @@ def test_a_mistake_is_one_sentence(tmp_path, body, said):
         load_config(repo_config=path, environ={})
     text = str(err.value)
     assert said in text and "pydantic" not in text and "s3cret" not in text and "\n" not in text
-    assert text.startswith(str(path)) or "isn't supported" in text
+    # Windows keeps its temp folder under the home folder, which is shown as `~`.
+    assert text.startswith((str(path), "~/")) or "isn't supported" in text
 
 
 def test_a_mistake_names_the_layer_it_came_from(tmp_path):
