@@ -52,6 +52,5 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
-      - run: uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
-      - run: uvx --from cyclonedx-bom cyclonedx-py requirements requirements.txt -o sbom.json
+      - run: uv export --quiet --frozen --no-dev --no-emit-project --format cyclonedx1.5 -o sbom.json
       - run: python3 -c 'import json; json.load(open("sbom.json"))'
