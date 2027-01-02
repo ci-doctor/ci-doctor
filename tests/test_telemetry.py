@@ -59,6 +59,9 @@ def _saved(user_dir):
         (YES, None, {"CI": "false"}, False, False),
         (YES, {"enabled": False}, {}, False, False),
         (None, {"enabled": True}, {}, False, True),
+        (YES, False, {}, False, False),
+        (YES, None, {"CI_DOCTOR_TELEMETRY": "no"}, False, False),
+        (YES, None, {"CI_DOCTOR_TELEMETRY": "0"}, False, False),
     ],
     ids=[
         "never-asked",
@@ -72,6 +75,9 @@ def _saved(user_dir):
         "ci-false-too",
         "a-repo-no-beats-a-yes",
         "a-repo-yes-is-ignored",
+        "a-repo-short-no",
+        "env-short-no",
+        "env-0",
     ],
 )
 def test_the_decision(tmp_path, _user_config_dir, user, repo, environ, on, ask):
