@@ -15,6 +15,7 @@ from typing import ClassVar
 
 import pytest
 from pydantic import BaseModel
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UserError
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
@@ -22,7 +23,7 @@ from pydantic_ai.models.test import TestModel
 from ci_doctor.config.loader import load_config
 from ci_doctor.errors import SetupError
 from ci_doctor.llm import backends
-from ci_doctor.llm.backends import _KNOWN, PydanticAILLMClient, backend_ready, make_client
+from ci_doctor.llm.backends import _KNOWN, PydanticAILLMClient, backend_ready, make_client, why_no_answer
 
 
 class _StubReport(BaseModel):
@@ -543,3 +544,38 @@ def test_an_unused_settings_block_is_ignored():
     """A block for a backend that is not selected is harmless, so switching backends is one line."""
     cfg = _llm(backend="openai", azure={"endpoint": "https://x", "api_version": "v1"})
     assert cfg.azure is not None
+
+
+_KEY = "sk-fake"
+
+
+@pytest.mark.parametrize(
+    ("err", "over", "said"),
+    [
+        (
+            ModelHTTPError(401, "m", {"message": f"bad key {_KEY}"}),
+            {"api_key_env": "MY_KEY"},
+            "MY_KEY is not set",
+        ),
+        (ModelHTTPError(401, "m", {"message": f"bad key {_KEY}"}), {"api_key_env": _KEY}, "llm.api_key_env"),
+        (ModelHTTPError(403, "m", _KEY), {}, "refused access (HTTP 403)"),
+        (ModelHTTPError(404, "m", _KEY), {"api_base": "http://x"}, "llm.api_base, which often ends in /v1"),
+        (ModelHTTPError(429, "m", _KEY), {}, "quota"),
+        (ModelHTTPError(400, "m", _KEY), {}, "llm.max_input_tokens (now 16000)"),
+        (ModelHTTPError(503, "m", _KEY), {}, "problem right now (HTTP 503)"),
+        (TimeoutError(), {"timeout_seconds": 7}, "within 7 seconds"),
+        (
+            ModelAPIError("m", f"Connection error {_KEY}"),
+            {"api_base": "http://x"},
+            "Can't reach the model server",
+        ),
+        (UnexpectedModelBehavior(f"bad {_KEY}"), {}, "not a report"),
+        (UserError("Set the `GROQ_API_KEY` environment variable"), {"backend": "groq"}, "Set GROQ_API_KEY."),
+        (UserError("You must provide a `region_name`"), {"backend": "bedrock"}, "llm.aws.region"),
+        (RuntimeError(_KEY), {}, "failed (RuntimeError)"),
+    ],
+)
+def test_a_failed_model_call_is_explained_without_quoting_the_error(err, over, said):
+    """The server's words can repeat the key, so none of them reach the reader."""
+    text = why_no_answer(err, _llm(model="m", **over), environ={})
+    assert said in text and _KEY not in text
