@@ -16,6 +16,7 @@ import contextlib
 import difflib
 import hashlib
 import logging
+import re
 import time
 from collections.abc import Generator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from ci_doctor.config.explain import explain
 from ci_doctor.config.schemas.matchers import MatchersConfig, unqualified
 from ci_doctor.engine import SCHEMAS, Output, Spec
 from ci_doctor.errors import SetupError
@@ -37,12 +39,13 @@ log = logging.getLogger("ci_doctor.matchers.registry")
 
 INDEX_CAP = 1024 * 1024
 FILE_CAP = 64 * 1024
+REINDEX = "the registry's owner has to run `ci-doctor registry index` and publish it again"
 #: How much of an index's sha256 names its revision.
 REVISION_CHARS = 12
 COPY_HINT = "With no internet, use a copy of the registry: see `ci-doctor registry mirror --help`."
 EMPTY_INCLUDE = (
     "no matchers or bundles selected: `matchers.include` is empty. Remove it to run every "
-    "official matcher, or run `ci-doctor matchers add official/<name>`"
+    "official matcher, or run `ci-doctor matchers add official/<name>`."
 )
 
 
@@ -64,7 +67,14 @@ def _fail(alias: str, location: str, cause: object) -> SetupError:
         The error, for the caller to raise.
     """
     copy = f"\n{COPY_HINT}" if isinstance(cause, Unreachable) and cause.offline else ""
-    return SetupError(redact(f"registry {alias!r} ({location}): {cause}{copy}"))
+    return SetupError(f"registry {alias!r} ({redact(location)}): {redact(str(cause))}{copy}")
+
+
+def _mistakes(err: ValidationError) -> str:
+    """The first mistake in a registry file, on one line: :func:`reason` keeps no more."""
+    first, *more = explain(err).splitlines()
+    first = re.sub("String should match pattern .*", "not valid", first).rstrip(".")
+    return first + (f" (and {len(more)} more)" if more else "")
 
 
 def registry_dir(alias: str, value: str) -> str:
@@ -124,7 +134,16 @@ def fetch_file(
             return decode(rel, hit)
         body = transport.read(alias, location, rel, cap=cap, client=client).body or b""
         if sha256 is not None and (actual := hashlib.sha256(body).hexdigest()) != sha256:
-            raise SetupError(f"{rel} has sha256 {actual}, but the index lists {sha256}")
+            fix = (
+                "The registry may be in the middle of an update: try again in a few minutes. "
+                f"If it stays, {REINDEX}."
+                if transport.cacheable
+                else "If you changed it, run `ci-doctor registry index` in that folder."
+            )
+            raise SetupError(
+                f"{rel} has sha256 {actual[:REVISION_CHARS]}…, but the index lists {sha256[:REVISION_CHARS]}…, "
+                f"so it was not used. {fix}"
+            )
         if store is not None and sha256 is not None:
             store.put_blob(sha256, body)
         return decode(rel, body)
@@ -223,10 +242,21 @@ def parse_index(alias: str, location: str, text: str) -> Index:
         SetupError: If it isn't valid YAML or doesn't validate.
     """
     data = parse_yaml(text, redact(f"registry {alias!r} ({location}): {INDEX}"))
+    if not isinstance(data, dict) or "schema" not in data:
+        cause = f"what is there as {INDEX} is not a registry index. Check the address; it must work without a login."
+        raise _fail(alias, location, cause)
+    if isinstance(data["schema"], int) and data["schema"] > 1:
+        raise _fail(
+            alias, location, f"{INDEX} needs a newer ci-doctor (format {data['schema']}). Upgrade ci-doctor."
+        )
     try:
         return Index.model_validate(data)
     except ValidationError as err:
-        raise _fail(alias, location, f"{INDEX}: {err}") from None
+        raise _fail(
+            alias,
+            location,
+            f"{INDEX}: {_mistakes(err)}. Upgrade ci-doctor if it is old; otherwise {REINDEX}.",
+        ) from None
 
 
 def fetch_index(alias: str, location: str, client: httpx.Client, cache: Cache | None = None) -> Index:
@@ -296,7 +326,9 @@ def fetch_detect(
     try:
         return Detect.model_validate(data)
     except ValidationError as err:
-        raise _fail(alias, location, f"{DETECT}: {err}") from None
+        raise _fail(
+            alias, location, f"{DETECT}: {_mistakes(err)}. The registry's owner has to fix it."
+        ) from None
 
 
 @contextlib.contextmanager
@@ -350,7 +382,13 @@ def unknown_registry(alias: str, registries: Mapping[str, str]) -> SetupError:
         The error, listing the configured aliases, for the caller to raise.
     """
     known = ", ".join(sorted(registries)) or "none"
-    return SetupError(f"unknown registry {alias!r} (configured: {known})")
+    near = difflib.get_close_matches(alias.lower(), registries, n=1)
+    fix = (
+        f"Did you mean {near[0]}?"
+        if near
+        else f"Add it with `ci-doctor registry add {alias}=<folder or address>`."
+    )
+    return SetupError(f"unknown registry {alias!r} (configured: {known}). {fix}")
 
 
 def _not_served(ref: Ref, index: Index) -> SetupError:
@@ -364,7 +402,8 @@ def _not_served(ref: Ref, index: Index) -> SetupError:
         The error, for the caller to raise.
     """
     hint = difflib.get_close_matches(ref.name, [*index.matchers, *index.bundles], n=1)
-    suggestion = f"; did you mean {ref.alias}/{hint[0]}?" if hint else ""
+    search = f"ci-doctor matchers search <word> --registry {ref.alias}"
+    suggestion = f"; did you mean {ref.alias}/{hint[0]}?" if hint else f". Find its name with `{search}`."
     return SetupError(f"{ref} is not in registry {ref.alias!r}{suggestion}")
 
 
@@ -408,7 +447,7 @@ def check_ref(value: str, cfg: MatchersConfig, http: httpx.Client, seen: Resolve
     Raises:
         SetupError: On a bad shape, an unknown alias, or an unknown name (with a "did you mean").
     """
-    if "/" not in value:
+    if not all(Ref.parse(value)):
         raise SetupError(unqualified(value))
     ref = Ref.parse(value)
     index = index_for(cfg, ref.alias, http, seen)
@@ -457,7 +496,7 @@ def fetch_matcher(ref: Ref, seen: Resolved, http: httpx.Client) -> Spec:
     data, where = _fetch_entry(ref, seen, http)
     m = matcher_from(data, where)
     if m.id != ref.name:
-        raise SetupError(f"{where}: id {m.id!r} does not match its index name {ref.name!r}")
+        raise SetupError(f"{where}: id {m.id!r} does not match its index name {ref.name!r}; {REINDEX}.")
     return m
 
 
@@ -537,8 +576,8 @@ def _drop_unreadable(out: Resolved) -> None:
             continue
         message = f"{key} needs a newer ci-doctor (schema {version})"
         if via == "direct":
-            raise SetupError(message)
-        log.warning(f"{message}; skipped from {via}")
+            raise SetupError(f"{message}. Upgrade ci-doctor, or run `ci-doctor matchers remove {key}`.")
+        log.warning(f"{message}; skipped from {via}. Upgrade ci-doctor to use it.")
     out.matchers = readable
 
 
@@ -613,6 +652,11 @@ def _expand(
     if ref.name in index.matchers:
         return [key], 0
     if ref.name not in index.bundles:
+        if stack:  # nobody typed this name
+            raise SetupError(
+                f"bundle {stack[-1]} lists {ref.name}, which registry {ref.alias!r} doesn't have. "
+                f"The registry's owner has to fix it; until then, leave {stack[0]} out of matchers.include."
+            )
         raise _not_served(ref, index)
     if key in stack:
         raise SetupError(f"bundle cycle: {' -> '.join((*stack, key))}")
@@ -711,7 +755,13 @@ def _check_exclude(exclude: list[str], specs: list[Spec]) -> None:
     problems = []
     for ref in exclude:
         if ref not in known:
-            hint = difflib.get_close_matches(ref, known, n=1)
+            # A matcher's name alone isn't enough when it has several outputs. The cutoff: every
+            # name shares its registry's prefix, which alone passes the default one.
+            hint = [k for k in known if k.startswith(f"{ref}.")] or difflib.get_close_matches(
+                ref, known, n=1, cutoff=0.8
+            )
             problems.append(f"{ref}" + (f" (did you mean {hint[0]}?)" if hint else ""))
     if problems:
-        raise SetupError("matchers.exclude names no output of an included matcher: " + ", ".join(problems))
+        raise SetupError(
+            f"matchers.exclude lists what no included matcher has: {', '.join(problems)}. Fix or remove it."
+        )

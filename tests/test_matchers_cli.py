@@ -138,9 +138,49 @@ def test_remove_of_a_bundle_only_ref_names_the_bundle(cfg):
     assert _block(cfg)["include"] == ["official/python"]
 
 
-def test_remove_of_an_absent_ref_exits_1(cfg):
-    """Remove of an absent ref exits 1."""
-    assert _run("matchers", "remove", "official/pytest")[0] == 1
+@pytest.mark.parametrize(
+    ("config", "ref", "why"),
+    [
+        ("{include: [official/pytest]}", "official/pytst", "Did you mean official/pytest?"),
+        ("{include: [official/pytest]}", "pytest", "Did you mean official/pytest?"),
+        ("{registries: {r: /nope}, include: [r/all]}", "r/al", "Did you mean r/all?"),  # r can't be read
+        ("{}", "official/all", "included by default or by another config"),
+    ],
+)
+def test_remove_of_an_absent_ref_says_what_is_there(cfg, config, ref, why):
+    """A typo, a registry that is down, or an entry that isn't this file's to drop."""
+    _write(cfg, f"matchers: {config}\n")
+    code, _, err = _run("matchers", "remove", ref)
+    assert code == 1 and why in err and str(cfg) in err
+
+
+def test_add_says_when_an_entry_already_there_is_what_fails(cfg):
+    """The error names a ref nobody typed just now."""
+    _write(cfg, "matchers: {include: [official/gone]}\n")
+    code, _, err = _run("matchers", "add", "official/pytest")
+    assert code == 1 and "Nothing was added" in err and "official/gone" in err
+
+
+@pytest.mark.parametrize(
+    "typed", ["https://u:s3cret@h/", "a=https://u:s3cret@h/", "a=https://h/x?token=s3cret"]
+)
+def test_registry_add_neither_prints_nor_saves_a_secret(cfg, typed):
+    """The file is often committed, and the message lands in a log."""
+    code, out, err = _run("registry", "add", typed)
+    assert code == 1 and "s3cret" not in out + err and not cfg.exists()
+
+
+def test_suggest_in_a_missing_folder_exits_1(cfg):
+    """Not "no suggestions", as if it had looked."""
+    code, _, err = _run("matchers", "suggest", "nowhere")
+    assert code == 1 and "there is no folder nowhere" in err
+
+
+def test_mirror_into_a_place_it_cannot_create_is_explained(cfg, tmp_path):
+    """Not an internal error."""
+    (tmp_path / "file").touch()
+    code, _, err = _run("registry", "mirror", "official", "file/copy")
+    assert code == 1 and "can't create a folder" in err and "internal error" not in err
 
 
 DOWN, SPACE, ENTER = "\x1b[B", " ", "\r"
@@ -405,6 +445,8 @@ def test_pull_fills_the_cache_and_needs_it_on(cfg, tmp_path):
     assert f"cached 2 matchers from 1 registry in {tmp_path / 'c'}" in out
     assert len(list((tmp_path / "c" / "blobs").rglob("*/*"))) >= 4  # 2 matchers, 2 bundles
     assert _run("cache", "pull")[0] == 1  # nothing included, nothing named
+    code, _, err = _run("cache", "pull", "pytest")
+    assert code == 1 and "official/pytest" in err and "internal error" not in err
     _write(cfg, "matchers:\n  cache: false\n")
     code, out, err = _run("cache", "pull", "official/all")
     assert code == 1

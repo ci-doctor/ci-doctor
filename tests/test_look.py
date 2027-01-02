@@ -158,7 +158,7 @@ def test_registry_add_asks_until_name_and_address_work(adding, keys, fx_registry
     )
     assert result.exit_code == 0, result.output
     assert "▲  Start with a lowercase letter or digit" in result.stdout
-    assert "▲  Can't read it · index.yaml: No such file" in result.stdout
+    assert "▲  Can't read it · there is no such folder" in result.stdout
     assert "◇  Saved fx in " in result.stdout and f"fx: {fx_registry}" in saved
 
 

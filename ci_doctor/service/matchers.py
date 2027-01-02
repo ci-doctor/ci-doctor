@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 from dataclasses import dataclass
+from difflib import get_close_matches
 from pathlib import Path
 
 from ci_doctor.config.edit import read_block
@@ -233,7 +234,12 @@ def add(files: ConfigFiles, refs: list[str]) -> AddResult:
     seen = Resolved(cache=Cache.open(cfg))
     with session(cfg) as http:
         parsed = [str(check_ref(r, cfg, http, seen)) for r in refs]
-        brought_by = via(cfg, current, http)
+        try:
+            brought_by = via(cfg, current, http)
+        except SetupError as err:
+            raise SetupError(
+                f"Nothing was added: the include list already in {files.target()} can't be read. {err}"
+            ) from None
     new: list[str] = []
     skipped = []
     for ref in parsed:
@@ -265,10 +271,9 @@ def remove(files: ConfigFiles, refs: list[str]) -> RemoveResult:
         SetupError: If a ref is not in the file's own include, naming the bundle
             that brings it when one does; nothing is then written.
     """
-    cfg = files.editable().matchers
     current = list(files.read("matchers").get("include", []))
     if missing := [r for r in refs if r not in current]:
-        raise _not_included(missing[0], cfg, current)
+        raise _not_included(missing[0], files, current)
     kept, removed = [r for r in current if r not in refs], list(dict.fromkeys(refs))
     if kept:
         files.edit("matchers", lambda m: m.__setitem__("include", kept))
@@ -278,22 +283,36 @@ def remove(files: ConfigFiles, refs: list[str]) -> RemoveResult:
     return RemoveResult(removed, f"That was the last entry in this file. What runs now: {runs}.")
 
 
-def _not_included(ref: str, cfg: MatchersConfig, include: list[str]) -> SetupError:
+def _not_included(ref: str, files: ConfigFiles, include: list[str]) -> SetupError:
     """The error for removing a ref the file does not list, naming the bundle that brings it.
 
     Args:
         ref: The ref as given.
-        cfg: The `matchers:` block, to expand `include` with.
+        files: The config read, and the file edited.
         include: The file's own `matchers.include`.
 
     Returns:
         The error, for the caller to raise.
     """
-    with session(cfg) as http:
-        bundle = via(cfg, include, http).get(ref, "direct")
+    cfg, target = files.editable().matchers, files.target()
+    try:
+        with session(cfg) as http:
+            bundle = via(cfg, include, http).get(ref, "direct")
+    except SetupError:  # a typo needs no registry to be explained
+        bundle = "direct"
     if bundle != "direct":
-        return SetupError(f"{ref} is not in include itself, it comes from {bundle}: remove that instead")
-    return SetupError(f"{ref} is not in matchers.include")
+        return SetupError(
+            f"{ref} comes from {bundle}. Remove that, or drop only {ref} by listing its outputs under "
+            f"`matchers.exclude` in {target}."
+        )
+    if ref in cfg.include:
+        return SetupError(
+            f"{ref} is included by default or by another config, not by {target}, so it can't be removed there. "
+            "To replace it, add what you want with `ci-doctor matchers add <registry>/<name>`."
+        )
+    near = [r for r in include if r.endswith(f"/{ref}")] or get_close_matches(ref, include, n=1, cutoff=0.8)
+    hint = f"Did you mean {near[0]}?" if near else f"It lists: {', '.join(include) or 'nothing'}."
+    return SetupError(f"{ref} is not in the include list of {target}. {hint}")
 
 
 def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
@@ -307,8 +326,11 @@ def suggest(cfg: MatchersConfig, root: Path) -> list[Suggestion]:
         Suggestions as `alias/name`, limited to bundles each registry serves.
 
     Raises:
-        SetupError: On an index that can't be fetched, or an index or `detect.yaml` that isn't valid.
+        SetupError: On a missing `root`, an index that can't be fetched, or an index or `detect.yaml`
+            that isn't valid.
     """
+    if not root.is_dir():
+        raise SetupError(f"there is no folder {root}.")
     paths = repo_files(root)
     seen = Resolved(cache=Cache.open(cfg))
     out = []

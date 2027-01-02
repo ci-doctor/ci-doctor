@@ -136,5 +136,12 @@ class AddCommand(Command):
     def _split(pair: str) -> tuple[str, str]:
         name, eq, location = pair.partition("=")
         if not eq or not name or not location:
-            raise SetupError(f"{pair!r} is not NAME=LOCATION")
+            raise SetupError(
+                f"{redact(pair)!r} is not NAME=LOCATION. Write it like `ci-doctor registry add acme=https://host/folder/`."
+            )
+        if redact(location) != location:
+            raise SetupError(
+                f"Leave any password, token or ?... part out of the address of {name!r}: it is saved in {target()}. "
+                "For a private git repository, use git+https:// and set `CI_DOCTOR_MATCHERS_TOKEN`."
+            )
         return name, anchor_registry(location, Path.cwd())

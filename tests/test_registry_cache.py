@@ -235,7 +235,7 @@ def test_a_404_is_not_an_outage(tmp_path, registry):
     server, cfg = Server(registry), _cfg(tmp_path)
     _load(cfg, server)
     server.down = 404
-    with pytest.raises(SetupError, match="GET index.yaml: HTTP 404"):
+    with pytest.raises(SetupError, match=r"has no index.yaml there \(HTTP 404\)"):
         _load(cfg, server)
 
 

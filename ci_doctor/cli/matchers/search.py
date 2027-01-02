@@ -48,6 +48,6 @@ class SearchCommand(Command):
             emit(hits)
             return
         if not hits:
-            warn(f"no matchers match {term!r}")
+            warn(f"no matchers match {term!r}. Try a shorter word, or a language such as python.")
             return
         table(self._Hit, [self._Hit(h.name, h.kind, ", ".join(h.tags), h.description) for h in hits])

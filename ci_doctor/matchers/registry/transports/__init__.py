@@ -34,6 +34,8 @@ TRANSPORTS: dict[str, str] = {
 
 #: Possessive, so a long run with no `@` after it fails once instead of backtracking.
 _USERINFO = re.compile(r"://[^/@\s]++@")
+#: A signed address or a `?token=` is a secret too.
+_QUERY = re.compile(r"(://[^\s?]*+)\?\S+")
 
 
 class Unreachable(SetupError):
@@ -153,15 +155,15 @@ def trust() -> ssl.SSLContext | bool:
 
 
 def redact(text: str) -> str:
-    """Hide credentials embedded in a URL (`https://user:token@host`).
+    """Hide the credentials in a URL: `https://user:token@host`, and anything after a `?`.
 
     Args:
         text: A message that may quote a registry location.
 
     Returns:
-        The message with every URL's userinfo replaced by `***`.
+        The message with every URL's userinfo and query replaced by `***`.
     """
-    return _USERINFO.sub("://***@", text)
+    return _QUERY.sub(r"\1?***", _USERINFO.sub("://***@", text))
 
 
 def decode(rel: str, body: bytes) -> str:
@@ -197,8 +199,8 @@ def _kind(location: str) -> str:
     """
     try:
         scheme = urlsplit(location).scheme
-    except ValueError as err:
-        raise SetupError(f"not a usable address: {err}") from None
+    except ValueError:
+        raise SetupError("not a usable address. Write it like https://host/folder/.") from None
     if scheme in ("http", "https"):
         return "http"
     if scheme == "git+https":

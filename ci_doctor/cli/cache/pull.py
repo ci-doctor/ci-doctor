@@ -3,12 +3,14 @@
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from typing_extensions import override
 
 from ci_doctor.cli._console.output.message import done
 from ci_doctor.cli._console.tui import spinner
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import editable
+from ci_doctor.config.explain import explain
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.registry.cache import root_for
@@ -34,11 +36,16 @@ class PullCommand(Command):
     ) -> None:
         cfg = editable().matchers
         if not cfg.cache:
-            raise SetupError("the cache is off (matchers.cache: false); there is nothing to pull into")
+            raise SetupError(
+                "the cache is off, so there is nothing to pull into. Set `matchers.cache` to true."
+            )
         # Validated as config, so a bare name gets the same hint `include` does; `exclude` is the run's, not this.
-        wanted = MatchersConfig.model_validate(
-            cfg.model_dump() | {"include": refs or cfg.include, "exclude": []}
-        )
+        try:
+            wanted = MatchersConfig.model_validate(
+                cfg.model_dump() | {"include": refs or cfg.include, "exclude": []}
+            )
+        except ValidationError as err:
+            raise SetupError(explain(err)) from None
         with spinner("Fetching matchers"):
             specs = load(wanted)
         registries = len({spec.id.split("/", 1)[0] for spec in specs})

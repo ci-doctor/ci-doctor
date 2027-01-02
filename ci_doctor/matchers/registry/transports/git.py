@@ -4,6 +4,7 @@ It asks for the commit's file list first and then for the YAML files alone, so t
 of the repository hardly matters. dulwich speaks the protocol, so git need not be installed.
 """
 
+import logging
 import os
 import re
 import ssl
@@ -23,8 +24,10 @@ from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.lib.outage import outage
 from ci_doctor.matchers.models import INDEX
-from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, trust
+from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, redact, trust
 from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS
+
+log = logging.getLogger("ci_doctor.matchers.registry")
 
 TOKEN_ENV = "CI_DOCTOR_MATCHERS_TOKEN"  # noqa: S105 - a variable name
 TOKEN_HOST_ENV = "CI_DOCTOR_MATCHERS_TOKEN_HOST"  # noqa: S105 - a variable name
@@ -58,7 +61,13 @@ class GitTransport(Transport):
             SetupError: If it has another shape, or holds credentials.
         """
         if not _LOCATION.fullmatch(value):
-            raise SetupError("write git+https://host/repo[@ref][#subdirectory=folder], without credentials")
+            if redact(value) != value:
+                raise SetupError(
+                    f"write the address without credentials, and set `{TOKEN_ENV}` to the token."
+                )
+            raise SetupError(
+                "write it as git+https://host/owner/repo, then @branch-or-tag and #subdirectory=folder if needed."
+            )
         return value
 
     def read(
@@ -104,15 +113,41 @@ class GitTransport(Transport):
             cause = err.__cause__
             if isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError):
                 raise Unreachable.after(outage(cause, url.hostname or url.netloc)) from None
-            raise SetupError(f"git: {str(err) or type(err).__name__}") from None
+            log.debug(redact(f"{url.netloc}: {type(err).__name__}: {err}"))
+            raise SetupError(_unreadable(err, url.netloc, url.path.partition("@")[2])) from None
         if snapshot is None:
             return Fetched(None, since or Validators())
         commit, files = snapshot
         if rel not in files:
-            raise SetupError(f"{rel} is not in the repository at {commit[:12]}")
+            fix = "If the registry is in a folder, the address must end in #subdirectory=<that folder>."
+            if rel != INDEX:
+                fix = "The registry's owner has to add it."
+            raise SetupError(f"{rel} is not in the repository at {commit[:12]}. {fix}")
         if len(files[rel]) > cap:
             raise SetupError(f"{rel} is over the {cap}-byte cap")
         return Fetched(files[rel], Validators(etag=commit))
+
+
+def _unreadable(err: Exception, host: str, ref: str) -> str:
+    """What dulwich couldn't read, without its words, which quote whatever the server sent.
+
+    Args:
+        err: What it raised.
+        host: The host asked.
+        ref: What follows the `@` in the address.
+
+    Returns:
+        What happened and what to do.
+    """
+    if isinstance(err.__cause__ or err, urllib3.exceptions.URLSchemeUnknown):
+        return f"{host} redirects to an address that isn't https://, which is refused."
+    if status := re.search(r"http resp (\d+)", str(err)):
+        if status[1] == "403":
+            return f"{host} refused access (HTTP 403). If the repository is private, check that `{TOKEN_ENV}` can read it."
+        return f"{host} answered HTTP {status[1]}. Check the address, or try again in a few minutes."
+    if _COMMIT.fullmatch(ref):
+        return f"can't get commit {ref[:12]} from {host}. Check that it is in this repository, or use a branch or tag."
+    return f"{host} didn't answer like a git server. Check the address: git+https://host/owner/repo."
 
 
 def _refresh(
@@ -221,7 +256,11 @@ def _resolve(git: HttpGitClient, path: str, ref: str) -> str:
     for name in names:
         if found := refs.get(name):
             return found.decode()
-    raise SetupError(f"no branch or tag {ref or 'HEAD'!r}")
+    if not ref:
+        raise SetupError("the repository has no default branch. Add @ and a branch or tag to the address.")
+    raise SetupError(
+        f"no branch or tag {ref!r}. Check what follows the @; a commit needs all 40 characters of its hash."
+    )
 
 
 def _download(git: HttpGitClient, path: str, commit: str, folder: str) -> dict[str, bytes]:

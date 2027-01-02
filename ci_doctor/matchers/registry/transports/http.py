@@ -8,7 +8,8 @@ import httpx
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.outage import outage, server_error
-from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, redact
+from ci_doctor.matchers.models import INDEX
+from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators
 
 log = logging.getLogger("ci_doctor.matchers.registry")
 
@@ -29,7 +30,12 @@ class HttpTransport(Transport):
 
         Returns:
             The URL, ending in `/`.
+
+        Raises:
+            SetupError: If it has a `?` or a `#`, which a folder's address can't.
         """
+        if "?" in value or "#" in value:
+            raise SetupError("leave out everything from the ? or # on: the address must be a folder's.")
         return value if value.endswith("/") else value + "/"
 
     def read(
@@ -72,7 +78,9 @@ class HttpTransport(Transport):
                         return _fetched(rel, resp, cap, since)
                     url = _follow(alias, rel, url, resp, host)
             except httpx.InvalidURL:  # not an HTTPError
-                raise SetupError("not a usable address") from None  # `err` can quote part of a password
+                raise SetupError(
+                    "not a usable address. Write it like https://host/folder/."
+                ) from None  # `err` can quote part of a password
             except httpx.HTTPError as err:
                 raise Unreachable.after(outage(err, httpx.URL(url).host)) from None
         raise SetupError(f"{rel}: more than {MAX_REDIRECTS} redirects")
@@ -92,13 +100,24 @@ def _follow(alias: str, rel: str, url: str, resp: httpx.Response, host: str | No
         The absolute URL to GET next.
 
     Raises:
-        SetupError: If the redirect leaves https.
+        SetupError: If the redirect leaves https, or isn't an address.
     """
-    nxt = urljoin(url, resp.headers.get("location", ""))
-    if urlsplit(url).scheme == "https" and urlsplit(nxt).scheme != "https":
-        raise SetupError(f"{rel}: redirect from https to {nxt} refused")
-    if urlsplit(nxt).hostname != host:
-        log.warning(f"registry {alias!r}: {rel} redirects to another host ({redact(nxt)})")
+    try:
+        nxt = urljoin(url, resp.headers.get("location", ""))
+        to = urlsplit(nxt)
+    except ValueError:
+        raise SetupError(f"the server redirects {rel} to something that is not a web address.") from None
+    # Only the host is named: a redirect to storage is often a signed address.
+    if urlsplit(url).scheme == "https" and to.scheme != "https":
+        raise SetupError(
+            f"{rel}: redirect from https to {to.scheme}://{to.hostname} refused. "
+            "Use an https:// address that doesn't redirect there."
+        )
+    if to.hostname != host:
+        log.warning(
+            f"registry {alias!r}: {rel} redirects to another host, {to.hostname}. "
+            "If you don't expect that, check the registry's address."
+        )
     return nxt
 
 
@@ -177,10 +196,38 @@ def _body(rel: str, resp: httpx.Response, cap: int) -> bytes:
     if resp.status_code >= 500:
         raise Unreachable(server_error(resp.url.host, f"HTTP {resp.status_code} for {rel}"))
     if resp.status_code != 200:
-        raise SetupError(f"GET {rel}: HTTP {resp.status_code}")
+        raise SetupError(_refused(rel, resp.url.host, resp.status_code))
     body = bytearray()
     for chunk in resp.iter_bytes():
         body += chunk
         if len(body) > cap:
             raise SetupError(f"{rel} is over the {cap}-byte cap")
     return bytes(body)
+
+
+def _refused(rel: str, host: str, status: int) -> str:
+    """What an answer that is neither the file nor an outage means, and what to do.
+
+    Args:
+        rel: The file asked for.
+        host: Who answered.
+        status: The HTTP status.
+
+    Returns:
+        The sentences.
+    """
+    if status == 404 and rel == INDEX:
+        return (
+            f"{host} has no {rel} there (HTTP 404). Check the address: it must be the folder that holds {rel}. "
+            "A git repository needs git+https:// in front."
+        )
+    if status == 404:
+        return f"{INDEX} lists {rel}, but {host} doesn't have it (HTTP 404). The registry's owner has to publish it."
+    if status in (401, 403):
+        return (
+            f"{host} refused access to {rel} (HTTP {status}). Check the address and that you have access. "
+            "A private git repository needs git+https:// in front and `CI_DOCTOR_MATCHERS_TOKEN` set."
+        )
+    if status == 429:
+        return f"{host} is limiting requests (HTTP 429). Try again in a few minutes, or lower `matchers.fetch_workers`."
+    return f"{host} answered HTTP {status} for {rel}. Check the registry's address."

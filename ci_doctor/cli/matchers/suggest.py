@@ -46,7 +46,10 @@ class SuggestCommand(Command):
             emit(found)
             return
         if not found:
-            warn("no suggestions: no configured registry publishes detect.yaml")
+            warn(
+                f"no suggestions: no registry has a rule that matches the files in {root.resolve()}. "
+                "Find matchers with `ci-doctor matchers search <word>`."
+            )
             return
         say(f"This repo: {share(found)}", "bold")
         table(self._Suggestion, [self._Suggestion(s.bundle, s.why) for s in found])

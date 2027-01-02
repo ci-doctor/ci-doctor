@@ -239,12 +239,48 @@ def test_a_redirect_on_the_same_host_is_followed(fx_registry):
     assert len(load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=client)) == 2
 
 
+@pytest.mark.parametrize("to", ["http://cdn.test/i?sig=s3cret", "https://cdn.test/i?sig=s3cret"])
+def test_a_redirect_to_a_signed_address_never_prints_it(caplog, to):
+    """Refused or only warned about, the signature stays out of the job log."""
+    with pytest.raises(SetupError) as err:
+        load(
+            _cfg(["fx/all"], fx="https://reg.test/m/"),
+            client=_http({}, **{"https://reg.test/m/index.yaml": (302, to)}),
+        )
+    assert "s3cret" not in str(err.value) + caplog.text
+    assert "cdn.test" in str(err.value) + caplog.text
+
+
+def test_a_redirect_to_no_address_is_a_setup_error():
+    """A crash instead would make `analyze` exit 0 on a broken registry."""
+    client = _http({}, **{"https://reg.test/m/index.yaml": (302, "https://[bad/")})
+    with pytest.raises(SetupError, match="not a web address"):
+        load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=client)
+
+
+@pytest.mark.parametrize(
+    ("index", "why"),
+    [
+        ("<html>Please: log in</html>", "not a registry index"),
+        ("", "not a registry index"),
+        ("schema: 2\n", r"needs a newer ci-doctor \(format 2\)"),
+        ("schema: 1\nnew: {}\n", "unknown key new"),
+        ("schema: 1\nmatchers: {X: {path: x.yaml}}\n", r"matchers\.X.* \(and \d more\)"),
+    ],
+)
+def test_an_unusable_index_is_explained_in_plain_words(index, why):
+    """A login page, an empty file, a newer format, a mistake: no validation library's words."""
+    with pytest.raises(SetupError, match=why) as err:
+        load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=_http({"index.yaml": index}))
+    assert "pydantic" not in str(err.value) and "\n" not in str(err.value)
+
+
 @pytest.mark.parametrize("missing", ["index.yaml", "matchers/python/pytest/matcher.yaml"])
 def test_a_404_names_the_registry_and_the_file(missing, fx_registry):
     """Unreachable index and missing matcher file both stop the setup."""
     files = _files(fx_registry)
     del files[missing]
-    with pytest.raises(SetupError, match=f"registry 'fx' .*GET {missing}: HTTP 404"):
+    with pytest.raises(SetupError, match=rf"registry 'fx' .*{missing}.*HTTP 404"):
         load(_cfg(["fx/all"], fx="https://reg.test/m/"), client=_http(files))
 
 
@@ -253,7 +289,7 @@ def test_a_file_edited_after_indexing_fails_setup(tmp_path):
     location = _registry(tmp_path, ["x"])
     path = tmp_path / "matchers/python/x/matcher.yaml"
     path.write_text(path.read_text().replace("^boom", "^bang"))
-    expected = r"registry 'r' .*matchers/python/x/matcher.yaml has sha256 [0-9a-f]{64}, but the index lists [0-9a-f]{64}"
+    expected = r"registry 'r' .*matchers/python/x/matcher.yaml has sha256 [0-9a-f]{12}…, but the index lists [0-9a-f]{12}…"
     with pytest.raises(SetupError, match=expected):
         load(_cfg(["r/x"], r=location))
 
@@ -299,8 +335,10 @@ def test_a_timeout_without_a_message_is_still_explained():
 
 def test_a_missing_local_registry_is_a_setup_error(tmp_path):
     """Same message shape as the network case."""
-    with pytest.raises(SetupError, match="registry 'r' .*index.yaml"):
+    with pytest.raises(SetupError, match="registry 'r' .*no such folder"):
         load(_cfg(["r/x"], r=str(tmp_path / "nowhere")))
+    with pytest.raises(SetupError, match="no index.yaml.*ci-doctor registry index"):
+        load(_cfg(["r/x"], r=str(tmp_path)))
 
 
 def test_credentials_in_a_location_are_redacted():
