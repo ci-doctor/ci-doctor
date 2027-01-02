@@ -11,7 +11,7 @@ import os
 from collections.abc import Mapping
 from itertools import islice
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -123,14 +123,13 @@ class GitLabProvider(CIProvider, SCMProvider):
         self._log_version()
 
     def _log_version(self) -> None:
-        """Log the GitLab version. Some instances need a token for it, so a refusal only warns."""
+        """Log the GitLab version. Some instances need a token for it, so a refusal changes nothing."""
         try:
             about = self.api.get_json("/version")
-            log.info(
-                f"connected to GitLab {about.get('version')} ({about.get('revision')}) at {self.cfg.base_url}"
-            )
-        except ApiError as err:
-            log.warning(f"could not detect GitLab version (continuing): {err}")
+            host = urlsplit(self.cfg.base_url).hostname  # the whole address can hold a password
+            log.info(f"connected to GitLab {about.get('version')} ({about.get('revision')}) at {host}")
+        except (ApiError, AttributeError) as err:
+            log.debug(f"could not detect GitLab version (continuing): {err}")
 
     def _project(self) -> str:
         """The project's API path: the one given, else from CI_PROJECT_ID or the git origin.
@@ -145,7 +144,10 @@ class GitLabProvider(CIProvider, SCMProvider):
         if self._project_path is None:
             pid = self.repo or self.environ.get("CI_PROJECT_ID") or origin_repo("CI_PROJECT_ID")
             if not pid:
-                raise ValueError("CI_PROJECT_ID is not set and git origin gave no project")
+                raise ValueError(
+                    "can't tell which project to use: there is no git remote named origin here, "
+                    "and CI_PROJECT_ID isn't set."
+                )
             self._project_path = f"/projects/{quote(pid, safe='')}"
         return self._project_path
 
@@ -211,7 +213,7 @@ class GitLabProvider(CIProvider, SCMProvider):
             if err.status == 404:
                 log.debug(f"job {job.id} has no trace (HTTP 404)")
                 return None
-            raise LogUnavailable(err.detail) from None
+            raise LogUnavailable(err.detail) from err
         log.debug(f"job {job.id} trace: {len(text)} chars")
         return text or None
 

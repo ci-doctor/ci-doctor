@@ -84,7 +84,7 @@ def test_note_is_skipped_when_there_is_no_git_host():
 
     note = post_note(None, run, [JobResult(None, None, report, None)], cfg)
 
-    assert "no git-host adapter for 'jenkins'" in note
+    assert "`scm: jenkins`" in note and "github or gitlab" in note
 
 
 def test_segmenter_follows_the_ci_not_the_git_host():

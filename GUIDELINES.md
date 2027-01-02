@@ -628,7 +628,7 @@ Real bugs, kept here so they don't recur:
   failed log fetch with `None`, and attribution rule 1 reads `None` as "the job never got a
   runner", so a 403 (GitHub job logs need admin rights) became phase `provision`, reason
   `no_runner`, confidence high, with an empty excerpt — a confident wrong diagnosis. A
-  provider now returns `None` only for a log that is absent (404, 410, empty) and raises
+  provider now returns `None` only for a log that is absent (404, empty) and raises
   `LogUnavailable` for the rest; `analyze_run` records it as `Job.log_error`, attribution
   skips rule 1 and caps the verdict at low confidence, and the report, the prompt and the
   MCP brief all say the log was unavailable. A new provider must draw the same line.

@@ -30,7 +30,7 @@ from ci_doctor.providers.registry import make_ci_provider, make_segmenter, segme
 from ci_doctor.service.brief import Brief, build_brief
 from ci_doctor.service.fit import fit_run
 from ci_doctor.service.logs import WHOLE_LOG_BYTES, read_job_log
-from ci_doctor.service.setup import why_failed
+from ci_doctor.service.setup import why_failed, why_no_log
 
 log = logging.getLogger("ci_doctor.service.analyze")
 
@@ -200,6 +200,9 @@ def _fetch(
 
     Returns:
         A ``(run, provider, jobs)`` tuple, the jobs in pipeline order with logs attached.
+
+    Raises:
+        CiUnavailable: If the run can't be read, or `job_id` isn't one of its failed jobs.
     """
     from ci_doctor.core.select import select_failed_jobs
 
@@ -211,12 +214,21 @@ def _fetch(
         run_id = run_id or provider.run_of_job(job_id or "")
         run = provider.fetch_run(run_id)
     except ApiError as err:
-        raise CiUnavailable(f"could not read {named}: {why_failed(err, cfg, run_id)}") from None
+        raise CiUnavailable(f"could not read {named}: {why_failed(err, cfg, run_id, repo)}") from None
+    except ValueError as err:  # a setting the provider can't use, such as an unreadable certificate file
+        raise CiUnavailable(f"could not read {named}: {err}") from None
     jobs = select_failed_jobs(run.jobs, cfg.analysis.include_allowed_failures)
     if job_id is not None:
-        jobs = [j for j in jobs if j.id == job_id]
+        failed, jobs = jobs, [j for j in jobs if j.id == job_id]
+        if not jobs:
+            raise CiUnavailable(_not_failed(run, job_id, failed))
     selected = _ordered(jobs)[: cfg.analysis.max_jobs_analyzed]
     log.info(f"run {run_id}: {len(run.jobs)} jobs, {len(jobs)} failed; analyzing {len(selected)}")
+    if left := jobs[len(selected) :]:
+        log.warning(
+            f"Analyzing {len(selected)} of {len(jobs)} failed jobs. Left out: {_listed(left)}. "
+            "Ask for one by its job id, or raise analysis.max_jobs_analyzed."
+        )
     if selected:
         tell(f"{len(jobs)} of {len(run.jobs)} jobs to explain; reading {len(selected)} log(s)")
     # One download for every log the CI system can serve together (optional on the port); worth it
@@ -234,8 +246,8 @@ def _fetch(
             job.log = read_job_log(provider, job, segmenter)
         except LogUnavailable as exc:
             # Say so on the job: attribution must not read an unreadable log as an empty one.
-            log.warning(f"could not read the log of job {job.id}: {exc}")
-            job.log_error = str(exc)
+            job.log_error = why_no_log(exc, cfg)
+            log.warning(f"could not read the log of {job.name} (job {job.id}): {job.log_error}")
 
     # The rest one per job, `analysis.max_parallel_jobs` at a time: the client is thread-safe.
     _each(
@@ -245,6 +257,24 @@ def _fetch(
         lambda job, _: tell(f"{job.name}: log {'unavailable' if job.log_error else 'read'}"),
     )
     return run, provider, selected
+
+
+def _not_failed(run: Run, job_id: str, failed: list[Job]) -> str:
+    """Why a job asked for isn't analyzed: an empty answer would read as a run that passed."""
+    job = next((j for j in run.jobs if j.id == job_id), None)
+    if job is None:
+        said = f"run {run.id} has no job {job_id}."
+    elif job.status in ("failed", "cancelled"):
+        said = f"job {job_id} ({job.name}) is allowed to fail. Set analysis.include_allowed_failures to true to analyze it."
+    else:
+        said = f"job {job_id} ({job.name}) of run {run.id} didn't fail: its status is {job.status}."
+    return f"{said} Failed jobs in this run: {_listed(failed) or 'none'}."
+
+
+def _listed(jobs: list[Job]) -> str:
+    """The first few jobs, by id and name."""
+    more = f" and {len(jobs) - 5} more" if len(jobs) > 5 else ""
+    return ", ".join(f"{j.id} ({j.name})" for j in jobs[:5]) + more
 
 
 def diagnose_run(

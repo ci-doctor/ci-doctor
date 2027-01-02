@@ -7,7 +7,7 @@ from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import load_config, project_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.trust import Uses
-from ci_doctor.errors import SetupError
+from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.providers.address import Address, is_address, locate, parse, repository
 from ci_doctor.providers.git_origin import origin
 from ci_doctor.providers.hosts import HOSTS
@@ -50,11 +50,16 @@ def resolve(
         The effective config, its `ci` naming the run's CI system, and the run.
 
     Raises:
+        CiUnavailable: If `run` is neither an id nor an address: a typo, or a variable that isn't set.
         NoRepository: If there is no repository to read the run from.
         SetupError: If the config or the address can't be used.
     """
     address = next((parse(text) for text in (run, repo) if text and is_address(text)), None)
     run_id = None if run and is_address(run) else run
+    if run_id is not None and not run_id.strip().isdecimal():
+        if not run_id.strip():
+            raise CiUnavailable("The run id is empty. Check that the variable it comes from is set.")
+        raise CiUnavailable(f"{run_id!r} isn't a run id. Pass the number in the run's URL, or the whole URL.")
     if address is None and repo is None:
         cfg = load_config(files.paths(), uses=uses)
         if not (environ.get(HOSTS[cfg.ci].repo_env) or origin()[1]):

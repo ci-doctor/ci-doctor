@@ -230,10 +230,16 @@ def test_a_log_is_read_from_the_redirect_target_without_the_token():
     assert blob.url.host == "blob.example.net" and "authorization" not in blob.headers
 
 
-@pytest.mark.parametrize("status", [404, 410])
-def test_a_missing_or_expired_log_is_none(status):
-    """A job that never started wrote no log, and an old one expired: both are valid data, not errors."""
-    gone = httpx.Response(status)
+def test_an_expired_log_is_unavailable_not_missing():
+    """The job ran: reading it as "no log" blamed a missing runner, with high confidence."""
+    provider, _ = _github({("GET", f"{REPO}/actions/jobs/11/logs"): httpx.Response(410)})
+    with pytest.raises(LogUnavailable, match="has expired. Re-run the job"):
+        provider.fetch_job_log(Job(id="11", name="build", status="failed"))
+
+
+def test_a_missing_log_is_none():
+    """A job that never started wrote no log: valid data, not an error."""
+    gone = httpx.Response(404)
     for log_route, blob in ((gone, None), (REDIRECT, gone), (REDIRECT, httpx.Response(200, text=""))):
         routes = {("GET", f"{REPO}/actions/jobs/11/logs"): log_route}
         if blob is not None:

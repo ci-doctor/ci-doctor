@@ -343,7 +343,7 @@ def test_a_run_that_cannot_be_read_is_explained_and_exits_zero(monkeypatch, regi
     result = invoke("analyze", "123")
     assert result.exit_code == 0
     assert "could not read run 123: no run 123 here, or this repo isn't visible" in result.stderr
-    assert "set CI_DOCTOR_GITHUB_TOKEN" in result.stderr and "internal error" not in result.stderr
+    assert "Set CI_DOCTOR_GITHUB_TOKEN" in result.stderr and "internal error" not in result.stderr
 
 
 def test_a_gitlab_repo_without_ci_set_is_told_so(monkeypatch, registry_config):

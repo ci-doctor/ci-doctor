@@ -9,8 +9,10 @@ from ci_doctor.core.models import Run
 from ci_doctor.lib.environ import switched_on
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.providers.git_origin import checkout_root
+from ci_doctor.providers.hosts import HOSTS
 from ci_doctor.providers.registry import make_scm_provider
 from ci_doctor.service.analyze import JobResult
+from ci_doctor.service.setup import why_no_note
 
 
 def payload(results: list[JobResult]) -> list[dict]:
@@ -88,12 +90,12 @@ def post_note(ci_provider: object, run: Run | None, results: list[JobResult], cf
     if not cfg.output.mr_note or run is None or run.mr is None:
         return None
     if not any(r.report.confidence in ("medium", "high") for r in results):
-        return "MR note skipped: confidence below medium."
-    scm = make_scm_provider(cfg, ci_provider)
-    if scm is None:
-        return f"MR note skipped: no git-host adapter for {cfg.scm_vendor!r}."
+        return "No note posted: ci-doctor isn't sure enough of the cause (low confidence)."
     try:
+        scm = make_scm_provider(cfg, ci_provider)
+        if scm is None:
+            return f"No note posted: `scm: {cfg.scm_vendor}` can't take one. Set it to {' or '.join(HOSTS)}."
         scm.post_note(run.mr, pipeline_markdown(run, results), f"<!-- ci-doctor:pipeline:{run.id} -->")
     except Exception as exc:  # noqa: BLE001 - delivery must never break the run
-        return f"MR note failed (ignored): {exc}"
+        return f"No note posted: {why_no_note(exc, cfg)}"
     return "posted/updated MR note."

@@ -23,11 +23,12 @@ def tls_verify(ca_bundle: str | None, verify_ssl: bool, environ: Mapping[str, st
         ValueError: If the CA bundle cannot be read.
     """
     if ca_bundle:
-        path = ca_bundle
+        path, source = ca_bundle, "ca_bundle in your config"
     elif not verify_ssl:
         return False
     else:
-        path = environ.get("REQUESTS_CA_BUNDLE") or environ.get("CURL_CA_BUNDLE") or ""
+        source = "REQUESTS_CA_BUNDLE" if environ.get("REQUESTS_CA_BUNDLE") else "CURL_CA_BUNDLE"
+        path = environ.get(source, "")
         if not path:
             return True
     try:
@@ -35,4 +36,8 @@ def tls_verify(ca_bundle: str | None, verify_ssl: bool, environ: Mapping[str, st
             return ssl.create_default_context(capath=path)
         return ssl.create_default_context(cafile=path)
     except (OSError, ssl.SSLError) as err:
-        raise ValueError(f"CA bundle {path} cannot be read: {err}") from None
+        # OpenSSL's own words help nobody.
+        why = (
+            "it holds no certificate" if isinstance(err, ssl.SSLError) else (err.strerror or str(err)).lower()
+        )
+        raise ValueError(f"CA bundle {path} cannot be read: {why}. Check {source}.") from None

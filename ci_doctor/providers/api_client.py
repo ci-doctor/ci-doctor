@@ -45,6 +45,7 @@ class ApiError(Exception):
         detail: The status and the API's message. Never the URL: it can be a signed one.
         foreign: Whether the reply wasn't JSON, so probably not from this vendor's API.
         outage: Why there was no response, when the connection failed.
+        wait: Seconds until a rate limit ends, when one refused the call.
     """
 
     def __init__(
@@ -55,6 +56,7 @@ class ApiError(Exception):
         *,
         foreign: bool = False,
         outage: Outage | None = None,
+        wait: float | None = None,
     ) -> None:
         """Build the error.
 
@@ -64,6 +66,7 @@ class ApiError(Exception):
             message: What the API said, or why there was no response.
             foreign: Whether the reply wasn't JSON.
             outage: Why the connection failed; its text is then the message.
+            wait: Seconds until the rate limit ends.
         """
         if status is None:
             self.detail = outage.text if outage else message or "no response"
@@ -74,6 +77,7 @@ class ApiError(Exception):
         self.status = status
         self.foreign = foreign
         self.outage = outage
+        self.wait = wait
         super().__init__(f"{vendor} API: {self.detail}")
 
 
@@ -107,6 +111,9 @@ class ApiClient:
             transport: Replaces the network, for tests.
             sleep: Waits out a rate limit; tests pass one that records instead.
             clock: Current epoch seconds, to turn a reset time into a wait.
+
+        Raises:
+            ValueError: If the proxy variables can't be used.
         """
         self.vendor = vendor
         self._base = base_url.rstrip("/")
@@ -116,7 +123,16 @@ class ApiClient:
         self._limits = limits or ApiLimits()
         self._sleep = sleep
         self._clock = clock
-        self._http = httpx.Client(verify=verify, timeout=timeout, transport=transport)
+        try:
+            self._http = httpx.Client(verify=verify, timeout=timeout, transport=transport)
+        except (
+            ValueError,
+            httpx.InvalidURL,
+            ImportError,
+        ):  # its message quotes the address, which can hold a password
+            raise ValueError(
+                "the proxy in HTTPS_PROXY, HTTP_PROXY or ALL_PROXY can't be used. Set an http:// or https:// address."
+            ) from None
 
     # --- calls ------------------------------------------------------------
 
@@ -246,14 +262,22 @@ class ApiClient:
         for _ in range(self._limits.max_pages):
             resp = self.request("GET", url, params=query)
             body = self._json(resp)
-            yield from body[key] if key else body
+            items = body if key is None else body.get(key) if isinstance(body, dict) else None
+            if not isinstance(items, list):
+                raise ApiError(self.vendor, resp.status_code, "an unexpected reply", foreign=True)
+            yield from items
             if next_url := resp.links.get("next", {}).get("url"):
                 url, query = next_url, None
             elif next_page := resp.headers.get("x-next-page"):
                 url, query = path, {**first, "page": next_page}
             else:
                 return
-        raise ApiError(self.vendor, None, f"more than {self._limits.max_pages} pages")
+        setting = f"{self.vendor.lower()}.limits.max_pages"
+        raise ApiError(
+            self.vendor,
+            None,
+            f"the list has more than {self._limits.max_pages} pages. Raise {setting} in your config",
+        )
 
     def request(
         self,
@@ -291,7 +315,9 @@ class ApiClient:
                 foreign = "json" not in resp.headers.get("content-type", "")
                 raise ApiError(self.vendor, resp.status_code, _message(resp), foreign=foreign)
             if wait > self._limits.rate_limit_max_wait_seconds or attempt == attempts:
-                raise ApiError(self.vendor, resp.status_code, f"rate limited; retry in {wait:.0f}s")
+                raise ApiError(
+                    self.vendor, resp.status_code, f"rate limited; retry in {wait:.0f}s", wait=wait
+                )
             log.warning(f"{self.vendor} rate limit: waiting {wait:.0f}s (attempt {attempt}/{attempts})")
             self._sleep(wait)
         raise AssertionError("unreachable: the last attempt returns or raises")  # pragma: no cover
@@ -324,7 +350,9 @@ class ApiClient:
         Raises:
             ApiError: On a network failure, a redirect from https to http, or too many redirects.
         """
+        check = f"Check {self.vendor.lower()}.base_url"
         for _ in range(MAX_REDIRECTS + 1):
+            host = httpx.URL(url).host
             try:
                 request = self._http.build_request(
                     method,
@@ -335,20 +363,22 @@ class ApiClient:
                 )
                 resp = self._http.send(request, stream=stream, follow_redirects=False)
             except (httpx.HTTPError, UnicodeEncodeError) as err:  # the latter: a token that isn't ASCII
-                raise ApiError(self.vendor, None, outage=outage(err, httpx.URL(url).host)) from None
+                raise ApiError(self.vendor, None, outage=outage(err, host)) from None
             if not resp.has_redirect_location:
                 return resp
             resp.close()
             try:
                 target = web_address(urljoin(url, resp.headers["location"]))
-            except ValueError as err:
-                raise ApiError(self.vendor, None, f"redirected to something that is {err}") from None
+            except ValueError:
+                raise ApiError(
+                    self.vendor, None, f"{host} redirected to something that is not a web address. {check}"
+                ) from None
             if url.startswith("https:") and target.startswith("http:"):
-                raise ApiError(self.vendor, None, "refused a redirect from https to http")
+                raise ApiError(self.vendor, None, f"refused a redirect from https to http by {host}. {check}")
             if resp.status_code in (301, 302, 303):
                 method, json = "GET", None  # standard; 307 and 308 keep the method
             url, params = target, None
-        raise ApiError(self.vendor, None, f"more than {MAX_REDIRECTS} redirects")
+        raise ApiError(self.vendor, None, f"{host} sent more than {MAX_REDIRECTS} redirects. {check}")
 
     def _headers_for(self, url: str) -> dict[str, str]:
         """All headers for the API's host; only the user agent for any other host.
