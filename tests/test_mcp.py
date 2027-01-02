@@ -451,6 +451,22 @@ def test_the_agent_instructions_come_once_per_result(project, monkeypatch):
         assert brief["failure_phase"] in brief["instructions"] and brief["run_jobs"] == []
 
 
+def test_failed_jobs_past_the_limit_are_named(project, monkeypatch):
+    """Invariant #6: a run with more failed jobs than `max_jobs_analyzed` must not look fully explained."""
+    _run_of(
+        project,
+        monkeypatch,
+        [(n, FailureReason.SCRIPT_FAILURE, [f"E   assert {n} == 2"]) for n in ("a1", "b22", "c333")],
+    )
+    assert "without a brief" not in _result(project, "analyze_run", run_id="42")[0]["instructions"]
+    assert (
+        "without a brief" not in _result(project, "analyze_run", run_id="42", job_id="a1")[0]["instructions"]
+    )
+    project.write_text(project.read_text() + "analysis: {max_jobs_analyzed: 1}\n")
+    [brief] = _result(project, "analyze_run", run_id="42")
+    assert "without a brief: b22, c333." in brief["instructions"]
+
+
 def test_two_failures_behind_a_shared_preamble_are_not_twins(project, monkeypatch):
     """Long identical install output must not hide that two matrix entries failed different tests."""
     preamble = [

@@ -1,0 +1,2 @@
+
+Failed jobs of this run without a brief: $jobs. They are allowed to fail, or over the limit in analysis.max_jobs_analyzed. Name them in your answer, and say you didn't look at their logs.

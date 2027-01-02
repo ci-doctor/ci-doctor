@@ -80,7 +80,12 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
             raise ToolError(redact_text(str(err))) from None
         except Exception as err:  # noqa: BLE001 - one failed call is an answer, not a dead server
             # The built-in rules, not the loaded config's: loading it may be what failed.
-            raise ToolError(redact_text(f"{type(err).__name__}: {err}")) from None
+            if isinstance(err, OSError) and err.filename and err.strerror:
+                raise ToolError(redact_text(f"{err.filename}: {err.strerror}.")) from None
+            what = f"Unexpected error in ci-doctor: {type(err).__name__}: {err}"
+            raise ToolError(
+                redact_text(f"{what}\nIf calling again fails the same way, tell the user and stop.")
+            ) from None
 
     return reported
 
@@ -117,19 +122,29 @@ def _teller(ctx: Context, cfg: Config) -> Tell:
 RUN_BUDGET_TOKENS = 7000
 
 
-def _agent_text(prompt: str, brief: Brief) -> str:
+def _left_out(briefs: list[Brief]) -> str:
+    """The run's failed jobs that have no brief, named for the agent; empty when there are none."""
+    briefed = {b.job_name for b in briefs}
+    failed = (
+        [j.removesuffix(": failed") for j in briefs[0].run_jobs if j.endswith(": failed")] if briefs else []
+    )
+    return ", ".join(j for j in failed if j not in briefed)
+
+
+def _agent_text(prompt: str, brief: Brief, **more: str) -> str:
     """Fill one of the agent's brief prompts with the brief's phase, rule and confidence.
 
     Args:
         prompt: The file in `llm/prompts/`.
         brief: The brief.
+        more: Other values the prompt takes.
 
     Returns:
         The filled template.
     """
     template = resources.files("ci_doctor.llm.prompts").joinpath(prompt).read_text(encoding=ENCODING)
     return Template(template).safe_substitute(
-        phase=brief.failure_phase, rule_id=brief.rule, confidence=brief.confidence
+        phase=brief.failure_phase, rule_id=brief.rule, confidence=brief.confidence, **more
     )
 
 
@@ -168,7 +183,8 @@ def build(files: ConfigFiles) -> MCPServer:
         most 3 files it names, then answer. If the excerpt doesn't explain the failure, say what is
         missing: that is a complete answer.
         Pass job_id to look at a single job; don't call it again for a job it already briefed.
-        Empty when the run has no failed job.
+        Empty means no job counts as failed: the run passed, is still running, or only jobs that are
+        allowed to fail did. list_runs shows its status.
         """
         cfg = load_config(files.paths(), uses=("ci",))  # never the model (invariant #12)
         tell = _teller(ctx, cfg)
@@ -180,9 +196,11 @@ def build(files: ConfigFiles) -> MCPServer:
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
         # once per result: repeated on every brief they were most of a many-job result. The run's job
         # list is the same for every brief, so it too comes once (a 48-job matrix: 2k characters a brief).
+        left_out = "" if job_id else _left_out([d.brief for d in diagnoses])
+        more = _agent_text("brief.agent.left_out.txt", diagnoses[0].brief, jobs=left_out) if left_out else ""
         return [
             d.brief.model_copy(
-                update={"instructions": _agent_text("brief.agent.txt", d.brief)}
+                update={"instructions": _agent_text("brief.agent.txt", d.brief) + more}
                 if i == 0
                 else {
                     "instructions": _agent_text("brief.agent.later.txt", d.brief).strip(),
@@ -211,7 +229,7 @@ def build(files: ConfigFiles) -> MCPServer:
         """List the project's CI pipelines/runs, newest first, to find the id analyze_run takes.
 
         Every filter is optional. For "why did my last push fail", pass status="failed" and the
-        current branch.
+        current branch. Empty when no run matches: drop a filter or check the branch name.
         """
         run_filter = RunFilter(status, branch, sha, actor, event, since, until, limit)
         return list_runs(load_config(files.paths(), uses=("ci",)), run_filter)
@@ -223,7 +241,7 @@ def build(files: ConfigFiles) -> MCPServer:
 
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
 
-        Each hit's name is what add_matchers takes.
+        Each hit's name is what add_matchers takes. Empty when nothing matches: try a shorter term.
         """
         return matchers.search(files.editable().matchers, term, registry)
 
@@ -245,7 +263,7 @@ def build(files: ConfigFiles) -> MCPServer:
         Setup only, when the user asks to set up ci-doctor: not for diagnosing a failure.
 
         Every official matcher runs by default; add these with add_matchers only if the user
-        wants to run fewer.
+        wants to run fewer. Empty when no bundle fits this repo: keep the default.
         """
         return matchers.suggest(files.editable().matchers, Path.cwd())
 

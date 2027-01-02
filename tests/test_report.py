@@ -167,7 +167,7 @@ def test_invalid_reply_degrades_without_a_second_call_here():
     client = FakeClient([{"not": "a valid report"}, _GOOD])
     report = _report(job, attr, bundle, cfg, client=client)
     assert client.calls == 1  # no retry issued from report.py itself
-    assert any("deterministic fallback" in f for f in report.contributing_factors)
+    assert any("without the model" in f for f in report.contributing_factors)
 
 
 def test_infer_category_from_reason():
@@ -201,7 +201,44 @@ def test_degraded_fallback_on_llm_error():
     client = FakeClient([RuntimeError("endpoint down")])
     report = _report(job, attr, bundle, cfg, client=client)
     assert report.failure_phase == "script"  # deterministic fallback still correct
-    assert any("deterministic fallback" in f for f in report.contributing_factors)
+    assert any("without the model" in f for f in report.contributing_factors)
+
+
+def test_a_key_quoted_by_the_model_server_is_never_logged(caplog):
+    """Invariant #5 for the debug log too, whatever the key's variable is called."""
+    caplog.set_level("DEBUG", logger="ci_doctor.llm")
+    job, attr, bundle, cfg = _pipeline(
+        _SIMPLE_LOG, overrides={"llm": {**_LLM_ON["llm"], "api_key_env": "ACME"}}
+    )
+    report = _report(
+        job,
+        attr,
+        bundle,
+        cfg,
+        client=FakeClient([RuntimeError("bad key k3y-v4lue")]),
+        environ={"ACME": "k3y-v4lue"},
+    )
+    assert "bad key [REDACTED:key]" in caplog.text
+    assert "k3y-v4lue" not in caplog.text + report.model_dump_json()
+
+
+def test_a_half_configured_model_is_named_in_the_report():
+    """Someone who set a model must learn why it was not asked; someone who set nothing is not nagged."""
+    job, attr, bundle, cfg = _pipeline(_SIMPLE_LOG, overrides={"llm": {"model": "m"}})
+    assert "llm.api_base is not set" in _report(job, attr, bundle, cfg).contributing_factors[-1]
+    job, attr, bundle, cfg = _pipeline(_SIMPLE_LOG)
+    assert _report(job, attr, bundle, cfg).contributing_factors == []
+
+
+def test_an_unreadable_log_is_not_something_to_fix_from():
+    """Without a log there is no excerpt to point at, in the advice or in the handoff prompt."""
+    job, attr, bundle, cfg = _pipeline("")
+    job.log, job.log_error = None, "HTTP 403: Forbidden"
+    attr = attribute(job, [])
+    report = _report(job, attr, bundle, cfg)
+    assert report.evidence == []
+    assert report.remediation[0].action.startswith("Get the job's log first")
+    assert "HTTP 403: Forbidden" in report.handoff_prompt and "excerpt" not in report.handoff_prompt
 
 
 def test_secrets_roundtrip_no_leak():

@@ -13,3 +13,7 @@ ci-doctor explains why a CI job failed. It is read-only toward the CI system and
 ## Setting ci-doctor up (only when the user asks)
 
 Only when the user asks to set up ci-doctor or choose matchers. Never during a diagnosis: diagnose with the matchers already configured, even if they look incomplete. Matchers decide which log lines become the excerpt; every official matcher runs by default. To run fewer, call suggest_matchers for the bundles this repo's files point to, search_matchers for anything else its CI runs, then add_matchers with the ones that fit: the list then replaces the default. Finish with check_setup; if it says no API token is set, tell the user which variable to set where you run. add_matchers and remove_matchers edit only the `matchers:` block of the config file they name in their result.
+
+## When a tool fails
+
+The message says what is wrong and what to do. If it names an environment variable, ask the user to set it where your harness starts ci-doctor and to restart it: setting it in your own shell changes nothing. When it says "If you trust it", only the user can decide that. If it names a ci-doctor command, use the tool that does the same (`matchers add` is add_matchers, `matchers remove` is remove_matchers, `config --validate` is check_setup); for any other, ask the user to run it.

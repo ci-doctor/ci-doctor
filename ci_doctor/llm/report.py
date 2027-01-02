@@ -11,20 +11,19 @@ never change the pipeline outcome.
 
 import json
 import logging
+import os
 import time
 from collections.abc import Mapping
 from importlib import resources
 from string import Template
 from typing import TYPE_CHECKING
 
-from pydantic import ValidationError
-
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.attribution import Attribution
 from ci_doctor.core.evidence import EvidenceBundle
 from ci_doctor.core.models import FailureReason, Job, Phase
 from ci_doctor.core.ports import LLMClient
-from ci_doctor.core.redact import redact_report
+from ci_doctor.core.redact import redact_report, redact_text
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.llm.schema import Category, Evidence, RemediationStep, Report
 
@@ -40,7 +39,6 @@ _REMEDIATION = {
     FailureReason.TIMEOUT: "Increase the job timeout or optimize the slow step; look for a hang.",
     FailureReason.MISSING_DEPENDENCY: "Ensure the upstream job that produces the artifact succeeded and needs/dependencies are correct.",
     FailureReason.UNMET_PREREQUISITES: "Verify job prerequisites (environments, approvals, variables) are satisfied.",
-    FailureReason.SCRIPT_FAILURE: "Inspect the terminal command output in the excerpt and fix the failing command.",
 }
 #: Categories the provider reason settles on its own. A reason not here (notably
 #: `script_failure`) leaves the category to the model — the deterministic report
@@ -82,15 +80,18 @@ def client_for_run(cfg: Config, environ: Mapping[str, str] | None = None) -> LLM
         The client, or None when the LLM is disabled, unconfigured, or failed to
         build. `produce_report` then takes its own deterministic path.
     """
-    from ci_doctor.llm.backends import backend_ready, make_client
+    from ci_doctor.llm.backends import backend_ready, half_configured, make_client, why_no_answer
 
     if not (cfg.llm.enabled and backend_ready(cfg.llm)):
+        if why := half_configured(cfg.llm):
+            log.warning(why)
         log.debug(f"LLM disabled/not ready (backend={cfg.llm.backend}); no client for this run")
         return None
     try:
         return make_client(cfg.llm, environ=environ)
     except Exception as exc:  # noqa: BLE001 - never crash on a bad backend
-        log.info(f"LLM backend {cfg.llm.backend} unavailable ({exc}); deterministic reports")
+        log.warning(f"Reports are written without the model. {why_no_answer(exc, cfg.llm, environ)}")
+        _debug(exc, cfg, environ)
         return None
 
 
@@ -122,7 +123,7 @@ def produce_report(
     Returns:
         A validated, redacted report.
     """
-    from ci_doctor.llm.backends import backend_ready, make_client
+    from ci_doctor.llm.backends import backend_ready, half_configured, make_client, why_no_answer
 
     if str(attr.reason) in cfg.analysis.skip_llm_for:
         # The reason already settles it (no runner, missing artifact, cancelled):
@@ -132,14 +133,15 @@ def produce_report(
 
     if not (cfg.llm.enabled and (client is not None or backend_ready(cfg.llm))):
         log.info(f"job {job.name}: deterministic report (no LLM configured)")
-        return redact_report(deterministic_report(job, attr, bundle), cfg.redaction, environ)
+        report = deterministic_report(job, attr, bundle, no_model=half_configured(cfg.llm))
+        return redact_report(report, cfg.redaction, environ)
 
     if client is None:
         try:
             client = make_client(cfg.llm, environ=environ)
-        except Exception as exc:  # noqa: BLE001 - never crash on a bad backend
-            log.info(f"LLM backend {cfg.llm.backend} unavailable ({exc}); deterministic report")
-            return redact_report(deterministic_report(job, attr, bundle), cfg.redaction, environ)
+        except Exception as exc:  # noqa: BLE001 - never crash on a bad backend; `client_for_run` has logged it
+            report = deterministic_report(job, attr, bundle, no_model=why_no_answer(exc, cfg.llm, environ))
+            return redact_report(report, cfg.redaction, environ)
 
     # The brief is redacted where it is built, so the prompt is too (invariant #5).
     prompt = _prompt(brief)
@@ -148,47 +150,33 @@ def produce_report(
     )
     log.debug(f"prompt={len(prompt)} chars")
     start = time.perf_counter()
-    report = _call_and_validate(client, prompt)
-    log.info(f"job {job.name}: LLM answered in {time.perf_counter() - start:.1f}s")
-    if report is None:
-        log.info("no valid LLM report; using deterministic fallback")
-        report = deterministic_report(job, attr, bundle, degraded=True)
+    # No retry here: every backend already retries once on a schema-invalid reply (`Agent(retries=1)`).
+    try:
+        report = client.complete_structured(prompt, Report)
+    except Exception as exc:  # noqa: BLE001 - whatever failed, the deterministic report stands in
+        why = why_no_answer(exc, cfg.llm, environ)
+        log.warning(f"job {job.name}: report written without the model. {why}")
+        _debug(exc, cfg, environ)
+        report = deterministic_report(job, attr, bundle, no_model=why)
     else:
-        log.debug("LLM returned a valid report")
+        log.info(f"job {job.name}: LLM answered in {time.perf_counter() - start:.1f}s")
         if report.failure_phase != attr.phase:
             # Invariant #1, enforced here and not only in the prompt: attribution
             # owns the phase. A model that argues with it gets overruled, silently
             # for the reader but loudly in the log.
             log.warning(
-                f"LLM answered phase={report.failure_phase}; overruled by attribution phase={attr.phase} (rule {attr.rule_id})",
+                f"job {job.name}: the model blamed the {report.failure_phase} phase; the report keeps {attr.phase} (rule {attr.rule_id})",
             )
             report = report.model_copy(update={"failure_phase": attr.phase})
     return redact_report(report, cfg.redaction, environ)
 
 
-def _call_and_validate(client: LLMClient, prompt: str) -> Report | None:
-    """Call the LLM and validate its reply.
-
-    No hand-rolled retry here: every backend already retries once internally
-    on a schema-invalid reply (`Agent(retries=1)`); a second one would just
-    duplicate it (see `149313e`).
-
-    Args:
-        client: The LLM client.
-        prompt: The rendered prompt.
-
-    Returns:
-        The validated report, or None on any failure — the caller degrades to
-        the deterministic report either way.
-    """
-    try:
-        return client.complete_structured(prompt, Report)
-    except (ValidationError, ValueError, json.JSONDecodeError) as exc:
-        log.info(f"LLM reply invalid; using deterministic fallback: {exc}")
-        return None
-    except Exception as exc:  # noqa: BLE001 - network/LLM failure -> deterministic fallback
-        log.warning(f"LLM call failed, using deterministic fallback: {exc}")
-        return None
+def _debug(exc: Exception, cfg: Config, environ: Mapping[str, str] | None) -> None:
+    """Keep the library's own words for the debug log, minus the key: a server's reply can quote it."""
+    words = f"{type(exc).__name__}: {exc}"
+    if key := (os.environ if environ is None else environ).get(cfg.llm.api_key_env or ""):
+        words = words.replace(key, "[REDACTED:key]")
+    log.debug(redact_text(words, cfg.redaction, environ))
 
 
 def _capped(text: str, limit: int = 2000) -> str:
@@ -214,7 +202,7 @@ def _capped(text: str, limit: int = 2000) -> str:
 
 
 def deterministic_report(
-    job: Job, attr: Attribution, bundle: EvidenceBundle, *, degraded: bool = False
+    job: Job, attr: Attribution, bundle: EvidenceBundle, *, no_model: str = ""
 ) -> Report:
     """Build a full report from the deterministic pipeline alone.
 
@@ -226,9 +214,8 @@ def deterministic_report(
         job: The failed job.
         attr: The classifier's verdict.
         bundle: The budgeted evidence.
-        degraded: Whether this stands in for a failed LLM call. When true, that
-            fact is added to the contributing factors so the reader is never
-            misled about which path produced the report.
+        no_model: Why the configured model did not write this report, if one was meant to.
+            Added to the contributing factors, so the reader knows which path produced it.
 
     Returns:
         A valid report. Not yet redacted — callers do that.
@@ -241,7 +228,12 @@ def deterministic_report(
         FailureReason.RUNNER_SYSTEM,
         FailureReason.NO_RUNNER,
     )
-    remediation = _REMEDIATION.get(attr.reason, "Inspect the log excerpt and address the failing step.")
+    fix = (
+        "Get the job's log first: without it nothing says what to fix."
+        if job.log_error
+        else "Read the error in the log excerpt and fix the command that printed it."
+    )
+    remediation = _REMEDIATION.get(attr.reason, fix)
     if attr.rule_id == "oom_137":
         remediation = "Reduce memory use or raise the runner memory limit (exit 137 = OOM/SIGKILL)."
 
@@ -251,8 +243,8 @@ def deterministic_report(
             "the job's log could not be read, so there is no log excerpt and the "
             f"phase rests on the CI system's own failure reason alone. {job.log_error}"
         )
-    if degraded:
-        factors.append("ci-doctor could not reach the LLM; this is the deterministic fallback report.")
+    if no_model:
+        factors.append(f"ci-doctor wrote this report without the model. {no_model}")
 
     category = _infer_category(attr.reason)
     return Report(
@@ -263,15 +255,17 @@ def deterministic_report(
         is_infra_not_code=is_infra,
         likely_flaky=False,
         root_cause=attr.terminal_evidence
-        or f"Deterministic analysis attributes the failure to the {attr.phase} phase (rule '{attr.rule_id}').",
+        or f"No single log line names the cause. The job failed in the {attr.phase} phase (rule '{attr.rule_id}').",
         contributing_factors=factors,
         evidence=[
             Evidence(
                 section=str(attr.phase),
                 excerpt=_capped(excerpt),
-                why_it_matters="Terminal evidence selected by deterministic attribution.",
+                why_it_matters="The part of the log where the job failed.",
             )
-        ],
+        ]
+        if excerpt
+        else [],
         remediation=[
             RemediationStep(
                 order=1, action=remediation, rationale=f"reason={attr.reason}, rule={attr.rule_id}"
@@ -294,6 +288,12 @@ def _handoff(job: Job, attr: Attribution, excerpt: str) -> str:
         Plain prose with no markup, so copying it out of the terminal yields
         exactly what an agent should receive.
     """
+    if job.log_error:
+        return (
+            f'CI job "{job.name}" failed in the {attr.phase} phase (reason: {attr.reason}), '
+            f"but its log could not be read: {job.log_error}\n"
+            "Get the log before changing any code. Then diagnose the root cause and fix it."
+        )
     return (
         f'CI job "{job.name}" failed in the {attr.phase} phase '
         f"(reason: {attr.reason}, rule: {attr.rule_id}).\n"
