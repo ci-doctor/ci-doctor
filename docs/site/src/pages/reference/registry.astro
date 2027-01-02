@@ -132,7 +132,8 @@ const config = `matchers:
     <ul>
         <li><strong>GitHub Actions:</strong> a token with read access to the registry's repository contents. The job's own <code>github.token</code> can't read another private repository.</li>
         <li><strong>GitLab CI:</strong> <code>CI_DOCTOR_MATCHERS_TOKEN: $CI_JOB_TOKEN</code>, with your project on the registry project's <a href="https://docs.gitlab.com/ci/jobs/ci_job_token/">job token allowlist</a>.</li>
-        <li><strong>Your machine, or a registry on another host than the CI job's:</strong> also set <code>CI_DOCTOR_MATCHERS_TOKEN_HOST</code> to that host, such as <code>github.com</code>.</li>
+        <li><strong>Your machine:</strong> nothing more if the registry is on the host this repo was cloned from (its <code>origin</code> remote).</li>
+        <li><strong>A registry on any other host:</strong> also set <code>CI_DOCTOR_MATCHERS_TOKEN_HOST</code> to that host, such as <code>github.com</code>.</li>
     </ul>
     <p>
         The token goes only to that host, which is never read from

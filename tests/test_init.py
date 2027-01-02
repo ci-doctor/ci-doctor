@@ -9,7 +9,7 @@ import yaml
 
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.outage import outage
-from ci_doctor.matchers.registry.transports import Fetched, Unreachable
+from ci_doctor.matchers.registry.transports import Fetched, Unreachable, git
 from ci_doctor.matchers.registry.transports.http import HttpTransport
 from tests.support import PY_BUNDLES, PY_MATCHERS, invoke, write_registry
 
@@ -173,6 +173,29 @@ def test_offline_a_registry_url_is_saved_for_the_team(offline, monkeypatch, keys
         "include": ["official/python"],
     }
     assert _matchers(_user_config_dir / "config.yml") is None
+
+
+def test_offline_a_private_git_registry_is_read_with_the_token(offline, monkeypatch, keys):
+    """On a laptop nothing but git's remote says which host the token is for."""
+    sent = []
+
+    def refresh(location, _timeout, _since):
+        sent.append(git._token("git.test"))
+        files = {p.name: p.read_bytes() for p in (offline.parent / "registry").glob("*.yaml")}
+        git._SNAPSHOTS[location] = ("c0", files)
+        return git._SNAPSHOTS[location]
+
+    for name in ("CI_SERVER_URL", "GITHUB_SERVER_URL", git.TOKEN_HOST_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(git.TOKEN_ENV, "s3cret")
+    monkeypatch.setattr(git, "origin", lambda: ("git.test", "acme/app"))
+    monkeypatch.setattr(git, "_SNAPSHOTS", {})
+    monkeypatch.setattr(git, "_refresh", refresh)
+    result = _init(monkeypatch, keys, "git+https://git.test/acme/matchers" + ENTER * 3)
+    assert result.exit_code == 0, result.output
+    assert set(sent) == {"s3cret"}
+    saved = (offline / ".ci-doctor.yml").read_text()
+    assert "git+https://git.test/acme/matchers" in saved and "s3cret" not in saved
 
 
 def test_offline_a_folder_is_saved_for_this_person(offline, monkeypatch, keys, _user_config_dir):
