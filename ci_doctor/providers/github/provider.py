@@ -118,6 +118,7 @@ class GitHubProvider(CIProvider, SCMProvider):
         config: Config,
         environ: Mapping[str, str] | None = None,
         *,
+        repo: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         """Set up the API client. Nothing is sent until the first call.
@@ -125,6 +126,7 @@ class GitHubProvider(CIProvider, SCMProvider):
         Args:
             config: The effective config; only `config.github` is read.
             environ: Where the token, CA variables and GITHUB_* vars come from. Defaults to os.environ.
+            repo: The repository to read. Defaults to the CI variable, then the git origin.
             transport: Replaces the network, for tests.
 
         Raises:
@@ -143,13 +145,14 @@ class GitHubProvider(CIProvider, SCMProvider):
             limits=self.cfg.limits,
             transport=transport,
         )
+        self.repo = repo
         self._repo_path: str | None = None
         # Which attempt of its run each job and run read here belongs to: a re-run lists the
         # jobs it did not re-run from earlier attempts, and the run's log archive is one attempt's.
         self._attempt: dict[str, int | None] = {}
 
     def _repo(self) -> str:
-        """The repository's API path, from GITHUB_REPOSITORY or the git origin.
+        """The repository's API path: the one given, else from GITHUB_REPOSITORY or the git origin.
 
         Returns:
             `/repos/<owner>/<name>`.
@@ -158,7 +161,7 @@ class GitHubProvider(CIProvider, SCMProvider):
             ValueError: If neither names a repository.
         """
         if self._repo_path is None:
-            name = self.environ.get("GITHUB_REPOSITORY") or origin_repo("GITHUB_REPOSITORY")
+            name = self.repo or self.environ.get("GITHUB_REPOSITORY") or origin_repo("GITHUB_REPOSITORY")
             if not name:
                 raise ValueError("GITHUB_REPOSITORY is not set and git origin gave no repository")
             self._repo_path = f"/repos/{quote(name, safe='/')}"

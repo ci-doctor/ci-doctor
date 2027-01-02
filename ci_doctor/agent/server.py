@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 
 from ci_doctor import __version__
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import load_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
@@ -30,6 +29,7 @@ from ci_doctor.service.analyze import Tell, diagnose_run
 from ci_doctor.service.brief import Brief
 from ci_doctor.service.runs import MAX_LIMIT, list_runs
 from ci_doctor.service.setup import validate
+from ci_doctor.service.target import NoRepository, resolve
 from ci_doctor.service.telemetry import brief_event, call_properties
 from ci_doctor.telemetry import client as telemetry
 
@@ -39,6 +39,14 @@ _T = TypeVar("_T")
 _READ = ToolAnnotations(read_only_hint=True)
 #: Reads a CI system or a registry: the answer can differ between two calls.
 _READ_REMOTE = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+NO_REPOSITORY = (
+    "No repository here. Call again with `repo`. If you don't know it, ask the user for the repository "
+    "or the run's URL."
+)
+_REPO = Field(
+    description="The repository, as `owner/name` or its URL. Only needed outside its checkout; "
+    "a run's URL already names it."
+)
 _EDIT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
 
 
@@ -76,6 +84,8 @@ def _reported(tool: Callable[_P, _T]) -> Callable[_P, _T]:
     def reported(*args: _P.args, **kwargs: _P.kwargs) -> _T:
         try:
             return tool(*args, **kwargs)
+        except NoRepository:
+            raise ToolError(NO_REPOSITORY) from None
         except (SetupError, CiUnavailable) as err:
             raise ToolError(redact_text(str(err))) from None
         except Exception as err:  # noqa: BLE001 - one failed call is an answer, not a dead server
@@ -155,7 +165,12 @@ def build(files: ConfigFiles) -> MCPServer:
 
     @server.tool(title="Diagnose a CI run", annotations=_READ_REMOTE)
     @_reported
-    def analyze_run(run_id: str, ctx: Context, job_id: str | None = None) -> list[Brief]:
+    def analyze_run(
+        run_id: Annotated[str, Field(description="The pipeline/run id, or the URL of a run or job.")],
+        ctx: Context,
+        job_id: str | None = None,
+        repo: Annotated[str | None, _REPO] = None,
+    ) -> list[Brief]:
         """Diagnose a failed CI run: one brief per failed job. Call once per run.
 
         Each brief has the failing phase (settled), the log excerpt that matters, and instructions
@@ -170,11 +185,12 @@ def build(files: ConfigFiles) -> MCPServer:
         Pass job_id to look at a single job; don't call it again for a job it already briefed.
         Empty when the run has no failed job.
         """
-        cfg = load_config(files.paths(), uses=("ci",))  # never the model (invariant #12)
+        # Never the model (invariant #12).
+        cfg, where = resolve(files, ("ci",), run_id, repo or None, job_id)
         tell = _teller(ctx, cfg)
         tell("Loading matchers")
         specs, revisions = load_with_revisions(cfg.matchers)
-        diagnoses = diagnose_run(run_id, cfg, specs, job_id, run_budget=RUN_BUDGET_TOKENS, tell=tell)
+        diagnoses = diagnose_run(where.run_id, cfg, specs, where.job_id, RUN_BUDGET_TOKENS, tell, where.repo)
         telemetry.report("brief", lambda: [brief_event(d, cfg, revisions) for d in diagnoses])
         telemetry.annotate(ctx.request_id, lambda: call_properties(diagnoses, cfg, revisions))
         # The brief's own instructions are the LLM mode's system prompt; an agent gets its own version,
@@ -207,6 +223,7 @@ def build(files: ConfigFiles) -> MCPServer:
             str | None, Field(description="Only runs created at or before this ISO 8601 date or time.")
         ] = None,
         limit: Annotated[int, Field(ge=1, le=MAX_LIMIT, description="The most runs to return.")] = 10,
+        repo: Annotated[str | None, _REPO] = None,
     ) -> list[RunSummary]:
         """List the project's CI pipelines/runs, newest first, to find the id analyze_run takes.
 
@@ -214,7 +231,8 @@ def build(files: ConfigFiles) -> MCPServer:
         current branch.
         """
         run_filter = RunFilter(status, branch, sha, actor, event, since, until, limit)
-        return list_runs(load_config(files.paths(), uses=("ci",)), run_filter)
+        cfg, where = resolve(files, ("ci",), repo=repo or None)
+        return list_runs(cfg, run_filter, where.repo)
 
     @server.tool(title="Search matchers", annotations=_READ_REMOTE)
     @_reported

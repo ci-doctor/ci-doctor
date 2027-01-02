@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import yaml
 from typer.testing import CliRunner, Result
 
@@ -33,6 +34,7 @@ from ci_doctor.core.ports import CIProvider
 from ci_doctor.engine import MatcherV1, Spec
 from ci_doctor.matchers.registry.index import write_index
 from ci_doctor.matchers.registry.resolve import load
+from ci_doctor.providers.hosts import HOSTS
 from ci_doctor.providers.registry import SEGMENTERS, segmenter_for
 
 #: A step or section: its name, then the lines it printed.
@@ -334,6 +336,20 @@ def json_reply(body: Any, status: int = 200, **headers: str) -> httpx.Response:
         The response.
     """
     return httpx.Response(status, json=body, headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+
+def in_repository(monkeypatch: pytest.MonkeyPatch, name: str | None = "acme/app") -> None:
+    """Name the current repository the way each CI system does, or make sure nothing does.
+
+    Args:
+        monkeypatch: pytest's own.
+        name: The repository; None for nowhere.
+    """
+    for host in HOSTS.values():
+        if name:
+            monkeypatch.setenv(host.repo_env, name)
+        else:
+            monkeypatch.delenv(host.repo_env, raising=False)
 
 
 # --- the command line --------------------------------------------------------------

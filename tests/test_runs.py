@@ -227,7 +227,7 @@ def _summary(**kw):
 def test_a_secret_in_a_title_is_redacted(monkeypatch):
     """A commit title is free text from a person: it is scrubbed like any log line (invariant #5)."""
     fake = _Fake([_summary(title=f"rotate {SECRET}")])
-    monkeypatch.setattr(service, "make_ci_provider", lambda cfg: fake)
+    monkeypatch.setattr(service, "make_ci_provider", lambda cfg, repo=None: fake)
     [run] = service.list_runs(load_config(environ={}), RunFilter())
     assert SECRET not in run.title and "[REDACTED:" in run.title
 
@@ -245,7 +245,7 @@ def test_a_secret_in_a_title_is_redacted(monkeypatch):
 def test_a_filter_the_ci_would_misread_is_refused_before_any_call(monkeypatch, run_filter, message):
     """A bad limit, status or date fails with the fix, and the provider is never asked."""
     fake = _Fake()
-    monkeypatch.setattr(service, "make_ci_provider", lambda cfg: fake)
+    monkeypatch.setattr(service, "make_ci_provider", lambda cfg, repo=None: fake)
     with pytest.raises(SetupError, match=message):
         service.list_runs(load_config(environ={}), run_filter)
     assert fake.filters == []
@@ -254,7 +254,7 @@ def test_a_filter_the_ci_would_misread_is_refused_before_any_call(monkeypatch, r
 def test_a_date_with_a_time_is_accepted(monkeypatch):
     """ISO 8601 with a time and zone passes through untouched."""
     fake = _Fake()
-    monkeypatch.setattr(service, "make_ci_provider", lambda cfg: fake)
+    monkeypatch.setattr(service, "make_ci_provider", lambda cfg, repo=None: fake)
     service.list_runs(load_config(environ={}), RunFilter(since="2026-11-01T08:00:00+00:00"))
     assert fake.filters[0].since == "2026-11-01T08:00:00+00:00"
 
@@ -264,7 +264,9 @@ def test_an_api_failure_becomes_a_message_not_a_traceback(monkeypatch):
     from ci_doctor.providers.api_client import ApiError
 
     monkeypatch.setattr(
-        service, "make_ci_provider", lambda cfg: _Fake(error=ApiError("GitHub", 401, "Bad credentials"))
+        service,
+        "make_ci_provider",
+        lambda cfg, repo=None: _Fake(error=ApiError("GitHub", 401, "Bad credentials")),
     )
     monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", "t")
     with pytest.raises(

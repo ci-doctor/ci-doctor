@@ -5,6 +5,7 @@
 Separate from `registry.py`'s tables, which build an adapter once all of this is configured.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,12 +23,18 @@ class Host:
         public: The public instance's host, as in a git remote.
         marker: The file or folder that says a repo uses its CI.
         api: Turns the address of an instance, as seen in a browser, into its `base_url`.
+        repo_env: The variable its CI jobs have the repository in.
+        run_page: Matches the path of a run's or a job's page, without the `/` before it.
+        depth: How many parts a repository's path has; None when it varies.
     """
 
     label: str
     public: str
     marker: str
     api: Callable[[str], str]
+    repo_env: str
+    run_page: re.Pattern[str]
+    depth: int | None = None
 
 
 def _github_api(address: str) -> str:
@@ -41,8 +48,26 @@ def _github_api(address: str) -> str:
 
 
 HOSTS: dict[str, Host] = {
-    "github": Host("GitHub", "github.com", ".github/workflows", _github_api),
-    "gitlab": Host("GitLab", "gitlab.com", ".gitlab-ci.yml", lambda address: address),
+    "github": Host(
+        "GitHub",
+        "github.com",
+        ".github/workflows",
+        _github_api,
+        repo_env="GITHUB_REPOSITORY",
+        run_page=re.compile(
+            r"(?P<repo>[^/]+/[^/]+)/actions/runs/(?P<run>\d+)"
+            r"(?:/attempts/(?P<attempt>\d+))?(?:/job/(?P<job>\d+))?(?:/|$)"
+        ),
+        depth=2,
+    ),
+    "gitlab": Host(
+        "GitLab",
+        "gitlab.com",
+        ".gitlab-ci.yml",
+        lambda address: address,
+        repo_env="CI_PROJECT_ID",
+        run_page=re.compile(r"(?P<repo>.+?)/-/(?:pipelines/(?P<run>\d+)|jobs/(?P<job>\d+))(?:/|$)"),
+    ),
 }
 
 

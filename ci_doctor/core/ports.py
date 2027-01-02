@@ -40,6 +40,19 @@ class CIProvider(ABC):
             The run, with every job attached but logs not yet fetched.
         """
 
+    def run_of_job(self, job_id: str) -> str:
+        """Find the run a job is in, where a job's web page doesn't name it.
+
+        Optional: needed only by a CI system with such pages.
+
+        Args:
+            job_id: The CI system's job id.
+
+        Returns:
+            The run's id.
+        """
+        raise ValueError("this CI system can't find a run by its job")
+
     @abstractmethod
     def fetch_job_log(self, job: "Job") -> str | None:
         """Fetch one job's raw trace.

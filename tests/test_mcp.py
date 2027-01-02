@@ -33,6 +33,7 @@ PYTEST_FAILURE = [
 def project(tmp_path, monkeypatch, fx_registry):
     """A project directory as the cwd, its `.ci-doctor.yml` selecting `fx/pytest`."""
     monkeypatch.chdir(tmp_path)
+    support.in_repository(monkeypatch)
     config = tmp_path / ".ci-doctor.yml"
     config.write_text(
         yaml.safe_dump({"matchers": {"registries": {"fx": str(fx_registry)}, "include": ["fx/pytest"]}})
@@ -70,6 +71,7 @@ def _wire(monkeypatch, project, provider="github", names="ab", unreadable=None):
 
     With `unreadable`, fetching a job's log fails with that message instead.
     """
+    support.in_repository(monkeypatch)
     project.write_text(project.read_text() + f"ci: {provider}\n")
 
     class Provider(support.ProviderDefaults):
@@ -91,7 +93,7 @@ def _wire(monkeypatch, project, provider="github", names="ab", unreadable=None):
                 raise LogUnavailable(unreadable)
             return support.script_log(provider, PYTEST_FAILURE)
 
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: Provider())
 
 
 @pytest.mark.parametrize("provider", support.PROVIDERS)
@@ -164,7 +166,7 @@ def test_analyze_run_briefs_each_failed_job_and_writes_nothing(project, tmp_path
 def test_a_failure_reaches_the_agent_as_a_message_and_the_server_survives(project, monkeypatch):
     """A crash comes back readable and redacted; it does not take the server down."""
 
-    def crash(cfg):
+    def crash(cfg, repo=None):
         raise ConnectionError(f"401 from the CI system, token {SECRET}")
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", crash)
@@ -285,7 +287,7 @@ def test_list_runs_hands_the_filter_to_the_provider_and_returns_summaries(projec
                 )
             ]
 
-    monkeypatch.setattr("ci_doctor.service.runs.make_ci_provider", lambda cfg: Provider())
+    monkeypatch.setattr("ci_doctor.service.runs.make_ci_provider", lambda cfg, repo=None: Provider())
     [run] = _result(project, "list_runs", status="failed", branch="main", event="push", limit=3)
     assert seen == [RunFilter(RunStatus.FAILED, "main", None, None, RunEvent.PUSH, None, None, 3)]
     assert (run["id"], run["status"], run["web_url"]) == ("42", "failed", "https://ci/run/42")
@@ -307,7 +309,7 @@ def test_list_runs_tells_the_agent_its_filters():
 
     [tool] = [t for t in anyio.run(tools).tools if t.name == "list_runs"]
     props = tool.input_schema["properties"]
-    assert set(props) == {"status", "branch", "sha", "actor", "event", "since", "until", "limit"}
+    assert set(props) == {"status", "branch", "sha", "actor", "event", "since", "until", "limit", "repo"}
     assert all("description" in p for p in props.values())
     assert "failed" in tool.input_schema["$defs"]["RunStatus"]["enum"]
     assert tool.annotations.read_only_hint
@@ -353,7 +355,7 @@ def test_a_run_with_big_excerpts_fits_one_budget(project, monkeypatch):
         def fetch_job_log(self, job):
             return support.script_log("github", failures[job.id])
 
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: Provider())
     full = _result(project, "analyze_run", run_id="42")
     monkeypatch.setattr("ci_doctor.agent.server.RUN_BUDGET_TOKENS", 1200)
     fitted = _result(project, "analyze_run", run_id="42")
@@ -394,7 +396,7 @@ def _run_of(project, monkeypatch, jobs):
         def fetch_job_log(self, job):
             return support.script_log("github", next(lines for n, _, lines, *_ in jobs if n == job.id))
 
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Provider())
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: Provider())
 
 
 def test_jobs_cancelled_because_another_failed_keep_their_verdict_but_not_their_excerpt(project, monkeypatch):
@@ -515,4 +517,4 @@ def test_every_tool_has_a_title_and_hides_the_context():
     listed = anyio.run(tools)
     assert all(t.title for t in listed)
     [analyze] = [t for t in listed if t.name == "analyze_run"]
-    assert set(analyze.input_schema["properties"]) == {"run_id", "job_id"}
+    assert set(analyze.input_schema["properties"]) == {"run_id", "job_id", "repo"}

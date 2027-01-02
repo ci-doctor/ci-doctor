@@ -15,12 +15,13 @@ from ci_doctor.service.setup import why_failed
 MAX_LIMIT = 50
 
 
-def list_runs(cfg: Config, run_filter: RunFilter) -> list[RunSummary]:
+def list_runs(cfg: Config, run_filter: RunFilter, repo: str | None = None) -> list[RunSummary]:
     """The project's runs that match, newest first, their titles redacted (invariant #5).
 
     Args:
         cfg: The effective config; `ci:` names the CI system.
         run_filter: What to keep.
+        repo: The repository; None for the current one.
 
     Returns:
         At most `run_filter.limit` runs; empty when none match.
@@ -30,7 +31,7 @@ def list_runs(cfg: Config, run_filter: RunFilter) -> list[RunSummary]:
     """
     _check(run_filter)
     try:
-        runs = make_ci_provider(cfg).list_runs(run_filter)
+        runs = make_ci_provider(cfg, repo).list_runs(run_filter)
     except ApiError as err:
         raise SetupError(f"could not list runs: {why_failed(err, cfg)}") from None
     except ValueError as err:

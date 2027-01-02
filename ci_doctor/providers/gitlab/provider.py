@@ -92,6 +92,7 @@ class GitLabProvider(CIProvider, SCMProvider):
         config: Config,
         environ: Mapping[str, str] | None = None,
         *,
+        repo: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         """Set up the API client and log the instance's version.
@@ -99,6 +100,7 @@ class GitLabProvider(CIProvider, SCMProvider):
         Args:
             config: The effective config; only `config.gitlab` is read.
             environ: Where the token, CA variables and CI_* vars come from. Defaults to os.environ.
+            repo: The repository to read. Defaults to the CI variable, then the git origin.
             transport: Replaces the network, for tests.
 
         Raises:
@@ -116,6 +118,7 @@ class GitLabProvider(CIProvider, SCMProvider):
             limits=self.cfg.limits,
             transport=transport,
         )
+        self.repo = repo
         self._project_path: str | None = None
         self._log_version()
 
@@ -130,7 +133,7 @@ class GitLabProvider(CIProvider, SCMProvider):
             log.warning(f"could not detect GitLab version (continuing): {err}")
 
     def _project(self) -> str:
-        """The project's API path, from CI_PROJECT_ID or the git origin.
+        """The project's API path: the one given, else from CI_PROJECT_ID or the git origin.
 
         Returns:
             `/projects/<id>`. Outside CI the id is the URL-encoded `group/project`
@@ -140,7 +143,7 @@ class GitLabProvider(CIProvider, SCMProvider):
             ValueError: If neither names a project.
         """
         if self._project_path is None:
-            pid = self.environ.get("CI_PROJECT_ID") or origin_repo("CI_PROJECT_ID")
+            pid = self.repo or self.environ.get("CI_PROJECT_ID") or origin_repo("CI_PROJECT_ID")
             if not pid:
                 raise ValueError("CI_PROJECT_ID is not set and git origin gave no project")
             self._project_path = f"/projects/{quote(pid, safe='')}"
@@ -171,6 +174,10 @@ class GitLabProvider(CIProvider, SCMProvider):
             jobs=jobs,
         )
 
+    def run_of_job(self, job_id: str) -> str:
+        """The pipeline a job is in: a job's page doesn't name it."""
+        return str(self.api.get_json(f"{self._project()}/jobs/{int(job_id)}")["pipeline"]["id"])
+
     def _merge_request_ref(self) -> MergeRequestRef | None:
         """Resolve the MR from the predefined CI variable.
 
@@ -180,6 +187,9 @@ class GitLabProvider(CIProvider, SCMProvider):
         """
         iid = self.environ.get("CI_MERGE_REQUEST_IID")
         if not iid:
+            return None
+        # The variable is about the pipeline we run in: a run named by its address can be another project's.
+        if self.repo and self.repo.lower() != self.environ.get("CI_PROJECT_PATH", "").lower():
             return None
         return MergeRequestRef(iid=iid, project_id=self.environ.get("CI_PROJECT_ID"))
 
