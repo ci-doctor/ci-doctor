@@ -24,6 +24,7 @@ from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.environ import switched_on
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.providers.git_origin import checkout_root
 from ci_doctor.providers.hosts import HOSTS
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,22 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _ENV_PREFIX = "CI_DOCTOR_"
 _TOP_LEVEL = set(Config.model_fields)  # provider, gitlab, llm, ...
 REPO_CONFIG = Path(".ci-doctor.yml")
+
+
+def project_config() -> Path:
+    """The project's config file, whether or not it exists: the one for where the command runs.
+
+    Returns:
+        The nearest `.ci-doctor.yml`, from the working directory up to the root of its git checkout,
+        else the one to create at that root. Outside a checkout, the working directory's. The path
+        is relative to the working directory.
+    """
+    here, root = Path.cwd(), checkout_root()
+    if root is None:
+        return REPO_CONFIG
+    folders = [d for d in (here, *here.parents) if d.is_relative_to(root)]
+    folder = next((d for d in folders if (d / REPO_CONFIG).is_file()), root)
+    return Path(os.path.relpath(folder / REPO_CONFIG, here))
 
 
 def user_config() -> Path:
@@ -172,7 +189,7 @@ def repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Pa
         repo_config: As given to :func:`load_config`.
 
     Returns:
-        The given files, or `./.ci-doctor.yml` when none were given and it exists.
+        The given files, or :func:`project_config` when none were given and it exists.
 
     Raises:
         SetupError: If a given file does not exist.
@@ -181,7 +198,7 @@ def repo_paths(repo_config: str | Path | Iterable[str | Path] | None) -> list[Pa
         repo_config = [repo_config]
     paths = [Path(p) for p in repo_config or []]
     if not paths:
-        return [REPO_CONFIG] if REPO_CONFIG.is_file() else []
+        return [found] if (found := project_config()).is_file() else []
     if missing := [p for p in paths if not p.is_file()]:
         raise SetupError(f"config file not found: {missing[0]}")
     return paths
@@ -221,8 +238,16 @@ def read_file(path: Path) -> tuple[str, dict]:
 
 
 def _file_layer(path: Path) -> dict:
-    """One config file's layer, its relative registry paths anchored to its directory."""
+    """One config file's layer, its relative registry paths anchored to its directory.
+
+    So is a `ca_bundle` of the project's config found in a parent folder: it means the same file
+    wherever in the project the command runs.
+    """
     layer = read_file(path)[1]
+    if path != REPO_CONFIG and path == project_config():
+        for vendor in HOSTS:
+            if isinstance(block := layer.get(vendor), dict) and "ca_bundle" in block:
+                block["ca_bundle"] = anchor_registry(block["ca_bundle"], path.parent)
     matchers = layer.get("matchers")
     registries = matchers.get("registries") if isinstance(matchers, dict) else None
     if isinstance(registries, dict):  # anything else fails validation later
@@ -284,14 +309,14 @@ def load_config(
 
     Args:
         repo_config: One config file path, or several applied left to right so the
-            last one wins. Defaults to ``./.ci-doctor.yml`` when that exists and
+            last one wins. Defaults to :func:`project_config` when that exists and
             none were given; no repo layer at all when it does not.
         overrides: The CLI-flag layer, applied last and therefore winning.
         environ: Environment to read. Defaults to :data:`os.environ`; tests pass
             ``{}`` to get a hermetic load.
         uses: What the caller will contact with the user's secrets: the CI system (`ci`), the
             model (`llm`). Pass `()` only when neither is contacted: it skips the checks for both.
-        local: Read ``./.ci-doctor.yml`` when no file is given. False for a run of another repository.
+        local: Read the project's config when no file is given. False for a run of another repository.
 
     Returns:
         The validated config.

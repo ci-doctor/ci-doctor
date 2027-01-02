@@ -24,6 +24,7 @@ from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.detect import Suggestion
 from ci_doctor.matchers.registry.resolve import load_with_revisions
+from ci_doctor.providers.git_origin import checkout_root
 from ci_doctor.service import matchers
 from ci_doctor.service.analyze import Tell, diagnose_run
 from ci_doctor.service.brief import Brief
@@ -265,7 +266,7 @@ def build(files: ConfigFiles) -> MCPServer:
         Every official matcher runs by default; add these with add_matchers only if the user
         wants to run fewer.
         """
-        return matchers.suggest(files.editable().matchers, Path.cwd())
+        return matchers.suggest(files.editable().matchers, checkout_root() or Path.cwd())
 
     @server.tool(title="Add matchers", annotations=_EDIT)
     @_reported

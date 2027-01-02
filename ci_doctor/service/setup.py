@@ -13,7 +13,7 @@ from ci_doctor.lib.outage import server_error
 from ci_doctor.matchers.models import Ref
 from ci_doctor.matchers.registry.resolve import load as load_matchers
 from ci_doctor.providers.api_client import ApiError
-from ci_doctor.providers.git_origin import origin
+from ci_doctor.providers.git_origin import checkout_root, origin
 from ci_doctor.providers.hosts import HOSTS, likely
 from ci_doctor.providers.registry import make_ci_provider
 from ci_doctor.providers.tokens import read_token
@@ -58,7 +58,10 @@ def token_status(cfg: Config) -> str:
 
 def _other_ci(cfg: Config) -> str:
     """A hint for a repo of another CI system than the default, which nobody chose here."""
-    if "ci" in cfg.model_fields_set or (guess := likely(Path.cwd(), origin()[0])) == cfg.ci:
+    if (
+        "ci" in cfg.model_fields_set
+        or (guess := likely(checkout_root() or Path.cwd(), origin()[0])) == cfg.ci
+    ):
         return ""
     return f" This looks like a {HOSTS[guess].label} repo: set `ci: {guess}`, or run `ci-doctor init`."
 

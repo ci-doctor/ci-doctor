@@ -205,7 +205,7 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 | `list_runs` | Lists the project's runs, newest first, filtered by status, branch, commit, actor, event or date |
 | `analyze_run` | Briefs each failed job of a run, named by its id or URL, for the agent to explain |
 | `search_matchers`, `suggest_matchers`, `list_matchers` | Browse the registries; suggest bundles from the repo's files; show what the config selects |
-| `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
+| `add_matchers`, `remove_matchers` | Edit `matchers.include` in the project's `.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 
 Outside a checkout, `list_runs` and `analyze_run` take the repository in `repo`; the agent asks you when it
@@ -285,7 +285,8 @@ uv sync --extra google        # or: pip install '.[google]'      — Gemini / Ve
 <summary><b>Configuration</b></summary>
 
 Layered and pydantic-validated: `defaults.yml` < your user config < repo `.ci-doctor.yml` <
-`CI_DOCTOR_*` env < CLI flags, with nested env vars using `__` (`CI_DOCTOR_LLM__MODEL=…`).
+`CI_DOCTOR_*` env < CLI flags. The repo's file is the nearest one from the current folder up to the
+root of the git checkout. Nested env vars use `__` (`CI_DOCTOR_LLM__MODEL=…`).
 Unknown keys are an error. On your own computer, a repo's config can't pick which secret is read or
 where it is sent until [you confirm it](https://docs.cidoc.dev/reference/configuration/#secrets).
 Minimal config:

@@ -218,7 +218,7 @@ imports the MCP SDK.
 - **Matcher selection is shared with the CLI.** `search_matchers`, `suggest_matchers`,
   `list_matchers`, `add_matchers` and `remove_matchers` call `service/matchers.py`, as the
   commands do.
-  Edits go to `./.ci-doctor.yml` unless `--write-to` names another file.
+  Edits go to the project's file (`config/loader.py`'s `project_config`) unless `--write-to` names another file.
 - **Text the agent is told** lives in `llm/prompts/`, like every prompt (invariant #8).
 - **`ci-doctor agent install` connects agents to the server.** Each agent is a module in
   `agent/harness/targets/` that knows its config file and format; `lib/edit/` has one
