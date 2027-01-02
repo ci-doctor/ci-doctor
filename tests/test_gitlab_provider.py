@@ -131,7 +131,7 @@ def test_project_falls_back_to_the_origin_path_url_encoded(monkeypatch):
 
 
 def test_the_instance_version_is_logged_and_a_gated_probe_is_not_fatal(caplog):
-    """The version is logged; if the endpoint refuses, a warning is logged and setup continues."""
+    """The version is logged; if the endpoint refuses, setup continues without a word."""
     with caplog.at_level(logging.INFO, logger="ci_doctor.gitlab"):
         _gitlab({})
     assert "connected to GitLab 17.5.0 (abc)" in caplog.text
@@ -139,7 +139,7 @@ def test_the_instance_version_is_logged_and_a_gated_probe_is_not_fatal(caplog):
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="ci_doctor.gitlab"):
         _gitlab({("GET", f"{API}/version"): json_reply({"message": "401 Unauthorized"}, 401)})
-    assert "could not detect GitLab version (continuing): GitLab API: HTTP 401" in caplog.text
+    assert caplog.text == ""
 
 
 def test_fetch_job_log_and_empty_is_none():

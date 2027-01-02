@@ -238,6 +238,7 @@ def test_a_secret_in_a_title_is_redacted(monkeypatch):
         (RunFilter(limit=0), "limit must be between 1 and 50"),
         (RunFilter(limit=51), "limit must be between 1 and 50"),
         (RunFilter(status=RunStatus.UNKNOWN), "status `unknown` only describes a run"),
+        (RunFilter(event=RunEvent.OTHER), "event `other` only describes a run"),
         (RunFilter(since="last week"), "since must be an ISO 8601 date"),
         (RunFilter(until="2026-13-01"), "until must be an ISO 8601 date"),
     ],

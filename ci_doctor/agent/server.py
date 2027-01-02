@@ -167,9 +167,12 @@ def build(files: ConfigFiles) -> MCPServer:
     @server.tool(title="Diagnose a CI run", annotations=_READ_REMOTE)
     @_reported
     def analyze_run(
-        run_id: Annotated[str, Field(description="The pipeline/run id, or the URL of a run or job.")],
+        run_id: Annotated[
+            str,
+            Field(coerce_numbers_to_str=True, description="The pipeline/run id, or the URL of a run or job."),
+        ],
         ctx: Context,
-        job_id: str | None = None,
+        job_id: Annotated[str | None, Field(coerce_numbers_to_str=True)] = None,
         repo: Annotated[str | None, _REPO] = None,
     ) -> list[Brief]:
         """Diagnose a failed CI run: one brief per failed job. Call once per run.

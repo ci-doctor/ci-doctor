@@ -73,8 +73,14 @@ class AnalyzeCommand(Command):
         except CiUnavailable as exc:
             log.error(f"{exc}\nExiting 0, so this doesn't change the pipeline's result.")
             raise SystemExit(0) from None
+        except KeyboardInterrupt:
+            log.warning("Stopped.")
+            raise SystemExit(0) from None
         except BaseException as exc:  # noqa: BLE001 - analyzer must never alter pipeline outcome
-            log.error(f"internal error, exiting 0 to preserve pipeline status: {exc}")
+            log.error(
+                f"internal error, exiting 0 to preserve pipeline status: {type(exc).__name__}: {exc}\n"
+                "This is a bug in ci-doctor: `ci-doctor report` helps you report it."
+            )
             raise SystemExit(0) from None
 
     def _analyze(self, target: str | None, job_id: str | None, output_format: "OutputFormat") -> None:
@@ -83,16 +89,25 @@ class AnalyzeCommand(Command):
         Raises:
             SetupError: On a broken setup, detected before analysis starts.
         """
-        replay = target is not None and Path(target).is_file()
-        if target is not None and not replay and not is_address(target) and self._looks_like_a_path(target):
+        if target is None:
+            raise SetupError(
+                "nothing to analyze: pass a run's URL or id, or the path to a saved log, "
+                "such as `ci-doctor analyze job.log`."
+            )
+        replay = Path(target).is_file()
+        if replay and not os.access(target, os.R_OK):
+            raise SetupError(f"can't read the log file {target}: permission denied.")
+        if replay and job_id:
+            log.warning("--job-id is ignored: a saved log holds one job.")
+        if not replay and not is_address(target) and self._looks_like_a_path(target):
+            if Path(target).is_dir():
+                raise SetupError(f"{target} is a folder. Pass one log file in it.")
             raise SetupError(f"no such log file: {target}")
-        if target is None or replay:
-            cfg, where = load_config(config_files(), uses=("llm",) if replay else ("ci", "llm")), Target()
+        if replay:
+            cfg, where = load_config(config_files(), uses=("llm",)), Target()
         else:
             cfg, where = self._find(target, job_id)
         log.info(f"config: ci {cfg.ci}, git host {cfg.scm_vendor or 'none'}")
-        if target is None:
-            raise SetupError("nothing to do: pass a pipeline id, or the path to a log to replay.")
         run = provider = None
         with spinner("Reading the matcher registries") as show:
 
@@ -109,16 +124,29 @@ class AnalyzeCommand(Command):
                 )
 
         if not results:
-            typer.echo("no failed jobs to analyze.")
+            as_json = output_format is OutputFormat.JSON
+            if as_json:
+                typer.echo("[]")
+            typer.echo("no failed jobs to analyze.", err=as_json)
             return
+        if replay:
+            self._check_log(target, results[0].job.log or "")
         if output_format is OutputFormat.JSON:
             typer.echo(json.dumps(payload(results), indent=2))
         elif cfg.output.terminal:
             self._render(results, run)
-        if written := write_artifacts(results, cfg, run):
-            typer.echo(f"wrote {' and '.join(written)}", err=True)
-        else:
-            log.info("not in a project, so no report files; set output.markdown_path or json_path for them")
+        try:
+            if written := write_artifacts(results, cfg, run):
+                typer.echo(f"wrote {' and '.join(written)}", err=True)
+            else:
+                log.info(
+                    "not in a project, so no report files; set output.markdown_path or json_path for them"
+                )
+        except OSError as err:  # the report is printed already, and the note can still be posted
+            log.warning(
+                f"could not write {err.filename}: {(err.strerror or str(err)).lower()}. "
+                "Set output.markdown_path and output.json_path to files you can write."
+            )
         with spinner("Posting the note") if run and cfg.output.mr_note else nullcontext():
             note = post_note(provider, run, results, cfg)
         if note:
@@ -146,6 +174,14 @@ class AnalyzeCommand(Command):
                 return resolve(given, uses, target, answer, job_id)
             except BadAddress as err:
                 step("Can't use it", str(err), Mark.WARN)
+
+    @staticmethod
+    def _check_log(target: str, text: str) -> None:
+        """Say when a saved log can't support the report about it."""
+        if not text.strip():
+            log.warning(f"{target} is empty, so the report says nothing about the job. Save its log again.")
+        elif "\0" in text:  # UTF-16, or no text at all
+            log.warning(f"{target} isn't UTF-8 text, so the report may be wrong. Save it as UTF-8.")
 
     def _render(self, results: list[JobResult], run: Run | None) -> None:
         """The report panels on stdout: a pipeline view for a multi-job live run.

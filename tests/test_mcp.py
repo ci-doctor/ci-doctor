@@ -163,6 +163,12 @@ def test_analyze_run_briefs_each_failed_job_and_writes_nothing(project, tmp_path
     assert sorted(p.name for p in tmp_path.iterdir()) == before
 
 
+def test_analyze_run_takes_an_id_sent_as_a_number(project, monkeypatch):
+    """Some agents send a number where the schema says text."""
+    _wire(monkeypatch, project)
+    assert len(_result(project, "analyze_run", run_id=42)) == 2
+
+
 def test_a_failure_reaches_the_agent_as_a_message_and_the_server_survives(project, monkeypatch):
     """A crash comes back readable and redacted; it does not take the server down."""
 
@@ -258,11 +264,11 @@ def test_check_setup_says_when_the_api_token_is_missing(project, monkeypatch):
     monkeypatch.delenv("CI_DOCTOR_GITHUB_TOKEN", raising=False)
     project.write_text(project.read_text() + "ci: github\n")
     summary = _result(project, "check_setup")
-    assert summary.startswith("config ok") and "No API token: set CI_DOCTOR_GITHUB_TOKEN" in summary
+    assert summary.startswith("config ok") and "No API token. Set CI_DOCTOR_GITHUB_TOKEN" in summary
 
     monkeypatch.setenv("CI_DOCTOR_GITHUB_TOKEN", SECRET)
     summary = _result(project, "check_setup")
-    assert summary.endswith("API token: set.") and SECRET not in summary
+    assert summary.endswith("The API token is set.") and SECRET not in summary
 
 
 def test_list_runs_hands_the_filter_to_the_provider_and_returns_summaries(project, monkeypatch):

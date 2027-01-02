@@ -42,9 +42,6 @@ from ci_doctor.providers.tokens import read_token
 
 log = logging.getLogger("ci_doctor.github")
 
-#: No log: it expired (410), or the job never started (404).
-_NO_LOG = frozenset({404, 410})
-
 #: Headers GitHub asks REST clients to send.
 _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 
@@ -163,7 +160,10 @@ class GitHubProvider(CIProvider, SCMProvider):
         if self._repo_path is None:
             name = self.repo or self.environ.get("GITHUB_REPOSITORY") or origin_repo("GITHUB_REPOSITORY")
             if not name:
-                raise ValueError("GITHUB_REPOSITORY is not set and git origin gave no repository")
+                raise ValueError(
+                    "can't tell which repository to use: there is no git remote named origin here, "
+                    "and GITHUB_REPOSITORY isn't set."
+                )
             self._repo_path = f"/repos/{quote(name, safe='/')}"
         return self._repo_path
 
@@ -205,18 +205,20 @@ class GitHubProvider(CIProvider, SCMProvider):
             job: The job, with its GitHub id.
 
         Returns:
-            The log, or None when there is none (empty, expired, or the job never started).
+            The log, or None when there is none (empty, or the job never started).
 
         Raises:
-            LogUnavailable: If the log exists but could not be read (§7).
+            LogUnavailable: If the log exists but could not be read (§7), or has expired.
         """
         try:
             text = self.api.get_text(self._log_path(job))
         except ApiError as err:
-            if err.status in _NO_LOG:
-                log.debug(f"job {job.id} has no log (HTTP {err.status})")
+            if err.status == 404:
+                log.debug(f"job {job.id} has no log (HTTP 404)")
                 return None
-            raise LogUnavailable(err.detail) from None
+            if err.status == 410:  # the job did run
+                raise LogUnavailable("This job's log has expired. Re-run the job to get a new one.") from None
+            raise LogUnavailable(err.detail) from err
         log.debug(f"job {job.id} log: {len(text)} chars")
         return text or None
 

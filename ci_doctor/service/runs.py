@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import date, datetime
 
 from ci_doctor.config.schemas import Config
-from ci_doctor.core.models import RunFilter, RunStatus, RunSummary
+from ci_doctor.core.models import RunEvent, RunFilter, RunStatus, RunSummary
 from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from ci_doctor.providers.api_client import ApiError
@@ -43,12 +43,16 @@ def _check(run_filter: RunFilter) -> None:
     """Refuse a filter the CI system would misread rather than answer wrongly.
 
     Raises:
-        SetupError: If the limit is out of range, a date is not ISO 8601, or the status is `unknown`.
+        SetupError: If the limit is out of range, a date is not ISO 8601, or the status or event is one to read, not to filter by.
     """
     if not 1 <= run_filter.limit <= MAX_LIMIT:
         raise SetupError(f"limit must be between 1 and {MAX_LIMIT}, got {run_filter.limit}")
     if run_filter.status == RunStatus.UNKNOWN:
         raise SetupError("status `unknown` only describes a run; filter by a known status")
+    if run_filter.event == RunEvent.OTHER:
+        raise SetupError(
+            "event `other` only describes a run; filter by push, pull_request, schedule or manual"
+        )
     for name, value in (("since", run_filter.since), ("until", run_filter.until)):
         if value is not None and not _is_iso(value):
             raise SetupError(f"{name} must be an ISO 8601 date or time, e.g. 2026-11-01, got {value!r}")

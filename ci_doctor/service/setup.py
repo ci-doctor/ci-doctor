@@ -2,13 +2,16 @@
 
 import logging
 import os
+from math import ceil
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 from ci_doctor.config.loader import load_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.trust import Uses
 from ci_doctor.core.models import RunFilter
-from ci_doctor.errors import SetupError
+from ci_doctor.errors import LogUnavailable, SetupError
 from ci_doctor.lib.outage import server_error
 from ci_doctor.matchers.models import Ref
 from ci_doctor.matchers.registry.resolve import load as load_matchers
@@ -42,7 +45,12 @@ def validate(paths: list[Path], uses: Uses = ("ci", "llm")) -> str:
     matchers = load_matchers(cfg.matchers)
     registries = len({Ref.parse(r).alias for r in cfg.matchers.include})
     summary = f"config ok: ci={cfg.ci}, scm={cfg.scm_vendor}, {len(matchers)} matchers from {registries} registries."
-    return f"{summary} {token_status(cfg)}".rstrip()
+    if cfg.ci in HOSTS and not _repo(cfg):
+        summary += " There is no repository here, so runs can only be read by their URL."
+    try:
+        return f"{summary} {token_status(cfg)}".rstrip()
+    except ValueError as err:  # an unreadable token file
+        raise SetupError(str(err)) from None
 
 
 def token_status(cfg: Config) -> str:
@@ -52,8 +60,8 @@ def token_status(cfg: Config) -> str:
     if block is None or env is None:
         return ""
     if read_token(block.token_file, env, os.environ):
-        return "API token: set."
-    return f"No API token: set {env} to read private projects and job logs.{_other_ci(cfg)}"
+        return "The API token is set."
+    return f"No API token. Set {env} to read private projects and job logs.{_other_ci(cfg)}"
 
 
 def _other_ci(cfg: Config) -> str:
@@ -100,7 +108,7 @@ def check_ci(cfg: Config) -> tuple[bool, str]:
         return False, why_failed(err, cfg)
     except (AttributeError, KeyError, TypeError):  # JSON, but not this API's
         log.debug("the CI check got an unexpected reply", exc_info=True)
-        raise WrongAddress(f"something other than {HOSTS[cfg.ci].label} answers there") from None
+        raise WrongAddress(_not_the_api(cfg, "an unexpected reply")) from None
     except ValueError as err:  # no git remote, or an unreadable certificate file
         return False, f"not checked: {err}"
     finally:
@@ -108,13 +116,14 @@ def check_ci(cfg: Config) -> tuple[bool, str]:
     return (True, "can read this repo's runs") if _has_token(cfg) else (False, token_status(cfg))
 
 
-def why_failed(err: ApiError, cfg: Config, run_id: str | None = None) -> str:
+def why_failed(err: ApiError, cfg: Config, run_id: str | None = None, repo: str | None = None) -> str:
     """What to do about a failed call to the CI system.
 
     Args:
         err: The failure.
         cfg: The effective config.
         run_id: The run asked for, if any: a 404 may be about it.
+        repo: The repository asked for; None for the current one.
 
     Returns:
         A sentence or two, naming the token's variable but never the token.
@@ -125,17 +134,72 @@ def why_failed(err: ApiError, cfg: Config, run_id: str | None = None) -> str:
     if err.status >= 500:
         return server_error(label, err.detail)
     if err.foreign:
-        return f"something other than {label} answers there ({err.detail})"
-    if "rate limited" in err.detail:
-        return f"{label}: {err.detail}"
+        return _not_the_api(cfg, err.detail)
+    if err.wait is not None:
+        minutes = ceil(err.wait / 60)
+        when = f"{minutes} minutes" if minutes > 1 else "a minute"
+        more = "" if _has_token(cfg) else f", or set {block.token_env} for a higher limit"
+        return f"{label} is limiting requests. Try again in {when}{more}."
     if err.status == 401 and _has_token(cfg):
-        return f"the token in {block.token_env} was refused: it is wrong or expired"
+        return f"the token in {_source(block)} was refused: it is wrong or expired. Put a new one there."
     if err.status in (401, 403, 404):
         run = f"no run {run_id} here, or " if run_id and err.status == 404 else ""
         if _has_token(cfg):
-            return f"{run}the token in {block.token_env} can't see this repo's runs ({err.detail}).{_other_ci(cfg)}"
-        return f"{run}this repo isn't visible without an API token: set {block.token_env}.{_other_ci(cfg)}"
-    return f"{label}: {err.detail}"
+            said = f"the token in {_source(block)} can't see this repo's runs ({err.detail})."
+        else:  # no `token: X`: redaction would blank it on the way to an agent
+            said = f"this repo isn't visible without an API token. Set {block.token_env} to one that can read its CI runs."
+        asked = f"ci-doctor asked {_host(cfg)} for {name}." if (name := repo or _repo(cfg)) else ""
+        return f"{run}{said} {asked}".rstrip() + _other_ci(cfg)
+    return f"{label} refused the request ({err.detail})."
+
+
+def why_no_log(err: LogUnavailable, cfg: Config) -> str:
+    """What to do about a job log that could not be read."""
+    cause = err.__cause__
+    # Logs can come from a storage host of their own: a reply that isn't the API's says nothing about `base_url`.
+    if not isinstance(cause, ApiError) or (cause.foreign and cause.status and cause.status < 500):
+        return str(err)
+    if cause.status != 403 or cause.wait is not None:
+        return why_failed(cause, cfg)
+    block = getattr(cfg, cfg.ci)
+    if _has_token(cfg):
+        return f"the token in {_source(block)} isn't allowed to read job logs ({cause.detail.removesuffix('.')})."
+    return f"{HOSTS[cfg.ci].label} wants an API token for job logs. Set {block.token_env} to one that can read CI runs."
+
+
+def why_no_note(err: Exception, cfg: Config) -> str:
+    """What to do about a note that could not be posted; `scm` names the git host."""
+    if not isinstance(err, ApiError):
+        return str(err)
+    host = cfg.model_copy(update={"ci": cfg.scm_vendor})
+    if err.status not in (401, 403, 404) or err.wait is not None or err.foreign:
+        return why_failed(err, host)
+    block, scope = getattr(cfg, cfg.scm_vendor), f"`{HOSTS[cfg.scm_vendor].note_scope}`"
+    if _has_token(host):
+        return f"the token in {_source(block)} can't comment there ({err.detail}). It needs {scope}."
+    return f"that needs an API token. Set {block.token_env} to one with {scope}."
+
+
+def _not_the_api(cfg: Config, detail: str) -> str:
+    return (
+        f"{_host(cfg)} doesn't answer like {HOSTS[cfg.ci].label}'s API ({detail}). "
+        f"Check {cfg.ci}.base_url, or sign in to your proxy or VPN."
+    )
+
+
+def _host(cfg: Config) -> str | None:
+    """The CI system's host; its whole address can hold a password."""
+    return urlsplit(getattr(cfg, cfg.ci).base_url).hostname
+
+
+def _repo(cfg: Config) -> str | None:
+    """The current repository, as the adapters find it."""
+    return os.environ.get(HOSTS[cfg.ci].repo_env) or origin()[1]
+
+
+def _source(block: Any) -> str:  # noqa: ANN401 - a vendor's settings
+    """Where the token came from: the file, when it has one."""
+    return block.token_file if read_token(block.token_file, block.token_env, {}) else block.token_env
 
 
 def _wrong_address(err: ApiError) -> bool:

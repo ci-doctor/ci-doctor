@@ -25,6 +25,7 @@ class Host:
         api: Turns the address of an instance, as seen in a browser, into its `base_url`.
         repo_env: The variable its CI jobs have the repository in.
         run_page: Matches the path of a run's or a job's page, without the `/` before it.
+        note_scope: What its token needs to post a note.
         depth: How many parts a repository's path has; None when it varies.
     """
 
@@ -34,6 +35,7 @@ class Host:
     api: Callable[[str], str]
     repo_env: str
     run_page: re.Pattern[str]
+    note_scope: str
     depth: int | None = None
 
 
@@ -58,6 +60,7 @@ HOSTS: dict[str, Host] = {
             r"(?P<repo>[^/]+/[^/]+)/actions/runs/(?P<run>\d+)"
             r"(?:/attempts/(?P<attempt>\d+))?(?:/job/(?P<job>\d+))?(?:/|$)"
         ),
+        note_scope="pull-requests: write",
         depth=2,
     ),
     "gitlab": Host(
@@ -67,6 +70,7 @@ HOSTS: dict[str, Host] = {
         lambda address: address,
         repo_env="CI_PROJECT_ID",
         run_page=re.compile(r"(?P<repo>.+?)/-/(?:pipelines/(?P<run>\d+)|jobs/(?P<job>\d+))(?:/|$)"),
+        note_scope="api",
     ),
 }
 

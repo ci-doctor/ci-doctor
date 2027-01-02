@@ -91,7 +91,7 @@ def test_on_the_public_host_the_address_is_not_asked(repo, origin, keys):
     out = _init(keys, ENTER)
     assert "Which CI system runs your jobs? · GitHub" in out and "address" not in out
     assert _saved(repo) == {"ci": "github"}
-    assert "▲  CI · GitHub: No API token: set CI_DOCTOR_GITHUB_TOKEN" in out
+    assert "▲  CI · GitHub: No API token. Set CI_DOCTOR_GITHUB_TOKEN" in out
 
 
 def test_a_company_gitlab_is_two_enters(repo, origin, api, monkeypatch, keys):
@@ -124,7 +124,7 @@ def test_a_wrong_address_is_asked_again(repo, origin, api, monkeypatch, keys):
     typed = ["typo.acme.com", "https://wiki.acme.com", "https://ghe.acme.com"]
     out = _init(keys, ENTER + "".join(ERASE + address + ENTER for address in typed))
     assert "That address doesn't work yet · Can't reach typo.acme.com. Check the address, your VPN" in out
-    assert "something other than GitHub answers there (HTTP 404: Not Found)" in out
+    assert "wiki.acme.com doesn't answer like GitHub's API (HTTP 404: Not Found)" in out
     assert _saved(repo) == {"ci": "github", "github": {"base_url": "https://ghe.acme.com/api/v3"}}
     # It isn't the git remote's host, so the next command would stop: say now what allows it.
     assert "set CI_DOCTOR_GITHUB__BASE_URL=https://ghe.acme.com/api/v3 in your environment" in out
@@ -256,10 +256,8 @@ def test_json_from_another_service_is_a_wrong_address(repo, origin, api):
 
 def test_a_repo_without_a_remote_is_not_checked(repo):
     """Nothing says which project to ask for."""
-    assert check_ci(load_config([])) == (
-        False,
-        "not checked: GITHUB_REPOSITORY is not set and git origin gave no repository",
-    )
+    ok, said = check_ci(load_config([]))
+    assert not ok and "not checked: can't tell which repository" in said and "no git remote" in said
 
 
 @pytest.mark.parametrize(
