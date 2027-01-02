@@ -112,8 +112,8 @@ denoise:
 
 output:
   terminal: true
-  markdown_path: report.md
-  json_path: report.json
+  markdown_path: report.md       # unless you set them, both files are only
+  json_path: report.json         # written in CI and inside a git checkout
   mr_note: false                 # post/update a note on the MR/PR (needs a live pipeline)
 
 redaction:

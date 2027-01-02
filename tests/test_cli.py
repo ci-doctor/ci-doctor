@@ -31,6 +31,7 @@ def registry_config(tmp_path, monkeypatch, fx_registry):
     """Run in tmp_path with a `.ci-doctor.yml` selecting the test registry's matchers."""
     monkeypatch.chdir(tmp_path)
     support.in_repository(monkeypatch)
+    (tmp_path / ".git").mkdir()  # a project, so the report files are written
     (tmp_path / ".ci-doctor.yml").write_text(
         f"matchers:\n  registries:\n    fx: {fx_registry}\n  include: [fx/all]\n"
     )

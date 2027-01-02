@@ -115,8 +115,10 @@ class AnalyzeCommand(Command):
             typer.echo(json.dumps(payload(results), indent=2))
         elif cfg.output.terminal:
             self._render(results, run)
-        write_artifacts(results, cfg, run)
-        typer.echo(f"wrote {cfg.output.markdown_path} and {cfg.output.json_path}", err=True)
+        if written := write_artifacts(results, cfg, run):
+            typer.echo(f"wrote {' and '.join(written)}", err=True)
+        else:
+            log.info("not in a project, so no report files; set output.markdown_path or json_path for them")
         with spinner("Posting the note") if run and cfg.output.mr_note else nullcontext():
             note = post_note(provider, run, results, cfg)
         if note:

@@ -10,6 +10,13 @@ ci-doctor analyze ~/Downloads/failing-job.log
 # set, the repo is read from your git origin (and it says so in a warning):
 ci-doctor analyze 123456`;
 
+const anywhere = `uv tool install ci-doctorr                # or: pipx install ci-doctorr
+export CI_DOCTOR_GITHUB_TOKEN=...         # read-only; or CI_DOCTOR_GITLAB_TOKEN
+
+ci-doctor analyze https://github.com/acme/app/actions/runs/18234567890
+ci-doctor analyze 18234567890             # asks which repository
+ci-doctor agent install --location global # your coding agents, for every project`;
+
 const offline = `# Where there IS internet — build a wheel bundle:
 pip wheel ci-doctorr -w ./wheels
 
@@ -48,6 +55,19 @@ ci-doctor config --validate`;
         Passing a path that exists means no run is fetched — see
         <a href={url("/start/first-run/")}>First run</a>. The selected matchers are
         still read from their registries.
+    </p>
+
+    <h2 id="anywhere">From any folder</h2>
+    <p>
+        Install it once for your user, and paste the URL of the failed run or job. Nothing
+        needs to be cloned:
+    </p>
+    <Code code={anywhere} lang="bash" theme="github-dark" />
+    <p>
+        The URL must be on github.com, gitlab.com or the server your config names in
+        <code>base_url</code>. Your user config applies, never the config of a project you
+        happen to be in. Outside a checkout the report is only printed: no files are left
+        behind.
     </p>
 
     <h2 id="offline">As an offline wheel bundle</h2>

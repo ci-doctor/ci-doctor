@@ -32,7 +32,7 @@ const jsonOut = `# Everything a script or a coding agent needs, on stdout:
 ci-doctor analyze --format json "$CI_PIPELINE_ID" | jq '.[0].handoff_prompt'
 
 # Logs and progress go to stderr, so the pipe only ever carries the report.
-# report.md and report.json are still written as artifacts either way.`;
+# In CI and inside a checkout, report.md and report.json are still written either way.`;
 
 const configCmd = `ci-doctor config           # the effective config, every layer merged
 ci-doctor config --diff    # only what your file/env/flags change vs the defaults

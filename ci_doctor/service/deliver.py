@@ -1,11 +1,14 @@
 """Delivering a finished analysis: `report.md`, `report.json` and the MR/PR note."""
 
 import json
+from os import environ
 from pathlib import Path
 
 from ci_doctor.config.schemas import Config
 from ci_doctor.core.models import Run
+from ci_doctor.lib.environ import switched_on
 from ci_doctor.lib.files import ENCODING
+from ci_doctor.providers.git_origin import checkout_root
 from ci_doctor.providers.registry import make_scm_provider
 from ci_doctor.service.analyze import JobResult
 
@@ -41,16 +44,29 @@ def pipeline_markdown(run: Run | None, results: list[JobResult]) -> str:
     return "\n\n---\n\n".join(MarkdownRenderer().render(r.report) for r in results)
 
 
-def write_artifacts(results: list[JobResult], cfg: Config, run: Run | None) -> None:
+def write_artifacts(results: list[JobResult], cfg: Config, run: Run | None) -> list[str]:
     """Write `report.md` and `report.json` where the config says.
+
+    In CI and inside a checkout, both. Anywhere else the current folder is just where someone
+    happened to be, so only a path the config sets is written.
 
     Args:
         results: One :class:`~ci_doctor.service.analyze.JobResult` per analyzed job.
         cfg: The effective config, supplying the output paths.
         run: The analyzed run, or None for offline replay.
+
+    Returns:
+        The paths written.
     """
-    Path(cfg.output.markdown_path).write_text(pipeline_markdown(run, results), encoding=ENCODING)
-    Path(cfg.output.json_path).write_text(json.dumps(payload(results), indent=2), encoding=ENCODING)
+    here = switched_on("CI", environ) or checkout_root() is not None
+    output, written = cfg.output, []
+    if here or "markdown_path" in output.model_fields_set:
+        Path(output.markdown_path).write_text(pipeline_markdown(run, results), encoding=ENCODING)
+        written.append(output.markdown_path)
+    if here or "json_path" in output.model_fields_set:
+        Path(output.json_path).write_text(json.dumps(payload(results), indent=2), encoding=ENCODING)
+        written.append(output.json_path)
+    return written
 
 
 def post_note(ci_provider: object, run: Run | None, results: list[JobResult], cfg: Config) -> str | None:
