@@ -6,6 +6,12 @@ from pydantic import Field, model_validator
 
 from ci_doctor.config.schemas._base import HOST_PART, Strict
 
+#: How to write each block.
+_EXAMPLES = {
+    "azure": 'azure: {endpoint: "https://<name>.openai.azure.com", api_version: "2024-10-21"}',
+    "aws": "aws: {region: us-east-1}",
+    "gcp": "gcp: {project: <id>, location: us-central1}",
+}
 #: The settings block each cloud backend requires.
 _BACKEND_BLOCK = {
     "azure": "azure",
@@ -118,6 +124,7 @@ class LLMConfig(Strict):
     )
     timeout_seconds: int = Field(
         default=120,
+        gt=0,
         description="Wall-clock budget for one LLM call, schema-repair retry and SDK retries included. "
         "Also the per-request timeout.",
     )
@@ -135,7 +142,9 @@ class LLMConfig(Strict):
         """A backend that takes a settings block must be given one."""
         block = _BACKEND_BLOCK.get(self.backend)
         if block and getattr(self, block) is None:
-            raise ValueError(f"llm.backend '{self.backend}' requires an `llm.{block}:` block")
+            raise ValueError(
+                f"backend '{self.backend}' needs its settings too, such as `{_EXAMPLES[block]}`."
+            )
         return self
 
     @property

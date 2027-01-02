@@ -3,9 +3,11 @@
 Every field needs a `description`: it is what editors show when completing a config.
 """
 
+from typing import Annotated
+
 from pydantic import ConfigDict, Field
 
-from ci_doctor.config.schemas._base import Strict
+from ci_doctor.config.schemas._base import PHASE, Strict
 from ci_doctor.config.schemas.analysis import AnalysisConfig
 from ci_doctor.config.schemas.denoise import DenoiseConfig
 from ci_doctor.config.schemas.extraction import ExtractionConfig
@@ -51,9 +53,9 @@ class Config(Strict):
     analysis: AnalysisConfig = Field(
         default_factory=AnalysisConfig, description="Job selection and LLM skipping."
     )
-    phases: dict[str, str] = Field(
+    phases: dict[str, Annotated[str, Field(pattern=PHASE)]] = Field(
         default_factory=dict,
-        description="Section/step name -> phase (setup, script, after_script, ...). Deep-merged onto the shipped map.",
+        description="Section/step name -> phase (provision, prepare, fetch, script, post or unknown). Deep-merged onto the shipped map.",
     )
     matchers: MatchersConfig = Field(
         default_factory=MatchersConfig, description="Matcher registries, and what to load from them."

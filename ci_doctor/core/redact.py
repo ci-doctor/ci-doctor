@@ -72,7 +72,13 @@ def _env_secret_literals(environ: Mapping[str, str]) -> list[str]:
         Distinct values of at least 6 characters, longest first so a short
         secret that is a substring of a longer one cannot pre-empt it.
     """
-    vals = {v for name, v in environ.items() if v and len(v) >= 6 and _SECRET_ENV_NAME.search(name)}
+    vals = {
+        v
+        for name, v in environ.items()
+        if len(v) >= 6
+        and _SECRET_ENV_NAME.search(name)
+        and not (name.endswith("_ENV") and v in environ)  # the name of a variable, which errors need
+    }
     return sorted(vals, key=len, reverse=True)  # longest first, so substrings don't pre-empt
 
 

@@ -127,7 +127,7 @@ def test_a_wrong_address_is_asked_again(repo, origin, api, monkeypatch, keys):
     assert "something other than GitHub answers there (HTTP 404: Not Found)" in out
     assert _saved(repo) == {"ci": "github", "github": {"base_url": "https://ghe.acme.com/api/v3"}}
     # It isn't the git remote's host, so the next command would stop: say now what allows it.
-    assert "set CI_DOCTOR_GITHUB__BASE_URL=https://ghe.acme.com/api/v3 in your environment" in out
+    assert "set CI_DOCTOR_GITHUB__BASE_URL to https://ghe.acme.com/api/v3 in your environment" in out
 
 
 def test_enter_again_keeps_an_address_that_does_not_answer(repo, origin, api, keys):

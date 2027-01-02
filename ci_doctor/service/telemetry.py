@@ -14,9 +14,9 @@ from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from ci_doctor.config.edit import read_block
+from ci_doctor.config.explain import ENVIRONMENT, explain
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import env_overlay, shared_paths, user_config
+from ci_doctor.config.loader import env_overlay, read_file, shared_paths, user_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.schemas.telemetry import TelemetryConfig
 from ci_doctor.engine import Output, estimate_tokens
@@ -67,10 +67,10 @@ def decision(files: ConfigFiles, environ: Mapping[str, str] | None = None) -> De
     if switched_on("DO_NOT_TRACK", environ) or environ.get("CI"):
         return Decision(on=False)
     personal = [
-        _read("the environment", env_overlay(environ).get(KEY)),
-        _read(str(user_config()), read_block(user_config(), KEY)),
+        _read(ENVIRONMENT, env_overlay(environ).get(KEY)),
+        _read(str(user_config()), _block(user_config())),
     ]
-    shared = [_read(str(p), read_block(p, KEY)) for p in shared_paths(files.paths())]
+    shared = [_read(str(p), _block(p)) for p in shared_paths(files.paths())]
     if any(cfg.enabled is False for cfg in personal + shared):
         return Decision(on=False)
     on = any(cfg.enabled for cfg in personal)
@@ -86,7 +86,7 @@ def install_id() -> str | None:
     Raises:
         SetupError: If the user config's `telemetry:` block is invalid.
     """
-    return _read(str(user_config()), read_block(user_config(), KEY)).id
+    return _read(str(user_config()), _block(user_config())).id
 
 
 def save(yes: bool, files: ConfigFiles) -> Path:
@@ -115,12 +115,19 @@ def save(yes: bool, files: ConfigFiles) -> Path:
     return target.target()
 
 
+def _block(path: Path) -> object:
+    """A file's `telemetry:` value as written, or None."""
+    return read_file(path)[1].get(KEY) if path.exists() else None
+
+
 def _read(source: str, block: object) -> TelemetryConfig:
     """One layer's `telemetry:` block; an absent block says nothing."""
+    if block == 0:  # `telemetry: false` or `0` is a no too, though the rest of ci-doctor wants a block
+        return TelemetryConfig(enabled=False)
     try:
-        return TelemetryConfig.model_validate(block or {})
+        return Config.model_validate({} if block is None else {KEY: block}).telemetry
     except ValidationError as err:
-        raise SetupError(f"{source}: invalid telemetry config: {err}") from None
+        raise SetupError(explain(err, [(source, {KEY: block})])) from None
 
 
 def brief_event(diagnosis: "Diagnosis", cfg: Config, revisions: Mapping[str, str]) -> dict[str, object]:

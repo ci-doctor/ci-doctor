@@ -11,7 +11,7 @@ class AnalysisConfig(Strict):
     include_allowed_failures: bool = Field(
         default=False, description="Analyze jobs marked allow_failure. They are noise by default."
     )
-    max_jobs_analyzed: int = Field(default=10, description="Cap on failed jobs analyzed per run.")
+    max_jobs_analyzed: int = Field(default=10, ge=1, description="Cap on failed jobs analyzed per run.")
     max_parallel_jobs: int = Field(
         default=4,
         ge=1,

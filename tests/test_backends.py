@@ -529,7 +529,7 @@ def test_bedrock_mantle_builds_an_openai_shaped_model(aws_env):
 )
 def test_a_cloud_backend_requires_its_settings_block(backend, block):
     """Choosing a cloud backend without its block fails at load, naming the block."""
-    with pytest.raises(SetupError, match=f"llm.{block}:"):
+    with pytest.raises(SetupError, match=f"such as `{block}:"):
         load_config(environ={}, overrides={"llm": {"backend": backend, "model": "m"}})
 
 

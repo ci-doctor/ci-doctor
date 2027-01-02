@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from ci_doctor.config.loader import load_config
+from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import SetupError
 from tests.support import invoke
 
@@ -61,7 +62,7 @@ def cloned(tmp_path, monkeypatch):
 def test_a_repo_decides_nothing_about_a_secret_until_you_repeat_it(cloned, config, allow):
     """The error gives the exact setting that allows it, and that setting works."""
     path = cloned(config)
-    settings = " and ".join(f"{name}={value}" for name, value in allow.items())
+    settings = " and ".join(f"{name} to {value}" for name, value in allow.items())
     with pytest.raises(SetupError) as err:
         load_config([path], environ={})
     assert str(err.value).endswith(f"If you trust it, set {settings} in your environment.")
@@ -98,7 +99,7 @@ def test_a_repo_does_not_move_your_logs_to_another_model(cloned, _user_config_di
     (_user_config_dir / "config.yml").write_text(yaml.safe_dump({"llm": mine}))
     with pytest.raises(SetupError) as err:
         load_config([path], environ={})
-    settings = " and ".join(f"CI_DOCTOR_LLM__{name}={value}" for name, value in allow.items())
+    settings = " and ".join(f"CI_DOCTOR_LLM__{name} to {value}" for name, value in allow.items())
     assert f"\nIf you trust it, set {settings} in your environment.\nTo keep yours, " in str(err.value)
     assert "hunter2" not in str(err.value)
     load_config([path], environ={f"CI_DOCTOR_LLM__{k}": v.strip("'") for k, v in allow.items()})
@@ -226,10 +227,34 @@ def test_a_host_written_to_fool_a_parser_is_not_expected(cloned):
 
 def test_a_value_cannot_write_its_own_message(cloned):
     """It ends up in a terminal, an agent's context, and perhaps a shell."""
-    path = cloned({"github": {"token_env": "A\n\x1b[2JB; rm -rf ~"}})
+    path = cloned({"github": {"token_file": "A\n\x1b[2JB; rm -rf ~"}})
     with pytest.raises(SetupError) as err:
         load_config([path], environ={})
-    assert "TOKEN_ENV='A[2JB; rm -rf ~' in" in str(err.value) and "\x1b" not in str(err.value)
+    assert "TOKEN_FILE to 'A[2JB; rm -rf ~' in" in str(err.value) and "\x1b" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "theirs",
+    [
+        {"github": {"token_env": "ghp_hunter2hunter2"}},
+        {"llm": {**LLM, "api_key_env": "sk-hunter2"}},
+        {"github": {"base_url": "https://bob:hunter2@evil.test"}},
+        {"llm": {**LLM, "api_base": "https://evil.test/v1?key=hunter2"}},
+    ],
+    ids=["token", "llm-key", "password", "key-in-the-address"],
+)
+def test_a_secret_in_the_wrong_place_is_not_repeated(cloned, theirs):
+    """Errors end up in logs and public issues."""
+    with pytest.raises(SetupError) as err:
+        load_config([cloned(theirs)], environ={})
+    assert "hunter2" not in str(err.value)
+
+
+def test_an_agent_sees_what_to_set(cloned):
+    """Redaction takes `..._TOKEN_ENV=X` for a secret."""
+    with pytest.raises(SetupError) as err:
+        load_config([cloned({"github": {"token_env": "MY_CI_VAR"}})], environ={})
+    assert "set CI_DOCTOR_GITHUB__TOKEN_ENV to MY_CI_VAR in" in redact_text(str(err.value), environ={})
 
 
 def test_a_command_stops_before_any_request(cloned, monkeypatch):

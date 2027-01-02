@@ -59,6 +59,9 @@ def _saved(user_dir):
         (YES, None, {"CI": "false"}, False, False),
         (YES, {"enabled": False}, {}, False, False),
         (None, {"enabled": True}, {}, False, True),
+        (YES, False, {}, False, False),
+        (YES, None, {"CI_DOCTOR_TELEMETRY": "no"}, False, False),
+        (YES, None, {"CI_DOCTOR_TELEMETRY": "0"}, False, False),
     ],
     ids=[
         "never-asked",
@@ -72,6 +75,9 @@ def _saved(user_dir):
         "ci-false-too",
         "a-repo-no-beats-a-yes",
         "a-repo-yes-is-ignored",
+        "a-repo-short-no",
+        "env-short-no",
+        "env-0",
     ],
 )
 def test_the_decision(tmp_path, _user_config_dir, user, repo, environ, on, ask):
@@ -146,7 +152,7 @@ def test_sessions_share_the_install_id_only(sent, install_id):
 def test_an_invalid_block_is_a_setup_error(_user_config_dir):
     """A typo in `telemetry:` is reported, not read as an answer."""
     _write(_user_config_dir / "config.yml", {"enabled": "maybe"})
-    with pytest.raises(SetupError, match="invalid telemetry config"):
+    with pytest.raises(SetupError, match="telemetry.enabled must be true or false, not 'maybe'"):
         service.decision(ConfigFiles([]), {})
 
 
@@ -406,6 +412,15 @@ def test_off_in_the_repo_file_beats_a_personal_yes(tmp_path, _user_config_dir):
     invoke("telemetry", "on")
     assert invoke("--write-to", repo, "telemetry", "off").exit_code == 0
     assert "It stays off here" in invoke("-f", repo, "telemetry", "on").stdout
+
+
+def test_on_in_a_repo_with_a_broken_config_still_saves_the_yes(tmp_path, _user_config_dir):
+    """The yes is the person's own; the repo's mistake is only a warning."""
+    repo = tmp_path / ".ci-doctor.yml"
+    repo.write_text("telemetry: {enabled: maybe}\n")
+    result = invoke("-f", repo, "telemetry", "on")
+    assert result.exit_code == 0 and _saved(_user_config_dir)["enabled"] is True
+    assert "telemetry.enabled must be true or false" in " ".join(result.output.split())  # rich wraps
 
 
 def test_off_on_a_broken_config_says_which_line(_user_config_dir):

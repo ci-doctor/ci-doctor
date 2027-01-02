@@ -42,17 +42,19 @@ def atomic_write_bytes(path: Path, body: bytes) -> None:
     Raises:
         SetupError: If the file can't be written, e.g. its directory is missing.
     """
-    real = path.resolve()
     try:
+        real = path.resolve()
         mode = stat.S_IMODE(real.stat().st_mode)
     except FileNotFoundError:
         umask = os.umask(0o077)  # the only way to read it is to set it; probe with a safe value
         os.umask(umask)
         mode = 0o666 & ~umask
+    except (OSError, RuntimeError) as err:  # RuntimeError: a link to itself, before Python 3.13
+        raise _cant_write(path, err) from None
     try:
         fd, tmp = tempfile.mkstemp(dir=real.parent, prefix=f".{real.name}.")
     except OSError as err:
-        raise SetupError(f"{path}: cannot write: {err.strerror or err}") from None
+        raise _cant_write(path, err) from None
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(body)
@@ -61,5 +63,15 @@ def atomic_write_bytes(path: Path, body: bytes) -> None:
     except BaseException as err:
         Path(tmp).unlink(missing_ok=True)
         if isinstance(err, OSError):
-            raise SetupError(f"{path}: cannot write: {err.strerror or err}") from None
+            raise _cant_write(path, err) from None
         raise
+
+
+def _cant_write(path: Path, err: Exception) -> SetupError:
+    if isinstance(err, FileNotFoundError):
+        why = f"the folder {path.resolve().parent} doesn't exist. Create it first"
+    elif isinstance(err, PermissionError):
+        why = f"permission denied. Check who owns it and {path.parent}"
+    else:
+        why = getattr(err, "strerror", None) or str(err)
+    return SetupError(f"Can't write {path}: {why}.")

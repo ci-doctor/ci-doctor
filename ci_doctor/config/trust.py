@@ -5,6 +5,7 @@ the token and any server to send it to. So on a person's computer these settings
 same value is in that person's environment or user config.
 """
 
+import re
 import shlex
 from collections.abc import Collection, Iterator
 from typing import Any, Literal
@@ -19,6 +20,8 @@ from ci_doctor.providers.hosts import HOSTS, base_url
 Uses = Collection[Literal["ci", "llm"]]
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
 Path = tuple[str, ...]
+#: A variable's name, and not a GitHub token, which has the same letters.
+_VARIABLE = re.compile(r"(?!gh[a-z]_|github_pat_)[A-Za-z_][A-Za-z0-9_]*")
 #: What decides who gets the logs and the model's key. A Google model can be a path that names the project.
 _MODEL_SERVER: tuple[Path, ...] = (
     ("llm", "backend"),
@@ -54,7 +57,17 @@ def unconfirmed(cfg: Config, mine: dict, shipped: dict, uses: Uses) -> str:
     ]
     if not asked:
         return ""
-    allow = " and ".join(f"CI_DOCTOR_{'__'.join(path).upper()}={_quoted(value)}" for path, value, _ in asked)
+    for path, value, _ in asked:
+        if path[-1].endswith("_env") and value and not _VARIABLE.fullmatch(value):
+            key = ".".join(path)
+            return (
+                f"{key} in this repo's config must be the name of a variable, not the token or key itself. "
+                f"Put the secret in a variable, and that variable's name in {key}."
+            )
+    # "to", not "=": redaction would take `..._TOKEN_ENV=X` for a secret and hide the fix from an agent.
+    allow = " and ".join(
+        f"CI_DOCTOR_{'__'.join(path).upper()} to {_allowed(value)}" for path, value, _ in asked
+    )
     told = "\n".join(f"This repo's config {does}." for *_, does in asked)
     moved = any(_is_server(path) and _chosen(path, mine, shipped) for path, *_ in asked)
     return f"{told}\nIf you trust it, set {allow} in your environment." + (f"\n{_KEEP}" if moved else "")
@@ -84,7 +97,7 @@ def _ci(cfg: Config, mine: dict, shipped: dict) -> Iterator[tuple[Path, Any, str
             *([base_url(vendor, remote)] if remote else []),
         ]
         if not _expected(block.base_url, expected, public):
-            yield path, block.base_url, f"sends your {label} token to {_quoted(block.base_url)}"
+            yield path, block.base_url, f"sends your {label} token to {_server(block.base_url)}"
         if not block.verify_ssl:
             yield (vendor, "verify_ssl"), False, f"turns off the certificate check for {label}"
 
@@ -108,7 +121,7 @@ def _llm(cfg: Config, mine: dict, shipped: dict) -> Iterator[tuple[Path, Any, st
         return
     for path, value in moved.items():
         if value in addresses:
-            yield path, value, f"sends your logs and LLM key to {_quoted(value)}"
+            yield path, value, f"sends your logs and LLM key to {_server(value)}"
         else:
             sets = f"sets {'.'.join(path)} to {_quoted(value)}" if value else f"clears {'.'.join(path)}"
             yield path, value, f"{sets}, which decides who gets your logs"
@@ -145,6 +158,25 @@ def _at(layer: dict, path: tuple[str, ...]) -> Any:  # noqa: ANN401 - unvalidate
     for part in path:
         node = node.get(part) if isinstance(node, dict) else None
     return node
+
+
+def _has_secret(value: object) -> bool:
+    """Whether an address may hold a password, or a key in its query."""
+    return "://" in str(value) and ("@" in str(value) or "?" in str(value))
+
+
+def _server(address: str) -> str:
+    """The address, or only its host when the rest may be a secret."""
+    if not _has_secret(address):
+        return _quoted(address)
+    try:
+        return _quoted(httpx.URL(address).host)
+    except httpx.InvalidURL:
+        return "another server"
+
+
+def _allowed(value: object) -> str:
+    return "the address in that config" if _has_secret(value) else _quoted(value)
 
 
 def _quoted(value: object) -> str:

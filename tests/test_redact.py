@@ -40,3 +40,11 @@ def test_a_lone_surrogate_does_not_crash_user_redaction():
     out = redact_text("x tok_abc \udcff", RedactionConfig(extra_patterns=[r"tok_\w+"]), environ={})
     assert "tok_abc" not in out
     assert "[REDACTED:custom0]" in out
+
+
+def test_the_name_of_a_variable_is_not_a_secret():
+    """A setting that says which variable holds the token may be shown; a token pasted there may not."""
+    environ = {"CI_DOCTOR_GITHUB__TOKEN_ENV": "MY_CI_VAR", "MY_CI_VAR": "x"}
+    assert redact_text("the token in MY_CI_VAR", environ=environ) == "the token in MY_CI_VAR"
+    pasted = {"CI_DOCTOR_GITHUB__TOKEN_ENV": "hunter2hunter2"}
+    assert "hunter2" not in redact_text("the value hunter2hunter2", environ=pasted)

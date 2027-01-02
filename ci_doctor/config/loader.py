@@ -9,6 +9,7 @@ import logging
 import os
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
+from difflib import get_close_matches
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from ci_doctor.config import trust
-from ci_doctor.config.explain import explain
+from ci_doctor.config.explain import ENVIRONMENT, explain, fields_at
 from ci_doctor.config.schemas import Config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.environ import switched_on
@@ -35,6 +36,17 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 _ENV_PREFIX = "CI_DOCTOR_"
 _TOP_LEVEL = set(Config.model_fields)  # provider, gitlab, llm, ...
 REPO_CONFIG = Path(".ci-doctor.yml")
+
+#: Part of what the YAML parser says -> what to do about it. Its own words name no tab, bracket or quote.
+_YAML_FIXES = {
+    "cannot start any token": "Indent with spaces, not tabs, and quote a value that starts with @, % or `.",
+    "mapping values are not allowed": "Check the indentation, and quote a value that has a colon and a space in it.",
+    "did not find expected": "Check the indentation, and for a bracket or quote that isn't closed, there or above.",
+    "unexpected end of stream": "A quote isn't closed, there or above.",
+    "undefined alias": "Quote a value that starts with *.",
+    "unhashable key": "Quote a value that starts with { or [.",
+    "another document": "Keep one document: remove the second `---`.",
+}
 
 
 def user_config() -> Path:
@@ -82,7 +94,7 @@ def _load_yaml(text: str) -> dict:
     """
     data = yaml.load(text, Loader=_LOADER) or {}  # noqa: S506 - _LOADER is a *safe* loader
     if not isinstance(data, dict):
-        raise TypeError("the top level must be a mapping, such as `ci: github`")
+        raise TypeError("it must be `key: value` lines, such as `ci: github`, with a space after the colon.")
     return data
 
 
@@ -120,7 +132,7 @@ def _coerce(raw: str) -> Any:  # noqa: ANN401 - a YAML scalar is genuinely any t
     # Env values are strings; parse via YAML so `true`, `0.7`, `[a, b]` work.
     try:
         return yaml.safe_load(raw)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):  # ValueError: a date that doesn't exist
         return raw
 
 
@@ -142,6 +154,11 @@ def env_overlay(environ: Mapping[str, str]) -> dict:
         node = out
         for part in path[:-1]:
             node = node.setdefault(part, {})
+            if not isinstance(node, dict):
+                outer = key[: len(_ENV_PREFIX)] + "__".join(path[: path.index(part) + 1]).upper()
+                raise SetupError(
+                    f"{outer} and {key} can't both be set. Unset {outer}: it isn't a block of settings."
+                )
         node[path[-1]] = _coerce(value)
     return out
 
@@ -160,7 +177,15 @@ def anchor_registry(value: Any, base: Path) -> Any:  # noqa: ANN401 - unvalidate
         `base / value` for a relative path; anything else (a URL, an absolute path, a
         non-string) unchanged.
     """
-    if not isinstance(value, str) or not base.parts or urlsplit(value).scheme or Path(value).is_absolute():
+    try:
+        if (
+            not isinstance(value, str)
+            or not base.parts
+            or urlsplit(value).scheme
+            or Path(value).is_absolute()
+        ):
+            return value
+    except ValueError:  # not an address; reading the registry says so, with its name
         return value
     return str(base / value)
 
@@ -210,10 +235,16 @@ def read_file(path: Path) -> tuple[str, dict]:
     except yaml.YAMLError as err:
         mark = getattr(err, "problem_mark", None)
         line = f" on line {mark.line + 1}" if mark else ""
-        why = getattr(err, "problem", None) or "it can't be parsed"
-        raise SetupError(f"{_shown(path)}: not valid YAML{line}: {why}") from None
+        said = str(getattr(err, "problem", ""))
+        fix = next((fix for words, fix in _YAML_FIXES.items() if words in said), "Check the syntax there.")
+        if not mark:
+            fix = "It has a character that isn't text. Save it again as plain text."
+        raise SetupError(f"{_shown(path)}: not valid YAML{line}. {fix}") from None
     except UnicodeDecodeError:
-        raise SetupError(f"{_shown(path)}: not UTF-8 text") from None
+        raise SetupError(f"{_shown(path)}: not UTF-8 text. Save it again as UTF-8.") from None
+    except ValueError:  # YAML read it as a date or a number, and it can't be one
+        why = 'a date or number in it can\'t be read. Put quotes around it, such as "2024-13-45".'
+        raise SetupError(f"{_shown(path)}: {why}") from None
     except OSError as err:
         raise SetupError(f"{_shown(path)}: can't be read: {err.strerror}") from None
     except TypeError as err:
@@ -272,6 +303,26 @@ def unconfirmed(
     return trust.unconfirmed(cfg, _merged([shipped, *own]), shipped, uses)
 
 
+def _warn_ignored(environ: Mapping[str, str]) -> None:
+    """Point out a `CI_DOCTOR_LLM_MODEL`, which has one `_` too few to be a setting."""
+    for name in environ:
+        for block in _TOP_LEVEL:
+            setting = name.removeprefix(f"{_ENV_PREFIX}{block.upper()}_")
+            if setting != name and setting.lower() in fields_at((block,)):
+                meant = f"{_ENV_PREFIX}{block.upper()}__{setting}"
+                log.warning(f"{name} is ignored. Write it with two underscores: {meant}.")
+
+
+def _check_ci(ci: str) -> None:
+    if ci in HOSTS:
+        return
+    if near := get_close_matches(ci, HOSTS, 1):
+        raise SetupError(f"ci: {ci} isn't supported. Did you mean {near[0]}?")
+    if len(ci) > 20:  # may be a token in the wrong place
+        ci = "this value"
+    raise SetupError(f"ci: {ci} isn't supported yet. Use {' or '.join(HOSTS)}.")
+
+
 def load_config(
     repo_config: str | Path | Iterable[str | Path] | None = None,
     overrides: dict | None = None,
@@ -304,17 +355,16 @@ def load_config(
     layers = [
         ("the shipped defaults", _shipped_defaults()),
         *((_shown(path), _file_layer(path)) for path in files),
-        ("CI_DOCTOR_* environment variables", env_overlay(environ)),
+        (ENVIRONMENT, env_overlay(environ)),
         ("command line", overrides or {}),
     ]
     try:
-        cfg = Config(**_merged(layer for _, layer in layers))  # extra="forbid" -> unknown keys raise
+        cfg = Config.model_validate(_merged(layer for _, layer in layers))  # unknown keys raise
     except ValidationError as err:
         raise SetupError(explain(err, layers)) from None
-    except TypeError as err:  # a top-level key that isn't text
-        raise SetupError(f"invalid config: {err}") from None
-    if "ci" in uses and cfg.ci not in HOSTS:
-        raise SetupError(f"ci: {cfg.ci} isn't supported yet. Use {' or '.join(HOSTS)}.")
+    _warn_ignored(environ)
+    if "ci" in uses:
+        _check_ci(cfg.ci)
     if asked := unconfirmed(cfg, uses, overrides, environ):
         raise SetupError(asked)
     return cfg
