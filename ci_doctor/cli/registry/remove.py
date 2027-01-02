@@ -1,5 +1,6 @@
 """`ci-doctor registry remove`."""
 
+from difflib import get_close_matches
 from typing import Annotated
 
 import typer
@@ -9,7 +10,7 @@ from ci_doctor import __version__
 from ci_doctor.cli._console.output.message import done, say
 from ci_doctor.cli._console.tui import Option, interactive, intro, outro, pick_many, step
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.cli._lib.context import edit, read, target
+from ci_doctor.cli._lib.context import edit, editable, read, target
 from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import Ref
@@ -69,9 +70,17 @@ class RemoveCommand(Command):
         """Drop `names` from the file, after checking each is there and unused; else nothing is written."""
         for name in names:
             if name not in own:
-                raise SetupError(f"registry {name!r} is not in {target()}")
+                fix = "Yours are in `ci-doctor registry list`."
+                if near := get_close_matches(name, own, n=1):
+                    fix = f"Did you mean {near[0]}?"
+                elif name in editable().matchers.registries:
+                    fix = "It is built in, or set by another config."
+                raise SetupError(f"registry {name!r} is not in {target()}. {fix}")
             if used := _used(name, include):
-                raise SetupError(f"registry {name!r} is still used by matchers.include: {', '.join(used)}")
+                raise SetupError(
+                    f"registry {name!r} is still used by matchers.include: {', '.join(used)}. "
+                    f"First run `ci-doctor matchers remove {' '.join(used)}`."
+                )
         kept = {k: v for k, v in own.items() if k not in names}
 
         def drop(m: dict) -> None:

@@ -129,7 +129,11 @@ class Cache:
             if not tag.is_file():
                 atomic_write_bytes(tag, CACHEDIR_TAG.encode())
         except (OSError, SetupError) as err:
-            log.warning(f"registry cache off for this run: {root}: {getattr(err, 'strerror', None) or err}")
+            why = getattr(err, "strerror", None) or err
+            log.warning(
+                f"registry cache off for this run: {root}: {why}. "
+                "Set `matchers.cache_dir` to a folder you can write to."
+            )
             return None
         return cls(root)
 

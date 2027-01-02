@@ -1,5 +1,6 @@
 """A registry on disk: a path, or a `file://` URL."""
 
+import shlex
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
@@ -7,6 +8,7 @@ from urllib.request import url2pathname
 import httpx
 
 from ci_doctor.errors import SetupError
+from ci_doctor.matchers.models import INDEX
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Validators
 from ci_doctor.matchers.validate import contained
 
@@ -59,6 +61,14 @@ class LocalTransport(Transport):
             with path.open("rb") as f:
                 body = f.read(cap + 1)  # bounded even if the file grows while it is read
         except OSError as err:
+            if not Path(location).is_dir():
+                raise SetupError(
+                    "there is no such folder. Check the path; a web address starts with https://, "
+                    "a git repository's with git+https://."
+                ) from None
+            if rel == INDEX and isinstance(err, FileNotFoundError):
+                build = f"ci-doctor registry index {shlex.quote(location)}"
+                raise SetupError(f"the folder has no {rel}. If it is your registry, run `{build}`.") from None
             raise SetupError(f"{rel}: {err.strerror or err}") from None
         if len(body) > cap:
             raise SetupError(f"{rel} is over the {cap}-byte cap")

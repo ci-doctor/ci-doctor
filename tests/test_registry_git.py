@@ -199,8 +199,26 @@ def test_a_redirect_to_http_is_refused(hosts):
     """As for an `https://` registry: an error, not an outage the cached index covers."""
     _load()
     hosts.redirects = {"git.test": "http://git.test"}
-    with pytest.raises(SetupError, match="scheme http"):
+    with pytest.raises(SetupError, match="isn't https://"):
         _load()
+
+
+@pytest.mark.parametrize(
+    ("status", "why"),
+    [
+        (403, r"refused access \(HTTP 403\).*can read it"),
+        (429, r"HTTP 429\. .*try again"),
+        (200, "didn't answer like a git server"),  # a login page
+    ],
+)
+def test_an_answer_git_cannot_read_is_explained(hosts, status, why):
+    """Not in the git library's words, which quote the server's."""
+    hosts.status = status
+    if status == 200:
+        hosts.app = lambda _env, start: (start("200 OK", []), [b"<html>info/refs</html>"])[1]
+    with pytest.raises(SetupError, match=why) as err:
+        _load()
+    assert "info/refs" not in str(err.value)
 
 
 def test_a_host_that_only_serves_files_is_refused(hosts, repo, monkeypatch):

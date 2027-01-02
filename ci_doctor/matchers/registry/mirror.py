@@ -47,7 +47,9 @@ def mirror(cfg: MatchersConfig, alias: str, dest: Path, client: httpx.Client | N
     if alias not in cfg.registries:
         raise unknown_registry(alias, cfg.registries)
     if dest.exists() and (not dest.is_dir() or (any(dest.iterdir()) and not (dest / INDEX).is_file())):
-        raise SetupError(f"{dest} is not an empty folder or an earlier mirror; mirror into one that is")
+        raise SetupError(
+            f"{dest} is not an empty folder or an earlier mirror. Choose a new folder; nothing was copied."
+        )
     location = registry_dir(alias, cfg.registries[alias])
     cache = Cache.open(cfg)
     with session(cfg, client) as http:
@@ -64,11 +66,16 @@ def mirror(cfg: MatchersConfig, alias: str, dest: Path, client: httpx.Client | N
                     entries,
                 )
             )
-    dest.mkdir(parents=True, exist_ok=True)
-    for entry, body in zip(entries, bodies, strict=True):
-        path = contained(dest, entry.path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(path, body.encode(ENCODING))
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for entry, body in zip(entries, bodies, strict=True):
+            path = contained(dest, entry.path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(path, body.encode(ENCODING))
+    except OSError as err:
+        raise SetupError(
+            f"can't create a folder in {dest}: {err.strerror or err}. Choose one you can write to."
+        ) from None
     if rules is not None:  # what `init` and `matchers suggest` pick a repo's bundles by
         atomic_write_bytes(dest / DETECT, rules.encode(ENCODING))
     atomic_write_bytes(dest / INDEX, text.encode(ENCODING))  # last: an index never lists a missing file
