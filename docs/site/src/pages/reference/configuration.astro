@@ -470,7 +470,9 @@ telemetry:                       # anonymous MCP usage events; see Telemetry
 
     <h2>Full reference</h2>
     <p>
-        Drop a <code>.ci-doctor.yml</code> at your repo root. Everything below is
+        Drop a <code>.ci-doctor.yml</code> at your repo root. Every command run
+        inside the checkout finds it: the nearest one is read, from the current folder up to
+        the root. Everything below is
         optional — every key has a default.
     </p>
     <Code code={full} lang="yaml" theme="github-dark" />

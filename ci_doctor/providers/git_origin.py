@@ -10,11 +10,29 @@ rather than in `core/` only because it is I/O; it names no provider.
 """
 
 import logging
+import os
 import subprocess
 from functools import cache
+from pathlib import Path
 from urllib.parse import urlsplit
 
 log = logging.getLogger("ci_doctor.git")
+
+
+def checkout_root() -> Path | None:
+    """The top folder of the git checkout the working directory is in.
+
+    Returns:
+        The nearest folder with a `.git`, or None outside a checkout. Also None when that folder is a
+        parent owned by someone else: git doesn't trust one either, and in a shared folder such as
+        `/tmp` anybody could have put it there.
+    """
+    here = Path.cwd()
+    root = next((d for d in (here, *here.parents) if (d / ".git").exists()), None)
+    if root in (None, here) or not hasattr(os, "getuid") or root.stat().st_uid == os.getuid():
+        return root
+    log.debug(f"{root} belongs to another user; not looking for the project there")
+    return None
 
 
 def origin() -> tuple[str | None, str | None]:

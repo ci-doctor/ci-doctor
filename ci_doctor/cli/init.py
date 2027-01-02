@@ -28,8 +28,8 @@ from ci_doctor.cli.telemetry.on import offer, skip
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
 from ci_doctor.config.loader import (
-    REPO_CONFIG,
     env_overlay,
+    project_config,
     shared_paths,
     unconfirmed,
     user_config,
@@ -39,7 +39,7 @@ from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.models import Index
 from ci_doctor.matchers.registry.resolve import reason, redact
-from ci_doctor.providers.git_origin import origin
+from ci_doctor.providers.git_origin import checkout_root, origin
 from ci_doctor.providers.hosts import HOSTS, base_url, likely
 from ci_doctor.service.matchers import check_registry, registry_owner, save_registry
 from ci_doctor.service.setup import WrongAddress, check_ci
@@ -68,8 +68,9 @@ SCRIPTED = (
 class InitCommand(Command):
     """Set up ci-doctor here: connect your coding agents, your CI system, and pick matchers.
 
-    Asks before each change. The CI system and the matchers picked here go in `./.ci-doctor.yml` unless
-    `--write-to` names another file. Every step is also its own command, for scripts:
+    Asks before each change. The CI system and the matchers picked here go in the project's
+    `.ci-doctor.yml`, at the root of its git checkout unless there is one nearer, or in the file
+    `--write-to` names. Every step is also its own command, for scripts:
     `agent install`, `matchers suggest` and `matchers add`. In a terminal only.
     """
 
@@ -110,7 +111,7 @@ class InitCommand(Command):
         vendor = pick_one(
             "Which CI system runs your jobs?",
             [Option(name, HOSTS[name].label) for name in vendors],
-            default=vendors.index(likely(Path.cwd(), remote)),
+            default=vendors.index(likely(checkout_root() or Path.cwd(), remote)),
         )
         configured = getattr(cfg, vendor).base_url
         public = base_url(vendor, HOSTS[vendor].public)
@@ -123,7 +124,7 @@ class InitCommand(Command):
         else:
             address, ok, said = self._address(cfg, vendor, _offered(vendor, configured, remote))
         # Teammates use the same CI, so it goes in the repo's file.
-        target = ConfigFiles(files().files, files().write_to or REPO_CONFIG)
+        target = ConfigFiles(files().files, files().write_to or project_config())
         try:
             # Also when it's from this person's own config, which teammates don't have.
             if target.read(vendor).get("base_url") != address and {address, configured} != {public}:
@@ -196,7 +197,7 @@ class InitCommand(Command):
                 step("Matchers", f"keeping your include list ({', '.join(include) or 'empty'})")
                 return
             # The bundles fit this repo, so they go in its file, not the user config CLI edits default to.
-            added = AddCommand.ask(ConfigFiles(files().files, files().write_to or REPO_CONFIG))
+            added = AddCommand.ask(ConfigFiles(files().files, files().write_to or project_config()))
         except SetupError as err:  # another registry, or a file that can't be written
             step("Matchers", str(err), Mark.WARN)
             note("Then run `ci-doctor matchers add`.")

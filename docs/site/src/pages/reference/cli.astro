@@ -142,7 +142,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         <li>
             which CI system runs your jobs, GitHub or GitLab, and its address when the git
             remote isn't github.com or gitlab.com. Both are saved in
-            <code>./.ci-doctor.yml</code>, or in the <code>--write-to</code> file. Then it
+            the project's <code>.ci-doctor.yml</code>, or in the <code>--write-to</code> file. Then it
             asks the server for this repo's latest run, to check the address and the API
             token. An address that doesn't answer is asked again; a missing or refused token
             is only a warning. It never asks for the token or saves it;
@@ -150,7 +150,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
         <li>
             whether to keep every official matcher or run only the bundles
             <code>matchers suggest</code> finds. They are written to
-            <code>./.ci-doctor.yml</code>, or to the <code>--write-to</code> file.
+            the project's <code>.ci-doctor.yml</code>, or to the <code>--write-to</code> file.
         </li>
         <li>
             only when the official registry can't be read: the address of your own copy,
@@ -337,7 +337,7 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
     </table>
     <p>
         The two edit tools write only the <code>matchers:</code> block, to
-        <code>./.ci-doctor.yml</code> unless <code>--write-to</code> names another file.
+        the project's <code>.ci-doctor.yml</code> unless <code>--write-to</code> names another file.
         Nothing else is written: no report files, no MR/PR note.
     </p>
 

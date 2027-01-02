@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from os import environ
 
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import REPO_CONFIG, load_config
+from ci_doctor.config.loader import load_config, project_config
 from ci_doctor.config.schemas import Config
 from ci_doctor.config.trust import Uses
 from ci_doctor.errors import SetupError
@@ -64,7 +64,9 @@ def resolve(
         return cfg, Target(run_id, job_id)
 
     local = _is_here(address, repo)
-    paths = files.paths() if local else [p for p in files.paths() if p in files.files or p != REPO_CONFIG]
+    paths = (
+        files.paths() if local else [p for p in files.paths() if p in files.files or p != project_config()]
+    )
     cfg = load_config(paths, uses=(), local=local)  # only to match the address: nothing is contacted
     if address:
         vendor, repo = locate(address, cfg)

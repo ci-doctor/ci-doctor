@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ci_doctor.config.edit import read_block
 from ci_doctor.config.files import ConfigFiles
-from ci_doctor.config.loader import REPO_CONFIG, shared_paths
+from ci_doctor.config.loader import project_config, shared_paths
 from ci_doctor.config.schemas.matchers import MatchersConfig
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.detect import Suggestion
@@ -209,7 +209,7 @@ def save_registry(files: ConfigFiles, alias: str, location: str) -> Path:
         SetupError: If the file can't be edited.
     """
     folder = not transport_for(location).cacheable
-    target = ConfigFiles(files.files, files.write_to or (None if folder else REPO_CONFIG))
+    target = ConfigFiles(files.files, files.write_to or (None if folder else project_config()))
     target.edit("matchers", lambda m: m.setdefault("registries", {}).update({alias: location}))
     return target.target()
 
