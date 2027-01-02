@@ -420,7 +420,7 @@ def test_on_in_a_repo_with_a_broken_config_still_saves_the_yes(tmp_path, _user_c
     repo.write_text("telemetry: {enabled: maybe}\n")
     result = invoke("-f", repo, "telemetry", "on")
     assert result.exit_code == 0 and _saved(_user_config_dir)["enabled"] is True
-    assert "telemetry.enabled must be true or false" in result.output
+    assert "telemetry.enabled must be true or false" in " ".join(result.output.split())  # rich wraps
 
 
 def test_off_on_a_broken_config_says_which_line(_user_config_dir):
