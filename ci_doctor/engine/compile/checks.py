@@ -5,6 +5,18 @@ from ci_doctor.engine.plan import AllOf, AnyOf, FollowedBy, Inside, Leaf, Node, 
 from ci_doctor.engine.spec.limits import MAX_PATTERN_CHARS, MAX_PROGRAM_SIZE
 from ci_doctor.lib.regex import compile_user, programsize
 
+_SHOWN_CHARS = 80
+_LOOK = "It has no lookahead or lookbehind: use `not`, `preceded_by` or `followed_by`."
+#: Part of why RE2 refuses a regex -> what to write instead. What it says of the rest is clear enough.
+_FIXES = {
+    "perl operator: (?=": _LOOK,
+    "perl operator: (?!": _LOOK,
+    "perl operator: (?<": _LOOK,
+    "escape sequence: \\Z": r"Write `\z` or `$` for the end of the line.",
+    "escape sequence": r"It has no backreferences such as `\1`; write `\\` for a backslash.",
+    "repetition size": "A repeat goes up to 1000, and nested ones multiply.",
+}
+
 
 def check_regex(regex: str, path: str) -> str:
     """Hold one expanded regex to what it may cost on every log line.
@@ -22,11 +34,22 @@ def check_regex(regex: str, path: str) -> str:
     try:
         size = programsize(regex)
     except ValueError as err:
-        raise CompileError(path, str(err)) from None
+        reason = str(err).removeprefix(f"{regex!r} is not valid RE2: ").removesuffix(f": {regex}")
+        fix = next((f" {fix}" for words, fix in _FIXES.items() if words in reason), "")
+        shown = repr(regex).replace("\\\\", "\\")  # as the file has it, one backslash each
+        if len(shown) > _SHOWN_CHARS:
+            shown = f"{shown[:_SHOWN_CHARS]}…"
+        raise CompileError(path, f"{shown} is not valid RE2: {reason}.{fix}") from None
     if len(regex) > MAX_PATTERN_CHARS:
-        raise CompileError(path, f"expands to {len(regex)} characters, over {MAX_PATTERN_CHARS}")
+        raise CompileError(
+            path,
+            f"expands to {len(regex)} characters, over {MAX_PATTERN_CHARS}. Split it with `any` or `all`.",
+        )
     if size > MAX_PROGRAM_SIZE:
-        raise CompileError(path, f"compiles to {size} RE2 instructions, over {MAX_PROGRAM_SIZE}")
+        raise CompileError(
+            path,
+            f"compiles to {size} RE2 instructions, over {MAX_PROGRAM_SIZE}. Lower its repeat counts, or split it with `any` or `all`.",
+        )
     return regex
 
 

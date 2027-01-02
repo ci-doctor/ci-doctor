@@ -75,6 +75,15 @@ def test_examine_reads_a_matcher_from_a_registry_by_ref(tmp_path):
     result = invoke("--plain", "-f", str(cfg), "matchers", "examine", "fx/ruff", str(log))
     assert result.exit_code == 0
     assert "ruff.check (concise, full) [tool]" in result.stdout
+    result = invoke("--plain", "-f", str(cfg), "matchers", "examine", "fx/python", str(log))
+    assert (result.exit_code, "is a bundle" in result.stderr) == (1, True)
+
+
+def test_examine_takes_a_mistyped_path_for_a_path(tmp_path):
+    """Not for a registry called `matchers`."""
+    result = invoke("matchers", "examine", "matchers/python/pytst/matcher.yaml", str(RUFF))
+    assert result.exit_code == 1
+    assert "There is no file matchers/python/pytst/matcher.yaml" in result.stderr
 
 
 def test_the_matcher_schema_is_json_schema_with_its_id():

@@ -2,12 +2,12 @@
 
 from typing import Annotated
 
-from pydantic import AfterValidator, StringConstraints, ValidationInfo
+from pydantic import AfterValidator, StringConstraints
 
 from ci_doctor.engine.spec.limits import DESCRIPTION_CHARS
 
 
-def _description(text: str, info: ValidationInfo) -> str:
+def _description(text: str) -> str:
     """Collapse to one line, then hold it to what is safe to put in a prompt.
 
     A newline could forge a prompt section; a non-ASCII character could hide text
@@ -15,7 +15,6 @@ def _description(text: str, info: ValidationInfo) -> str:
 
     Args:
         text: The description as written.
-        info: Validation context carrying the matcher's `id`.
 
     Returns:
         The text on one line.
@@ -23,13 +22,15 @@ def _description(text: str, info: ValidationInfo) -> str:
     Raises:
         ValueError: On a length outside the range, or a non-printable-ASCII character.
     """
-    owner = info.data.get("id")
     text = " ".join(text.split())
     low, high = DESCRIPTION_CHARS
     if not low <= len(text) <= high:
-        raise ValueError(f"{owner!r}: description is {len(text)} characters, outside {low}-{high}")
+        raise ValueError(
+            f"{len(text)} characters, outside {low}-{high}. Say what the tool is and what its failure means"
+        )
     if not (text.isascii() and text.isprintable()):
-        raise ValueError(f"{owner!r}: description must be printable ASCII, got {text!a}")
+        bad = next(c for c in text if not (c.isascii() and c.isprintable()))
+        raise ValueError(f"{bad!a} isn't printable ASCII. Use plain English letters, digits and punctuation")
     return text
 
 

@@ -81,7 +81,14 @@ class _Tree:
             regex = expand_regex(spec.regex, self.defines, where)
         else:
             regex = expand_template(spec.template, self.defines, where)
-        return self.leaves(check_regex(regex, where))
+        try:
+            return self.leaves(check_regex(regex, where))
+        except CompileError:
+            written = spec.regex if isinstance(spec, RegexNode) else spec.template
+            for name, value in self.defines.items():  # the mistake may be in a define it uses
+                if name in written:
+                    check_regex(value, f"{self.root.split(_SEP)[0]}{_SEP}define.{name}")
+            raise
 
     def _logic(self, spec: AllNode | AnyNode | NotNode, path: str, depth: int, line_only: bool) -> Node:
         """`all`, `any` or `not`: combinations of what one line matches."""
@@ -115,7 +122,11 @@ class _Tree:
 def _match(spec: NodeSpec, defines: Mapping[str, str], leaves: Leaves, root: str) -> Node:
     node = _Tree(defines, leaves, root).node(spec, "match")
     if matches_empty_line(node, leaves.table()):
-        raise CompileError(f"{root}{_SEP}match", "matches an empty line, so it fires everywhere")
+        raise CompileError(
+            f"{root}{_SEP}match",
+            "matches an empty line, so it fires everywhere. Require some text: `x+`, not `x*`; "
+            "and put a `not` inside `all`, next to a `regex` or `template`.",
+        )
     return node
 
 

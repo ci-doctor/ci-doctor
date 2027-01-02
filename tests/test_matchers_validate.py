@@ -5,6 +5,7 @@ passing case is that registry itself (`write_registry` indexes it, which proves 
 builds).
 """
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -68,15 +69,15 @@ def test_a_description_must_be_safe_prompt_text(registry, description, why):
 
 def test_a_description_is_required_in_a_registry(registry):
     """Optional in a config, required in a registry: it is all the LLM learns about the tool."""
-    with pytest.raises(SetupError, match=r"description\s+Field required"):
+    with pytest.raises(SetupError, match="matcher.yaml: description is missing"):
         load_matcher(_edit(registry, PYTEST, description=None))
 
 
 def test_a_tag_is_required(registry):
     """Tags are how the catalogue and `matchers search` find a matcher."""
-    with pytest.raises(SetupError, match=r"tags\s+Field required"):
+    with pytest.raises(SetupError, match="tags is missing"):
         load_matcher(_edit(registry, PYTEST, tags=None))
-    with pytest.raises(SetupError, match=r"tags\s+List should have at least 1 item"):
+    with pytest.raises(SetupError, match="tags is empty"):
         load_matcher(_edit(registry, PYTEST, tags=[]))
 
 
@@ -88,14 +89,64 @@ def test_a_tag_is_required(registry):
         ({"match": {"regex": "x*"}}, "matches an empty line"),
         ({"window": {"before": -1}}, "greater than or equal to 0"),
         ({"window": {"after": 101}}, "less than or equal to 100"),
-        ({"define": {f"D{i}": "x" for i in range(21)}}, "at most 20 items"),
-        ({"tags": ["python", "a", "b", "c", "d", "e"]}, "at most 5 items"),
+        ({"define": {f"D{i}": "x" for i in range(21)}}, "At most 20 are allowed"),
+        ({"tags": ["python", "a", "b", "c", "d", "e"]}, "At most 5 are allowed"),
     ],
 )
 def test_a_matcher_field_out_of_bounds_is_rejected(registry, changes, why):
     """Every cost cap: regex length, RE2 program size, empty-line anchors, windows, lists."""
     with pytest.raises(SetupError, match=why):
         load_matcher(_edit(registry, PYTEST, **changes))
+
+
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"windw": {}}, "unknown key windw. Did you mean window?"),
+        ({"match": {"regx": "a"}}, "followed_by. Did you mean regex?"),
+        ({"match": {"all": [{"not": {"not": {"regex": 4}}}]}}, "match.all.0.not.not.regex must be text."),
+        (
+            {"match": {"preceded_by": {"regex": "a", "x": 1, "within": 3}}},
+            "unknown key match.preceded_by.regex.x.",
+        ),
+        ({"window": {"form": {"regex": "a", "within": 3}}}, "unknown key window.form. Did you mean from?"),
+        ({"match": None}, "matcher.yaml: needs `outputs`, or exactly one of"),
+        ({"tags": ["A b"]}, "tags.0 must be lowercase letters"),
+        ({"id": "a b"}, "id must be lowercase letters"),
+        ({"define": {"file": "x"}}, "define.file must be capitals"),
+        ({"match": None, "window": None, "outputs": {"A": {}}}, "outputs.A must be lowercase letters"),
+        (
+            {"match": None, "window": None, "outputs": {"all": {"descripton": "x"}}},
+            "unknown key outputs.all.descripton. Did you mean description?",
+        ),
+    ],
+)
+def test_a_mistake_is_a_sentence_in_the_files_own_words(registry, changes, says):
+    """No pydantic words, its doubled locations or a pattern; every line names the file."""
+    with pytest.raises(SetupError) as err:
+        load_matcher(_edit(registry, PYTEST, **changes))
+    text = str(err.value)
+    assert says in text
+    assert "pydantic" not in text and "[a-z]" not in text and "[A-Z]" not in text
+    assert all("matcher.yaml: " in line for line in text.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("body", "says"),
+    [
+        (b'regex: "\\d+"', "not valid YAML on line 1. Put a value with a backslash in single quotes"),
+        (b"regex: %{FILE}", "not valid YAML on line 1. Indent with spaces, not tabs, and quote"),
+        (b"regex: [a-z]+ x", "quote a value that starts with ["),
+        (b"when: 2024-13-45", "a date or number in it can't be read"),
+        (b"\xe9", "not UTF-8 text"),
+    ],
+)
+def test_a_file_that_is_not_yaml_says_how_to_fix_it(registry, body, says):
+    """A regex is easy to write as broken YAML."""
+    (registry / PYTEST).write_bytes(body)
+    with pytest.raises(SetupError, match=re.escape(says)) as err:
+        load_matcher(registry / PYTEST)
+    assert "unicode string" not in str(err.value)
 
 
 def test_the_bare_id_must_match_its_directory(registry):

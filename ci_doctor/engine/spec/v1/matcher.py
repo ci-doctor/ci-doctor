@@ -66,7 +66,7 @@ class Matcher(Strict):
         if self.outputs is not None and single:
             raise ValueError(f"with `outputs`, {', '.join(f'`{k}`' for k in single)} belong on an output")
         if self.outputs is None and (self.match is None) == (self.variants is None):
-            raise ValueError("set `outputs`, or exactly one of `match` or `variants`")
+            raise ValueError("needs `outputs`, or exactly one of `match` or `variants`")
         return self
 
     def named_outputs(self) -> list[tuple[str, str, Output]]:

@@ -41,6 +41,8 @@ REPO_CONFIG = Path(".ci-doctor.yml")
 _YAML_FIXES = {
     "cannot start any token": "Indent with spaces, not tabs, and quote a value that starts with @, % or `.",
     "mapping values are not allowed": "Check the indentation, and quote a value that has a colon and a space in it.",
+    "expected <block end>": "Check the indentation, and quote a value that starts with [ or {.",
+    "unknown escape character": "Put a value with a backslash in single quotes, such as '\\d+'.",
     "did not find expected": "Check the indentation, and for a bracket or quote that isn't closed, there or above.",
     "unexpected end of stream": "A quote isn't closed, there or above.",
     "undefined alias": "Quote a value that starts with *.",
@@ -232,23 +234,34 @@ def read_file(path: Path) -> tuple[str, dict]:
     try:
         text = path.read_text(encoding=ENCODING)
         return text, _load_yaml(text)
-    except yaml.YAMLError as err:
+    except (yaml.YAMLError, ValueError, OSError, TypeError) as err:
+        raise SetupError(f"{_shown(path)}: {unreadable(err)}") from None
+
+
+def unreadable(err: Exception) -> str:
+    """Why a YAML file can't be read, and what to do about it.
+
+    Args:
+        err: What reading or parsing it raised.
+
+    Returns:
+        The text, without the file's name.
+    """
+    if isinstance(err, yaml.YAMLError):
         mark = getattr(err, "problem_mark", None)
         line = f" on line {mark.line + 1}" if mark else ""
         said = str(getattr(err, "problem", ""))
         fix = next((fix for words, fix in _YAML_FIXES.items() if words in said), "Check the syntax there.")
         if not mark:
             fix = "It has a character that isn't text. Save it again as plain text."
-        raise SetupError(f"{_shown(path)}: not valid YAML{line}. {fix}") from None
-    except UnicodeDecodeError:
-        raise SetupError(f"{_shown(path)}: not UTF-8 text. Save it again as UTF-8.") from None
-    except ValueError:  # YAML read it as a date or a number, and it can't be one
-        why = 'a date or number in it can\'t be read. Put quotes around it, such as "2024-13-45".'
-        raise SetupError(f"{_shown(path)}: {why}") from None
-    except OSError as err:
-        raise SetupError(f"{_shown(path)}: can't be read: {err.strerror}") from None
-    except TypeError as err:
-        raise SetupError(f"{_shown(path)}: {err}") from None
+        return f"not valid YAML{line}. {fix}"
+    if isinstance(err, UnicodeDecodeError):
+        return "not UTF-8 text. Save it again as UTF-8."
+    if isinstance(err, ValueError):  # YAML read it as a date or a number, and it can't be one
+        return 'a date or number in it can\'t be read. Put quotes around it, such as "2024-13-45".'
+    if isinstance(err, OSError):
+        return f"can't be read: {err.strerror}"
+    return str(err)
 
 
 def _file_layer(path: Path) -> dict:

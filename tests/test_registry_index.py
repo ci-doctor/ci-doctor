@@ -10,6 +10,7 @@ import yaml
 
 from ci_doctor.errors import SetupError
 from ci_doctor.matchers.registry.index import build_index, write_index
+from ci_doctor.matchers.registry.resolve import FILE_CAP
 from tests import support
 from tests.support import invoke
 
@@ -60,7 +61,16 @@ def test_the_cli_exits_one_on_a_stale_index_and_zero_when_current(registry):
     ("setup", "why"),
     [
         (lambda r: _bundle(r, "pytest", ["python_traceback"]), "already a matcher"),
-        (lambda r: _bundle(r, "go", ["go_test"]), "unknown names \\['go_test'\\]"),
+        (lambda r: _bundle(r, "go", ["go_test"]), "bundle 'go' includes 'go_test', which is no matcher"),
+        (lambda r: _bundle(r, "go", ["pytst"]), "Did you mean pytest"),
+        (lambda r: (r / "bundles/go.yaml").write_bytes(b"\xe9"), "go.yaml: not UTF-8 text"),
+        (lambda r: (r / "detect.yaml").write_bytes(b"\xe9"), "detect.yaml: not UTF-8 text"),
+        # What a user's ci-doctor refuses, `registry index` must not publish.
+        (lambda r: (r / "detect.yaml").write_text("schema: 1\nbundles: &a {}\n"), "anchors and aliases"),
+        (
+            lambda r: (r / PYTEST).write_text((r / PYTEST).read_text() + "#" * FILE_CAP),
+            f"{PYTEST}: .* over the {FILE_CAP}",
+        ),
         (
             lambda r: _bundle(r, "curated", ["pytest", "all"]) or _bundle(r, "all", ["curated"]),
             "bundle cycle",
@@ -114,5 +124,5 @@ def test_a_hand_written_bundle_may_not_take_an_ecosystems_name(registry):
 def test_an_ecosystem_folder_with_an_invalid_name_is_a_problem_not_a_crash(registry):
     """The folder becomes a bundle name, so it is held to the same rule, and reported with the rest."""
     shutil.move(registry / "matchers/python", registry / "matchers/py-thon")
-    with pytest.raises(SetupError, match="matchers/py-thon/: an ecosystem folder name must match"):
+    with pytest.raises(SetupError, match="matchers/py-thon/: an ecosystem folder name must be lowercase"):
         build_index(registry)

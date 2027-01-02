@@ -30,7 +30,7 @@ def test_several_outputs_get_dotted_ids():
 @pytest.mark.parametrize(
     ("fields", "why"),
     [
-        ({}, "set `outputs`, or exactly one of `match` or `variants`"),
+        ({}, "needs `outputs`, or exactly one of `match` or `variants`"),
         (
             {"match": {"regex": "a"}, "variants": {"v": {"match": {"regex": "b"}}}},
             "exactly one of `match` or `variants`",
@@ -39,8 +39,8 @@ def test_several_outputs_get_dotted_ids():
             {"match": {"regex": "a"}, "outputs": {"o": {"description": DESC, "match": {"regex": "a"}}}},
             "belong on an output",
         ),
-        ({"match": {"regex": "a", "template": "b"}}, "a match node has exactly one of"),
-        ({"match": {"nope": "a"}}, "a match node has exactly one of"),
+        ({"match": {"regex": "a", "template": "b"}}, "needs exactly one of"),
+        ({"match": {"nope": "a"}}, "needs exactly one of"),
         (
             {"match": {"regex": "a"}, "window": {"before": 1, "from": {"regex": "h", "within": 3}}},
             "`before` and `from`",
@@ -104,3 +104,5 @@ def test_a_schema_that_is_not_a_number_is_refused_cleanly():
     """`schema: [1]` is unhashable; it must be a setup error, not a TypeError."""
     with pytest.raises(UnknownSchema, match="must be a whole number"):
         load({"schema": [1], "id": "x"})
+    with pytest.raises(UnknownSchema, match="must be a whole number"):
+        load({"schema": 0, "id": "x"})  # no older version ever was

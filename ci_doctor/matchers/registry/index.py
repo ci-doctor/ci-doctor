@@ -11,11 +11,14 @@ against the bundles, so a new ecosystem can't ship without a rule to suggest it.
 """
 
 import hashlib
+import re
+from difflib import get_close_matches
 from pathlib import Path
 
 import yaml
 from pydantic import ValidationError
 
+from ci_doctor.config.explain import NAME_RULE
 from ci_doctor.config.schemas.matchers import BARE_ID
 from ci_doctor.engine import Spec
 from ci_doctor.errors import SetupError
@@ -28,11 +31,13 @@ from ci_doctor.matchers.models import (
     GENERATED_PREFIX,
     INDEX,
     MAX_BUNDLE_DEPTH,
+    MAX_INDEX_ENTRIES,
     Bundle,
     Detect,
     Index,
 )
-from ci_doctor.matchers.validate import load_bundle, load_matcher, matcher_files
+from ci_doctor.matchers.registry.resolve import FILE_CAP
+from ci_doctor.matchers.validate import load_bundle, load_matcher, load_yaml, matcher_files, mistakes
 
 
 class _IndexDumper(yaml.SafeDumper):
@@ -110,10 +115,12 @@ def _bundle_problems(bundles: dict[str, Bundle], matchers: set[str]) -> list[str
     Returns:
         One message per problem.
     """
+    known = bundles.keys() | matchers
     problems = [
-        f"bundle {b.id!r} includes unknown names {unknown}"
+        f"bundle {b.id!r} includes {name!r}, which is no matcher or bundle in this registry."
+        + (f" Did you mean {near[0]}?" if (near := get_close_matches(name, known, 1, cutoff=0.7)) else "")
         for b in bundles.values()
-        if (unknown := sorted(n for n in b.include if n not in bundles and n not in matchers))
+        for name in sorted(set(b.include) - known)
     ]
     return problems + _nesting_problems(bundles)
 
@@ -151,7 +158,7 @@ def _nesting_problems(bundles: dict[str, Bundle]) -> list[str]:
 
 def _is_generated(path: Path) -> bool:
     """Whether `registry index` wrote this bundle file."""
-    return path.read_text(encoding=ENCODING).startswith(GENERATED_PREFIX)
+    return path.read_bytes().startswith(GENERATED_PREFIX.encode())
 
 
 def _load_matchers(root: Path, problems: list[str]) -> tuple[dict[str, dict], dict[str, list[str]]]:
@@ -198,8 +205,10 @@ def _generated_bundles(
             problems.append(f"ecosystem {eco!r} has the same name as a matcher")
         try:
             bundles[eco] = Bundle.model_validate(yaml.safe_load(text))
-        except ValidationError:
-            problems.append(f"matchers/{eco}/: an ecosystem folder name must match {BARE_ID}")
+        except ValidationError as err:
+            named = re.fullmatch(BARE_ID, eco)
+            why = mistakes(err, Bundle, f"bundles/{eco}.yaml")
+            problems.append(why if named else f"matchers/{eco}/: an ecosystem folder name {NAME_RULE}.")
             continue
         entries[eco] = {
             "path": f"bundles/{eco}.yaml",
@@ -258,9 +267,11 @@ def _detect_problems(root: Path, bundles: dict[str, Bundle], generated: dict[str
     if not path.is_file():
         return []
     try:
-        rules = Detect.model_validate(yaml.safe_load(path.read_text(encoding=ENCODING)))
-    except (ValidationError, yaml.YAMLError) as err:
-        return [f"{DETECT}: {err}"]
+        rules = Detect.model_validate(load_yaml(path))  # as strictly as a user's ci-doctor does
+    except SetupError as err:
+        return [str(err)]
+    except ValidationError as err:
+        return [mistakes(err, Detect, DETECT)]
     named = set(rules.bundles) | {n for r in rules.bundles.values() for n in r.implies}
     problems = [f"{DETECT}: {n!r} is not a bundle in this registry" for n in sorted(named - bundles.keys())]
     unruled = sorted(generated.keys() - rules.bundles.keys() - {ALWAYS})
@@ -289,6 +300,15 @@ def build_index(root: Path) -> tuple[str, Index, dict[str, str]]:
 
     problems += _bundle_problems(bundles, set(matchers))
     problems += _detect_problems(root, bundles, generated)
+    written = [e["path"] for e in matchers.values()]
+    written += [e["path"] for name, e in bundle_entries.items() if name not in generated]
+    problems += [
+        f"{path}: {size} bytes, over the {FILE_CAP} that ci-doctor downloads."
+        for path in written
+        if (size := (root / path).stat().st_size) > FILE_CAP
+    ]
+    if (n := len(matchers) + len(bundle_entries)) > MAX_INDEX_ENTRIES:
+        problems.append(f"{n} matchers and bundles, over {MAX_INDEX_ENTRIES}. Split the registry in two.")
     if problems:
         raise SetupError("registry is invalid:\n  " + "\n  ".join(problems))
 
