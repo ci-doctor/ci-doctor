@@ -203,12 +203,13 @@ see [`examples/mcp.example.json`](examples/mcp.example.json).
 | Tool | Does |
 |---|---|
 | `list_runs` | Lists the project's runs, newest first, filtered by status, branch, commit, actor, event or date |
-| `analyze_run` | Briefs each failed job of a run for the agent to explain |
+| `analyze_run` | Briefs each failed job of a run, named by its id or URL, for the agent to explain |
 | `search_matchers`, `suggest_matchers`, `list_matchers` | Browse the registries; suggest bundles from the repo's files; show what the config selects |
 | `add_matchers`, `remove_matchers` | Edit `matchers.include` in `./.ci-doctor.yml` (`--write-to` picks another file) |
 | `check_setup` | Validate the config and load every selected matcher |
 
-While `analyze_run` works it reports each step (fetching the run, reading logs, the phase each job
+Outside a checkout, `list_runs` and `analyze_run` take the repository in `repo`; the agent asks you when it
+doesn't know it. While `analyze_run` works it reports each step (fetching the run, reading logs, the phase each job
 failed in) as MCP progress; whether you see it is up to your agent. In Claude Code, `Ctrl+O` expands
 the folded tool calls.
 
@@ -225,6 +226,9 @@ ci-doctor analyze failing-job.log
 # From your laptop, in a clone: the repo is taken from `git remote origin`
 # (with a warning) when GITHUB_REPOSITORY / CI_PROJECT_ID isn't set:
 ci-doctor analyze 18234567890
+
+# From any folder: paste the run's URL. With only the id, it asks for the repository.
+ci-doctor analyze https://github.com/acme/app/actions/runs/18234567890
 ```
 
 Every official matcher runs by default; `ci-doctor matchers add` narrows it to your stack.

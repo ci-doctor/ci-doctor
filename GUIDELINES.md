@@ -206,6 +206,11 @@ imports the MCP SDK.
 - **A slow tool says what it is doing.** `analyze_run` passes `diagnose_run` a `tell`, and
   `_teller` sends each step as an MCP progress notification, redacted. Call `tell` from the
   tool's own thread, never from a pool worker. Whether steps are shown is up to the harness.
+- **Which repository a run is in** is settled in `service/target.py`, for the CLI and the
+  tools alike: the run's URL, else the repository given, else the current one. A URL is matched
+  to a configured server in `providers/address.py` and never decides where a request goes, and a
+  run of another repository leaves the current project's config file out. With no repository the
+  command asks, and a tool tells the agent to.
 - **Finding a run is MCP only.** `list_runs` calls `service/runs.py`, which checks
   the filter and redacts the titles; there is no CLI command for it. The filter is in
   neutral words (`RunStatus`, `RunEvent` in `core/models.py`); each adapter turns it into

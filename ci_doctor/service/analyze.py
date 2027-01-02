@@ -187,15 +187,16 @@ def _silent(_: str) -> None:
 
 
 def _fetch(
-    run_id: str, cfg: Config, job_id: str | None, tell: Tell = _silent
+    run_id: str | None, cfg: Config, job_id: str | None, tell: Tell = _silent, repo: str | None = None
 ) -> tuple[Run, CIProvider, list[Job]]:
     """Fetch a run and the logs of its failed jobs.
 
     Args:
-        run_id: The provider's run/pipeline id.
+        run_id: The provider's run/pipeline id; None to find it from `job_id`.
         cfg: The effective config.
         job_id: Restrict to a single job id, or None for all failed ones.
         tell: Told each step as it starts or ends.
+        repo: The repository the run is in; None for the current one.
 
     Returns:
         A ``(run, provider, jobs)`` tuple, the jobs in pipeline order with logs attached.
@@ -203,12 +204,14 @@ def _fetch(
     from ci_doctor.core.select import select_failed_jobs
 
     segmenter = make_segmenter(cfg)
-    tell(f"Fetching run {run_id}")
+    named = f"run {run_id}" if run_id else f"the run of job {job_id}"
+    tell(f"Fetching {named}")
     try:
-        provider = make_ci_provider(cfg)
+        provider = make_ci_provider(cfg, repo)
+        run_id = run_id or provider.run_of_job(job_id or "")
         run = provider.fetch_run(run_id)
     except ApiError as err:
-        raise CiUnavailable(f"could not read run {run_id}: {why_failed(err, cfg, run_id)}") from None
+        raise CiUnavailable(f"could not read {named}: {why_failed(err, cfg, run_id)}") from None
     jobs = select_failed_jobs(run.jobs, cfg.analysis.include_allowed_failures)
     if job_id is not None:
         jobs = [j for j in jobs if j.id == job_id]
@@ -245,17 +248,18 @@ def _fetch(
 
 
 def diagnose_run(
-    run_id: str,
+    run_id: str | None,
     cfg: Config,
     matchers: list[Spec],
     job_id: str | None = None,
     run_budget: int | None = None,
     tell: Tell = _silent,
+    repo: str | None = None,
 ) -> list[Diagnosis]:
     """Fetch a run from the provider and diagnose its failed jobs. No model is called.
 
     Args:
-        run_id: The provider's run/pipeline id.
+        run_id: The provider's run/pipeline id; None to find it from `job_id`.
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
         job_id: Restrict to a single job id, or None for all failed ones.
@@ -263,11 +267,12 @@ def diagnose_run(
             brief at once; matrix duplicates lose their excerpt first (see `fit.fit_run`).
             None budgets each job on its own.
         tell: Told each step as it starts or ends.
+        repo: The repository the run is in; None for the current one.
 
     Returns:
         One diagnosis per failed job, in pipeline order; empty when none failed.
     """
-    run, _, jobs = _fetch(run_id, cfg, job_id, tell)
+    run, _, jobs = _fetch(run_id, cfg, job_id, tell, repo)
     plan = compile_plan(matchers, cfg.matchers.exclude)
     diagnoses = _each(
         jobs,
@@ -284,22 +289,28 @@ def diagnose_run(
 
 
 def analyze_run(
-    run_id: str, cfg: Config, matchers: list[Spec], job_id: str | None = None, tell: Tell = _silent
+    run_id: str | None,
+    cfg: Config,
+    matchers: list[Spec],
+    job_id: str | None = None,
+    tell: Tell = _silent,
+    repo: str | None = None,
 ) -> tuple[Run, CIProvider, list[JobResult]]:
     """Fetch a run from the provider and analyze its failed jobs.
 
     Args:
-        run_id: The provider's run/pipeline id.
+        run_id: The provider's run/pipeline id; None to find it from `job_id`.
         cfg: The effective config.
         matchers: The evidence matchers, loaded from the configured registries.
         job_id: Restrict to a single job id, or None for all failed ones.
         tell: Told each step as it starts or ends.
+        repo: The repository the run is in; None for the current one.
 
     Returns:
         A ``(run, provider, results)`` tuple. The provider is returned so the
         caller can post an MR note without reconnecting.
     """
-    run, provider, jobs = _fetch(run_id, cfg, job_id, tell)
+    run, provider, jobs = _fetch(run_id, cfg, job_id, tell, repo)
     return run, provider, _analyze(jobs, cfg, matchers, run_jobs=run.jobs, tell=tell)
 
 

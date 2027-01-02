@@ -30,6 +30,7 @@ def _run(*argv):
 def registry_config(tmp_path, monkeypatch, fx_registry):
     """Run in tmp_path with a `.ci-doctor.yml` selecting the test registry's matchers."""
     monkeypatch.chdir(tmp_path)
+    support.in_repository(monkeypatch)
     (tmp_path / ".ci-doctor.yml").write_text(
         f"matchers:\n  registries:\n    fx: {fx_registry}\n  include: [fx/all]\n"
     )
@@ -89,6 +90,7 @@ def test_a_broken_setup_exits_one(argv, monkeypatch, tmp_path):
 
 def test_an_empty_include_says_how_to_pick_matchers(monkeypatch, tmp_path):
     """An emptied `include` fails with the next step, not a stack of nothing."""
+    support.in_repository(monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".ci-doctor.yml").write_text("matchers:\n  include: []\n")
     result = invoke("analyze", "123")
@@ -293,6 +295,7 @@ def test_the_config_pager_ignores_manpager_and_keeps_colours(monkeypatch):
 
 def test_a_setup_error_is_logged_at_error_level_without_colour_under_plain(monkeypatch, tmp_path):
     """The failure reads like the other log lines, `ERROR` first, and `--plain` leaves it uncoloured."""
+    support.in_repository(monkeypatch)
     monkeypatch.chdir(tmp_path)
     # A colour terminal, were it not for --plain: rich picks its colour system at construction.
     monkeypatch.setattr(terminal.LOG_CONSOLE, "_force_terminal", True)
@@ -331,7 +334,7 @@ def test_every_command_has_examples_that_name_it():
 def test_a_run_that_cannot_be_read_is_explained_and_exits_zero(monkeypatch, registry_config):
     """Invariant #3 holds, and it isn't called an internal error."""
 
-    def refused(_cfg):
+    def refused(_cfg, _repo=None):
         raise ApiError("GitHub", 404, "Not Found")
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", refused)
@@ -348,7 +351,7 @@ def test_a_gitlab_repo_without_ci_set_is_told_so(monkeypatch, registry_config):
     monkeypatch.delenv("CI_DOCTOR_GITHUB_TOKEN", raising=False)
     assert "This looks like a GitLab repo: set `ci: gitlab`" in _run("config", "--validate")
 
-    def down(_cfg):
+    def down(_cfg, _repo=None):
         raise ApiError("GitHub", None, outage=Outage(True, "Can't reach api.github.com."))
 
     monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", down)

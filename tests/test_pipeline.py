@@ -64,7 +64,7 @@ def _wire_provider(monkeypatch, names):
         Job(id=n, name=n, status="failed", started_at=f"2024-01-01T00:0{i}:00Z") for i, n in enumerate(names)
     ]
     provider = _FakeProvider(jobs, log)
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: provider)
     return provider
 
 
@@ -140,7 +140,7 @@ def test_a_log_that_could_not_be_read_is_reported_as_such_not_as_a_missing_runne
         def fetch_job_log(self, job):
             raise LogUnavailable("HTTP 403: Must have admin rights to Repository.")
 
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: Refused())
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: Refused())
     _run, _provider, [result] = analyze_run("42", load_config(environ={}), [])
 
     assert result.job.log_error == "HTTP 403: Must have admin rights to Repository."
@@ -156,7 +156,7 @@ def test_each_brief_says_how_the_rest_of_the_run_went(monkeypatch):
         Job(id="2", name="test (windows-latest)", status="failed"),
     ]
     provider = _FakeProvider(jobs, support.script_log("github", support.FAIL))
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: provider)
     [diagnosis] = diagnose_run("42", load_config(environ={}), [])
     assert diagnosis.brief.run_jobs == ["test (ubuntu-latest): success"]  # not the job itself
 
@@ -193,7 +193,7 @@ def test_jobs_that_failed_come_before_the_ones_cancelled_with_them(monkeypatch):
         Job(id="4", name="lint", status="failed", started_at="2024-01-01T00:03:00Z"),
     ]
     provider = _FakeProvider(jobs, support.script_log("github", support.FAIL))
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: provider)
     cfg = load_config(environ={}, overrides={"analysis": {"max_jobs_analyzed": 3}})
     assert [d.job.name for d in diagnose_run("42", cfg, [])] == ["test (mac)", "lint", "test (linux)"]
 
@@ -205,7 +205,7 @@ def test_the_brief_names_the_step_the_job_failed_in(monkeypatch):
     log = support.script_log("github", support.FAIL)
     job = Job(id="1", name="test", status="failed", started_at="2024-01-01T00:00:00Z")
     provider = _FakeProvider([job], log)
-    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg: provider)
+    monkeypatch.setattr("ci_doctor.service.analyze.make_ci_provider", lambda cfg, repo=None: provider)
     [from_log] = diagnose_run("42", load_config(environ={}), [])
     assert from_log.brief.failed_step and from_log.brief.failed_step.startswith("Run ")
 

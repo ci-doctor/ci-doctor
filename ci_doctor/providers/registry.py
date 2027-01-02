@@ -62,26 +62,28 @@ def _load(spec: str) -> Any:  # noqa: ANN401 - an import resolved by name cannot
     return getattr(import_module(module), name)
 
 
-def make_adapter(vendor: str, cfg: Config) -> CIProvider | SCMProvider | None:
+def make_adapter(vendor: str, cfg: Config, repo: str | None = None) -> CIProvider | SCMProvider | None:
     """Build the adapter for one vendor, whichever ports it implements.
 
     Args:
         vendor: The vendor name from `ci` or `scm`.
         cfg: The effective config.
+        repo: The repository to read; None for the current one.
 
     Returns:
         The adapter, or None when no adapter exists for that name. The caller
         checks which ports it got.
     """
     spec = ADAPTERS.get(vendor)
-    return _load(spec)(cfg) if spec else None
+    return _load(spec)(cfg, repo=repo) if spec else None
 
 
-def make_ci_provider(cfg: Config) -> CIProvider:
+def make_ci_provider(cfg: Config, repo: str | None = None) -> CIProvider:
     """Build the adapter that reads the run, named by `config.ci`.
 
     Args:
         cfg: The effective config.
+        repo: The repository to read; None for the current one.
 
     Returns:
         A :class:`~ci_doctor.core.ports.CIProvider`.
@@ -89,7 +91,7 @@ def make_ci_provider(cfg: Config) -> CIProvider:
     Raises:
         ValueError: When no adapter reads that CI system.
     """
-    adapter = make_adapter(cfg.ci, cfg)
+    adapter = make_adapter(cfg.ci, cfg, repo)
     if not isinstance(adapter, CIProvider):
         raise ValueError(f"unsupported CI system: {cfg.ci}")  # noqa: TRY004 - an unknown name, not a type error
     return adapter

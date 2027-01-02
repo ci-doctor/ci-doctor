@@ -12,16 +12,19 @@ import typer
 from typing_extensions import override
 
 from ci_doctor.cli._console.terminal import no_color
-from ci_doctor.cli._console.tui import spinner
+from ci_doctor.cli._console.tui import Mark, interactive, spinner, step, text
 from ci_doctor.cli._lib.command import Command
-from ci_doctor.cli._lib.context import config_files
+from ci_doctor.cli._lib.context import config_files, files
 from ci_doctor.config.loader import load_config
+from ci_doctor.config.schemas import Config
 from ci_doctor.core.models import Run
 from ci_doctor.core.redact import redact_text
 from ci_doctor.errors import CiUnavailable, SetupError
 from ci_doctor.matchers.registry.resolve import load as load_matchers
+from ci_doctor.providers.address import BadAddress, is_address
 from ci_doctor.service.analyze import JobResult, analyze_log, analyze_run
 from ci_doctor.service.deliver import payload, post_note, write_artifacts
+from ci_doctor.service.target import NoRepository, Target, resolve
 
 log = logging.getLogger("ci_doctor.cli")
 
@@ -34,11 +37,12 @@ class OutputFormat(StrEnum):
 
 
 class AnalyzeCommand(Command):
-    """Explain why a CI run failed: a live run by id, or a saved log."""
+    """Explain why a CI run failed: a live run by its URL or id, or a saved log."""
 
     name = "analyze"
     examples = (
         'ci-doctor analyze "$CI_PIPELINE_ID"   # a live run, inside CI',
+        "ci-doctor analyze https://github.com/acme/app/actions/runs/18234567890   # from any folder",
         "ci-doctor analyze failing-job.log   # replay a saved log",
         "ci-doctor analyze 18234567890 --format json | jq '.[0].summary'",
     )
@@ -49,7 +53,7 @@ class AnalyzeCommand(Command):
         target: Annotated[
             str | None,
             typer.Argument(
-                help="Pipeline/run id, or the path to a saved job log. "
+                help="A run's URL, a pipeline/run id, or the path to a saved job log. "
                 "A log needs only the matchers: cached, or a local copy."
             ),
         ] = None,
@@ -80,12 +84,15 @@ class AnalyzeCommand(Command):
             SetupError: On a broken setup, detected before analysis starts.
         """
         replay = target is not None and Path(target).is_file()
-        cfg = load_config(config_files(), uses=("llm",) if replay else ("ci", "llm"))
+        if target is not None and not replay and not is_address(target) and self._looks_like_a_path(target):
+            raise SetupError(f"no such log file: {target}")
+        if target is None or replay:
+            cfg, where = load_config(config_files(), uses=("llm",) if replay else ("ci", "llm")), Target()
+        else:
+            cfg, where = self._find(target, job_id)
         log.info(f"config: ci {cfg.ci}, git host {cfg.scm_vendor or 'none'}")
         if target is None:
             raise SetupError("nothing to do: pass a pipeline id, or the path to a log to replay.")
-        if not replay and self._looks_like_a_path(target):
-            raise SetupError(f"no such log file: {target}")
         run = provider = None
         with spinner("Reading the matcher registries") as show:
 
@@ -97,7 +104,9 @@ class AnalyzeCommand(Command):
                 tell("Analyzing the log")
                 results = analyze_log(Path(target), cfg, matchers, tell)
             else:
-                run, provider, results = analyze_run(target, cfg, matchers, job_id, tell)
+                run, provider, results = analyze_run(
+                    where.run_id, cfg, matchers, where.job_id, tell, where.repo
+                )
 
         if not results:
             typer.echo("no failed jobs to analyze.")
@@ -112,6 +121,29 @@ class AnalyzeCommand(Command):
             note = post_note(provider, run, results, cfg)
         if note:
             typer.echo(note, err=True)
+
+    @staticmethod
+    def _find(target: str, job_id: str | None) -> tuple[Config, Target]:
+        """The run and its config, asking a person for the repository when nothing here names it.
+
+        Raises:
+            SetupError: On a broken setup, or with no repository and nobody to ask.
+        """
+        given, uses = files(), ("ci", "llm")
+        try:
+            return resolve(given, uses, target, job_id=job_id)
+        except NoRepository:
+            if not interactive():
+                raise
+        while True:
+            try:
+                answer = text("Which repository? (owner/name or the run's URL)")
+            except KeyboardInterrupt:
+                raise SystemExit(0) from None
+            try:
+                return resolve(given, uses, target, answer, job_id)
+            except BadAddress as err:
+                step("Can't use it", str(err), Mark.WARN)
 
     def _render(self, results: list[JobResult], run: Run | None) -> None:
         """The report panels on stdout: a pipeline view for a multi-job live run.

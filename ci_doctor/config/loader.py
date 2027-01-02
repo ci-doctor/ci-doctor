@@ -277,6 +277,8 @@ def load_config(
     overrides: dict | None = None,
     environ: Mapping[str, str] | None = None,
     uses: trust.Uses = ("ci", "llm"),
+    *,
+    local: bool = True,
 ) -> Config:
     """Assemble and validate the effective config from every layer.
 
@@ -289,6 +291,7 @@ def load_config(
             ``{}`` to get a hermetic load.
         uses: What the caller will contact with the user's secrets: the CI system (`ci`), the
             model (`llm`). Pass `()` only when neither is contacted: it skips the checks for both.
+        local: Read ``./.ci-doctor.yml`` when no file is given. False for a run of another repository.
 
     Returns:
         The validated config.
@@ -299,7 +302,10 @@ def load_config(
             decides about a secret and the user hasn't allowed it.
     """
     environ = os.environ if environ is None else environ
-    files = [*(p for p in [user_config()] if p.is_file()), *repo_paths(repo_config)]
+    files = [
+        *(p for p in [user_config()] if p.is_file()),
+        *(repo_paths(repo_config) if repo_config or local else []),
+    ]
     log.debug(f"config files: {', '.join(map(str, files)) or 'none'}")
     layers = [
         ("the shipped defaults", _shipped_defaults()),

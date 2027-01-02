@@ -15,8 +15,11 @@ Global options (before the command, for every command):
                          CI_DOCTOR_LOG_LEVEL sets it without the flag.
 
 Arguments:
-  TARGET                 Pipeline/run id, or the path to a saved job log. A log
-                         needs only the matchers: cached, or a local copy.
+  TARGET                 A run's URL, a pipeline/run id, or the path to a saved
+                         job log. A URL works from any folder; an id is read
+                         from the current repository, and ci-doctor asks for the
+                         repository when there is none. A log needs only the
+                         matchers: cached, or a local copy.
 
 Options:
   --job-id TEXT          Analyze a single job id.
@@ -322,8 +325,8 @@ INFO     job failing-job: deterministic report (no LLM configured)`;
     <table>
         <thead><tr><th>Tool</th><th>Does</th></tr></thead>
         <tbody>
-            <tr><td><code>list_runs</code></td><td>Lists the project's runs, newest first, with filters.</td></tr>
-            <tr><td><code>analyze_run</code></td><td>Briefs each failed job of a pipeline/run.</td></tr>
+            <tr><td><code>list_runs</code></td><td>Lists the project's runs, newest first, with filters. <code>repo</code> names another repository.</td></tr>
+            <tr><td><code>analyze_run</code></td><td>Briefs each failed job of a pipeline/run, given its URL or its id. Outside a checkout, an id needs <code>repo</code>.</td></tr>
             <tr><td><code>search_matchers</code></td><td>Finds matchers and bundles in the configured registries.</td></tr>
             <tr><td><code>suggest_matchers</code></td><td>Suggests the bundles the repo needs, from its file names.</td></tr>
             <tr><td><code>list_matchers</code></td><td>Shows what the config selects, and via which bundle.</td></tr>
