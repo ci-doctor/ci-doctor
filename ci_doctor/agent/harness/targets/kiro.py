@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from ci_doctor.agent.harness.entry import instructions
 from ci_doctor.agent.harness.targets.base import Location, McpJsonTarget
-from ci_doctor.lib.edit import Change
+from ci_doctor.lib.edit import Change, safely
 from ci_doctor.lib.edit.markdown import set_file, unset_block
 
 
@@ -23,13 +23,15 @@ class Kiro(McpJsonTarget):
         return self._dir(location) / "settings" / "mcp.json"
 
     def install(self, location: Location, *, permissions: bool) -> list[Change]:  # noqa: D102 - documented on Target
+        notes = self._steering(location)
         return [
             *super().install(location, permissions=permissions),
-            set_file(self._steering(location), instructions()),
+            safely(notes, lambda: set_file(notes, instructions())),
         ]
 
     def uninstall(self, location: Location) -> list[Change]:  # noqa: D102 - documented on Target
-        return [*super().uninstall(location), unset_block(self._steering(location))]
+        notes = self._steering(location)
+        return [*super().uninstall(location), safely(notes, lambda: unset_block(notes))]
 
     def paths(self, location: Location) -> list[Path]:  # noqa: D102 - documented on Target
         return [*super().paths(location), self._steering(location)]

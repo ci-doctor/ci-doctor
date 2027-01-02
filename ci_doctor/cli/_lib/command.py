@@ -52,8 +52,15 @@ def _exit_one_on_failure(command: Command) -> Callable[..., None]:
             except SetupError as exc:
                 log.error(exc)
                 raise typer.Exit(1) from None
+            except OSError as exc:  # no permission, a full disk: not a bug
+                what = f"Can't use {exc.filename}" if exc.filename else "Stopped by the system"
+                log.error(f"{what}: {(exc.strerror or str(exc)).lower()}.")
+                raise typer.Exit(1) from None
             except Exception as exc:  # noqa: BLE001 - a crash is reported, not raised
-                log.error(f"internal error: {type(exc).__name__}: {exc}")
+                log.error(
+                    f"internal error: {type(exc).__name__}: {exc}\n"
+                    "This is a bug in ci-doctor. Please report it with the output of `ci-doctor report`."
+                )
                 raise typer.Exit(1) from None
             offer()
 

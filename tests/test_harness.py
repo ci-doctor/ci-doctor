@@ -183,7 +183,16 @@ def test_hermes_joins_a_cli_toolset_list_when_there_is_one(home):
             "mcp_servers: {other: {command: x}}\n",
             "written inline",
         ),
-        ("codex", "global", "~/.codex/config.toml", "model = \n", "is not valid TOML"),
+        ("codex", "global", "~/.codex/config.toml", "model = \n", "is not valid TOML on line 1"),
+        (
+            "codex",
+            "global",
+            "~/.codex/config.toml",
+            'mcp_servers = {other = {command = "x"}}\n',
+            "is written in a form",
+        ),
+        ("hermes", "global", "~/.hermes/config.yaml", "platform_toolsets: [a]\n", "written inline"),
+        ("hermes", "global", "~/.hermes/config.yaml", "key: [s3cret\n", "is not valid YAML on line 2"),
     ],
 )
 def test_a_file_that_cannot_be_edited_safely_is_left_alone(home, agent, location, file, text, reason):
@@ -193,7 +202,7 @@ def test_a_file_that_cannot_be_edited_safely_is_left_alone(home, agent, location
     path.write_text(text)
     [outcome] = install([TARGETS[agent]], location, permissions=True)
     [change] = [c for c in outcome.changes if c.path == path]
-    assert change.action == "skipped" and reason in change.note
+    assert change.action == "skipped" and reason in change.note and "s3cret" not in change.note
     assert path.read_text() == text
 
 
@@ -219,8 +228,10 @@ def test_target_takes_auto_all_or_ids(home):
     assert [t.id for t in select("auto")] == ["cursor"]
     assert len(select("all")) == len(TARGETS)
     assert [t.id for t in select("codex, claude")] == ["claude", "codex"]
-    with pytest.raises(SetupError, match="unknown agent 'vscode'; choose from: claude, .*, auto, all$"):
+    with pytest.raises(SetupError, match=r"Unknown agent 'vscode'\. Choose from: claude, .*, auto, all\.$"):
         select("vscode")
+    with pytest.raises(SetupError, match="Did you mean claude"):
+        select("cluade")
 
 
 def test_from_a_script_with_no_target_install_writes_claude_code_when_nothing_is_found(home):
@@ -263,7 +274,7 @@ def test_dry_run_shows_the_files_and_config_and_writes_nothing(home):
 def test_dry_run_says_which_agents_have_no_config_there(home):
     """A global-only agent asked for a project install is shown as skipped, with the fix."""
     code, out, _ = _run("install", "--target", "codex", "--dry-run")
-    assert code == 0 and "skipped: no local config; use --location global" in out
+    assert code == 0 and "no per-project config; use --location global" in out
     assert not any(home.parent.joinpath("project").rglob("*"))
 
 
@@ -284,15 +295,111 @@ def test_a_skipped_file_prints_the_snippet_and_exits_1(home):
     """The rest is done; the file left alone gets the config to add by hand, and the exit says so."""
     (home.parent / "project" / ".mcp.json").write_text("{not json")
     code, out, err = _run("install", "--target", "claude")
-    assert code == 1 and "left as they were" in err
+    assert code == 1 and "couldn't edit ./.mcp.json" in err and "--target claude" in err
     assert "Add this by hand" in out and '"ci-doctor"' in out
     assert (home.parent / "project" / ".claude" / "CLAUDE.md").exists()  # the rest was still done
+
+
+def test_a_settings_file_left_alone_says_what_to_add_to_it(home):
+    """The server config was written, so it is not shown; the allow list is what is missing."""
+    settings = home.parent / "project" / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"permissions": {"allow": "x"}}')
+    code, out, err = _run("install", "--target", "claude")
+    assert code == 1 and "couldn't edit ./.claude/settings.json" in err
+    assert "Add this by hand" not in out and f"mcp__{SERVER}__analyze_run" in out
+
+
+def test_a_file_that_cannot_be_read_does_not_stop_the_others(home):
+    """Not UTF-8, or a file where a folder should be: each is reported, and the next agent is still set up."""
+    project = home.parent / "project"
+    (project / ".mcp.json").write_bytes(b"\xff\xfe{}")
+    (project / ".claude").write_text("")
+    code, out, err = _run("install", "--target", "claude,cursor")
+    assert code == 1 and "isn't UTF-8 text" in out and "internal error" not in err
+    assert "./.mcp.json, ./.claude/CLAUDE.md, ./.claude/settings.json" in err
+    assert (project / ".cursor" / "mcp.json").exists()
+
+
+def test_a_file_that_cannot_be_written_does_not_stop_the_others(home, monkeypatch):
+    """`atomic_write` refuses with a `SetupError`; the other files still get theirs."""
+
+    def refuse(path, _text):
+        raise SetupError(f"{path}: cannot write")
+
+    monkeypatch.setattr("ci_doctor.lib.edit.atomic_write", refuse)
+    assert [c.action for c in TARGETS["claude"].install("local", permissions=True)] == ["skipped"] * 3
+
+
+@pytest.mark.parametrize(
+    ("agent", "location", "file", "text"),
+    [
+        ("claude", "local", ".mcp.json", '{\n  // mine\n  "mcpServers": {"ci-doctor": {}}\n}\n'),
+        ("codex", "global", "~/.codex/config.toml", 'mcp_servers = {ci-doctor = {command = "x"}}\n'),
+        ("hermes", "global", "~/.hermes/config.yaml", "mcp_servers:\n  ci-doctor: {command: x}\na: [\n"),
+    ],
+)
+def test_uninstall_never_calls_a_file_it_cannot_edit_clean(home, agent, location, file, text):
+    """ci-doctor is still in there: say where, exit 1, and don't tell them to add it."""
+    path = home / file[2:] if file.startswith("~/") else home.parent / "project" / file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    code, out, err = _run("uninstall", "--location", location)
+    assert code == 1 and f"may still be in {file if file[0] == '~' else './' + file}" in err
+    assert "Add this by hand" not in out and path.read_text() == text
+
+
+@pytest.mark.parametrize(
+    ("agent", "file", "text"),
+    [
+        ("codex", "config.toml", "mcp_servers = 3\n"),
+        ("hermes", "config.yaml", "mcp_servers: 3\n"),
+        ("cursor", "mcp.json", '{"mcpServers": null}\n'),
+    ],
+)
+def test_servers_of_another_shape_are_not_ours(home, agent, file, text):
+    """A config the agent itself would refuse doesn't crash the search for ci-doctor in it."""
+    path = home / f".{agent}" / file
+    path.parent.mkdir()
+    path.write_text(text)
+    assert not TARGETS[agent].present("global")
+
+
+def test_an_empty_servers_key_is_filled_in(home):
+    """`mcpServers: null` and a bare `mcp_servers:` hold nothing to lose."""
+    for agent, file, text in (
+        ("cursor", "mcp.json", '{"mcpServers": null}'),
+        ("hermes", "config.yaml", "mcp_servers:\n"),
+    ):
+        path = home / f".{agent}" / file
+        path.parent.mkdir()
+        path.write_text(text)
+        [change] = TARGETS[agent].install("global", permissions=True)
+        assert change.action == "updated" and TARGETS[agent].configured("global")
+
+
+def test_installing_nothing_is_a_failure(home):
+    """A global-only agent without `--location global`, or an empty `--target`: exit 1, and how to fix it."""
+    code, out, err = _run("install", "--target", "codex")
+    assert code == 1 and "`ci-doctor agent install --target codex --location global`" in err
+    assert "Restart your agents" not in out
+    for command in ("install", "uninstall"):
+        code, _, err = _run(command, "--target", "")
+        assert code == 1 and "--target is empty" in err
+    assert not any(home.parent.joinpath("project").rglob("*"))
+
+
+def test_uninstall_points_at_the_other_location(home):
+    """Nothing in the project, but the user's own config has it."""
+    _run("install", "--target", "codex", "--location", "global")
+    code, out, _ = _run("uninstall")
+    assert code == 0 and "nothing to remove" in out and "agent uninstall --location global" in out
 
 
 def test_serving_a_project_that_does_not_exist_fails(home):
     """`ci-doctor mcp --project` must name a folder."""
     result = invoke("--plain", "mcp", "--project", "nowhere")
-    assert result.exit_code == 1 and "no such directory" in result.stderr
+    assert result.exit_code == 1 and "isn't a folder" in result.stderr
 
 
 HERMES_WITH_COMMENTS = """\

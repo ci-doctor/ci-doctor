@@ -67,6 +67,46 @@ def test_a_crash_anywhere_else_exits_one(monkeypatch):
     assert "internal error: RuntimeError: boom" in result.stderr
 
 
+def test_a_file_the_system_refuses_is_not_called_a_bug(monkeypatch):
+    """No permission or a full disk is for the user to fix, so name the file."""
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", "config.yml")
+
+    monkeypatch.setattr("ci_doctor.cli.config.load_config", refuse)
+    result = invoke("config")
+    assert result.exit_code == 1
+    assert "Can't use config.yml: permission denied." in result.stderr and "internal" not in result.stderr
+
+
+def test_report_survives_a_config_it_may_not_read(monkeypatch, tmp_path):
+    """The command for reporting problems must not die of one; it names the repo's own config too."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".ci-doctor.yml").write_text("ci: github\n")
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("ci_doctor.service.report.load_config", refuse)
+    result = invoke("--plain", "report")
+    assert result.exit_code == 0
+    assert "files: .ci-doctor.yml" in result.stdout and "can't be read: permission denied" in result.stdout
+
+
+def test_an_unknown_log_level_in_the_environment_is_said(monkeypatch, capsys):
+    """It falls back to info, which would hide the typo."""
+    monkeypatch.setenv("CI_DOCTOR_LOG_LEVEL", "loud")
+    logs.configure_logging(None)
+    assert "CI_DOCTOR_LOG_LEVEL=loud isn't a log level" in capsys.readouterr().err
+
+
+def test_the_model_sdks_request_lines_are_not_logged(capsys):
+    """Each holds the whole address, which can have a password in it."""
+    logs.configure_logging(None)
+    logging.getLogger("httpx2").info("HTTP Request: POST http://bob:s3cret@host/")
+    assert "s3cret" not in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv",
     [

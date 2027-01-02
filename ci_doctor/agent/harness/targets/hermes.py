@@ -8,8 +8,8 @@ from typing import Any, ClassVar
 import yaml
 
 from ci_doctor.agent.harness.entry import COMMAND, SERVER
-from ci_doctor.agent.harness.targets.base import GLOBAL_ONLY, Location, Target
-from ci_doctor.lib.edit import Change, Unsafe, safely
+from ci_doctor.agent.harness.targets.base import GLOBAL_ONLY, Location, Target, mentioned
+from ci_doctor.lib.edit import FIX, Change, Unsafe, safely
 from ci_doctor.lib.edit.yaml import (
     Lines,
     add_item,
@@ -44,9 +44,10 @@ class Hermes(Target):
     def configured(self, location: Location) -> bool:  # noqa: D102 - documented on Target
         try:
             config = yaml.safe_load(self._config().read_text(encoding=ENCODING)) or {}
-        except (OSError, yaml.YAMLError):
-            return False
-        return isinstance(config, dict) and SERVER in (config.get("mcp_servers") or {})
+        except (OSError, ValueError, yaml.YAMLError):
+            return mentioned(self._config())
+        servers = config.get("mcp_servers") if isinstance(config, dict) else None
+        return isinstance(servers, dict) and SERVER in servers
 
     def install(self, location: Location, *, permissions: bool) -> list[Change]:  # noqa: D102 - documented on Target
         config = self._config()
@@ -78,13 +79,21 @@ def _remove_text(lines: Lines) -> Lines:
     return remove_item(remove_child(lines, "mcp_servers", SERVER), "platform_toolsets", "cli", _TOOLSET)
 
 
+def _toolsets(config: dict) -> list:
+    """The toolsets the CLI profile lists; empty when it lists none."""
+    profiles = config.get("platform_toolsets")
+    cli = profiles.get("cli") if isinstance(profiles, dict) else None
+    return cli if isinstance(cli, list) else []
+
+
 def _add(config: dict) -> None:
-    servers = config.setdefault("mcp_servers", {})
+    servers = config.get("mcp_servers") or {}
     if not isinstance(servers, dict):
-        raise Unsafe("config.yaml: `mcp_servers` is not a mapping")
+        raise Unsafe(f"`mcp_servers` must hold one `name:` block per server. {FIX}")
+    config["mcp_servers"] = servers
     servers[SERVER] = dict(_ENTRY)
-    cli = (config.get("platform_toolsets") or {}).get("cli")
-    if isinstance(cli, list) and _TOOLSET not in cli:
+    cli = _toolsets(config)
+    if cli and _TOOLSET not in cli:
         cli.append(_TOOLSET)  # without it, a profile that lists its toolsets hides ours
 
 
@@ -94,6 +103,6 @@ def _remove(config: dict) -> None:
         del servers[SERVER]
         if not servers:
             del config["mcp_servers"]
-    cli = (config.get("platform_toolsets") or {}).get("cli")
-    if isinstance(cli, list) and _TOOLSET in cli:
+    cli = _toolsets(config)
+    if _TOOLSET in cli:
         cli.remove(_TOOLSET)

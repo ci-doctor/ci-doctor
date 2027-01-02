@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ci_doctor.lib.edit import Change, Unsafe, read, write
+from ci_doctor.lib.edit import FIX, Change, Unsafe, read, write
 
 Keys = tuple[str, ...]
 
@@ -29,7 +29,7 @@ def set_json(path: Path, keys: Keys, value: Any, *, new: dict | None = None) -> 
     if before is None and new:
         data = copy.deepcopy(new)
     original = copy.deepcopy(data)
-    _parent(path, data, keys)[keys[-1]] = value
+    _parent(data, keys)[keys[-1]] = value
     return _save(path, before, original, data)
 
 
@@ -72,9 +72,12 @@ def add_json_items(path: Path, keys: Keys, items: list[str]) -> Change:
     """
     before, data = _load(path)
     original = copy.deepcopy(data)
-    current = _parent(path, data, keys).setdefault(keys[-1], [])
+    parent = _parent(data, keys)
+    if parent.get(keys[-1]) is None:
+        parent[keys[-1]] = []
+    current = parent[keys[-1]]
     if not isinstance(current, list):
-        raise Unsafe(f"{path.name}: `{keys[-1]}` is not a list")
+        raise Unsafe(f"`{'.'.join(keys)}` must be a list, such as []. {FIX}")
     current.extend(item for item in items if item not in current)
     return _save(path, before, original, data)
 
@@ -122,21 +125,23 @@ def _load(path: Path) -> tuple[str | None, dict]:
     except json.JSONDecodeError as err:
         # JSONC (comments, trailing commas) lands here too: a rewrite would lose its comments.
         raise Unsafe(
-            f"{path.name} is not plain JSON ({err.msg}, line {err.lineno}); "
-            "files with comments are not edited"
+            f"line {err.lineno} is not plain JSON: a comment, a trailing comma or a typo. "
+            "ci-doctor doesn't edit files with comments, because it would lose them."
         ) from None
     if not isinstance(data, dict):
-        raise Unsafe(f"{path.name} is not a JSON object")
+        raise Unsafe(f"the whole file must be one {{...}} block. {FIX}")
     return before, data
 
 
-def _parent(path: Path, data: dict, keys: Keys) -> dict:
+def _parent(data: dict, keys: Keys) -> dict:
     """The object holding `keys[-1]`, created along the way if missing."""
     node = data
     for key in keys[:-1]:
-        node = node.setdefault(key, {})
+        if node.get(key) is None:  # missing, or left empty as `null`
+            node[key] = {}
+        node = node[key]
         if not isinstance(node, dict):
-            raise Unsafe(f"{path.name}: `{key}` is not an object")
+            raise Unsafe(f"`{key}` must be a {{...}} block. {FIX}")
     return node
 
 

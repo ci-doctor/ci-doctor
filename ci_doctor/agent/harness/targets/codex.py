@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from ci_doctor.agent.harness.entry import COMMAND, SERVER, instructions
-from ci_doctor.agent.harness.targets.base import GLOBAL_ONLY, Location, Target
+from ci_doctor.agent.harness.targets.base import GLOBAL_ONLY, Location, Target, mentioned
 from ci_doctor.lib.edit import Change, safely
 from ci_doctor.lib.edit.markdown import set_block, unset_block
 from ci_doctor.lib.edit.toml import set_toml_table, unset_toml_table
@@ -30,22 +30,23 @@ class Codex(Target):
     def configured(self, location: Location) -> bool:  # noqa: D102 - documented on Target
         try:
             config = tomllib.loads(self._config().read_text(encoding=ENCODING))
-        except (OSError, tomllib.TOMLDecodeError):
-            return False
-        return SERVER in config.get("mcp_servers", {})
+        except (OSError, ValueError):
+            return mentioned(self._config())
+        servers = config.get("mcp_servers")
+        return isinstance(servers, dict) and SERVER in servers
 
     def install(self, location: Location, *, permissions: bool) -> list[Change]:  # noqa: D102 - documented on Target
-        config = self._config()
+        config, notes = self._config(), self._instructions()
         return [
             safely(config, lambda: set_toml_table(config, _TABLE, _BODY)),
-            set_block(self._instructions(), instructions()),
+            safely(notes, lambda: set_block(notes, instructions())),
         ]
 
     def uninstall(self, location: Location) -> list[Change]:  # noqa: D102 - documented on Target
-        config = self._config()
+        config, notes = self._config(), self._instructions()
         return [
             safely(config, lambda: unset_toml_table(config, _TABLE)),
-            unset_block(self._instructions()),
+            safely(notes, lambda: unset_block(notes)),
         ]
 
     def snippet(self, location: Location) -> str:  # noqa: D102 - documented on Target

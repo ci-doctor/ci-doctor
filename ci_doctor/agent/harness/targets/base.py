@@ -27,6 +27,17 @@ BOTH = frozenset({Location.LOCAL, Location.GLOBAL})
 GLOBAL_ONLY = frozenset({Location.GLOBAL})
 
 
+def mentioned(path: Path) -> bool:
+    """Whether a config that doesn't parse may still hold ci-doctor; True too when it can't be read.
+
+    So `uninstall` reports the file instead of saying there is nothing to remove.
+    """
+    try:
+        return path.is_file() and SERVER in path.read_text(encoding=ENCODING, errors="replace")
+    except OSError:
+        return True
+
+
 class Target(ABC):
     """One coding agent: where its config lives, and how to add or remove ci-doctor there."""
 
@@ -87,7 +98,10 @@ class Target(ABC):
         if self.configured(location):
             return True
         for path in self.paths(location):
-            text = path.read_text(encoding=ENCODING, errors="replace") if path.is_file() else ""
+            try:
+                text = path.read_text(encoding=ENCODING, errors="replace") if path.is_file() else ""
+            except OSError:
+                return True  # can't tell, and `uninstall` says why
             if START in text or f"mcp__{SERVER}__" in text:
                 return True
         return False
@@ -129,21 +143,23 @@ class McpJsonTarget(Target):
         """Whether this JSON file has ci-doctor under `key`."""
         try:
             return SERVER in json.loads(path.read_text(encoding=ENCODING)).get(self.key, {})
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError):
+            return mentioned(path)
+        except (AttributeError, TypeError):  # JSON of another shape
             return False
 
     def install(self, location: Location, *, permissions: bool) -> list[Change]:  # noqa: D102 - documented on Target
         config, entry = self.config(location), self.entry(location)
         changes = [safely(config, lambda: set_json(config, (self.key, SERVER), entry, new=self.new_file))]
         if (notes := self.instructions(location)) is not None:
-            changes.append(set_block(notes, instructions()))
+            changes.append(safely(notes, lambda: set_block(notes, instructions())))
         return changes
 
     def uninstall(self, location: Location) -> list[Change]:  # noqa: D102 - documented on Target
         config = self.config(location)
         changes = [safely(config, lambda: unset_json(config, (self.key, SERVER)))]
         if (notes := self.instructions(location)) is not None:
-            changes.append(unset_block(notes))
+            changes.append(safely(notes, lambda: unset_block(notes)))
         return changes
 
     def snippet(self, location: Location) -> str:  # noqa: D102 - documented on Target

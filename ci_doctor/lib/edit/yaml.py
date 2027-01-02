@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from ci_doctor.lib.edit import Change, Unsafe, read, write
+from ci_doctor.lib.edit import FIX, Change, Unsafe, read, write
 
 Lines = list[str]
 
@@ -44,16 +44,13 @@ def edit_yaml(
     if removing and before is None:
         return Change(path, "absent")
     text = before or ""
-    expected = copy.deepcopy(original := _load(path, text))
+    expected = copy.deepcopy(original := _load(text))
     edit_data(expected)
-    try:
-        lines: Lines = [*text.splitlines()]
-        lines = edit_text(lines)
-    except Unsafe as err:
-        raise Unsafe(f"{path.name}: {err}") from None
+    lines: Lines = [*text.splitlines()]
+    lines = edit_text(lines)
     new = "\n".join(lines).rstrip("\n") + "\n" if any(line.strip() for line in lines) else ""
-    if _load(path, new) != expected:
-        raise Unsafe(f"{path.name}: its layout is not one ci-doctor can edit without changing something else")
+    if _load(new) != expected:
+        raise Unsafe("ci-doctor can't edit its layout without changing something else.")
     if expected == original:
         return Change(path, "absent" if removing else "unchanged")
     return write(path, before, new, removing=removing)
@@ -188,7 +185,7 @@ def _block(
     if first is None:
         return None
     if not inline_ok and lines[first][len(indent) + len(key) + 1 :].split("#")[0].strip():
-        raise Unsafe(f"`{key}` is written inline")
+        raise Unsafe(f"`{key}` is written inline, and ci-doctor can only edit it with one entry per line.")
     return first, _block_end(lines, first, len(indent), stop)
 
 
@@ -233,12 +230,15 @@ def _blank_or_comment(line: str) -> bool:
     return not line.strip() or line.lstrip().startswith("#")
 
 
-def _load(path: Path, text: str) -> dict:
+def _load(text: str) -> dict:
     """Parse a YAML mapping."""
     try:
         data = yaml.safe_load(text) or {}
     except yaml.YAMLError as err:
-        raise Unsafe(f"{path.name} is not valid YAML ({err})") from None
+        # Not the parser's own words: they quote the line, which can hold a key.
+        mark = getattr(err, "problem_mark", None)
+        line = f" on line {mark.line + 1}" if mark else ""
+        raise Unsafe(f"it is not valid YAML{line}. {FIX}") from None
     if not isinstance(data, dict):
-        raise Unsafe(f"{path.name} is not a YAML mapping")
+        raise Unsafe(f"it must hold `key: value` lines. {FIX}")
     return data

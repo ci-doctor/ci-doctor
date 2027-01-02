@@ -304,6 +304,18 @@ def test_offline_a_file_that_cannot_be_written_closes_the_frame(offline, monkeyp
     assert result.stdout.rstrip().endswith("└  Done.")
 
 
+def test_an_agent_file_that_cannot_be_edited_does_not_stop_the_setup(offline, monkeypatch, keys):
+    """The CI system and the matchers don't need it."""
+
+    def refuse(_self):
+        raise SetupError("ci-doctor couldn't edit ./.mcp.json.")
+
+    monkeypatch.setattr("ci_doctor.cli.init.InstallCommand.ask", refuse)
+    result = _init(monkeypatch, keys, ENTER * 4)
+    assert result.exit_code == 0 and "▲  Agents · ci-doctor couldn't edit ./.mcp.json." in result.stdout
+    assert "▲  Matchers" in result.stdout and result.stdout.rstrip().endswith("└  Done.")
+
+
 def test_an_error_halfway_closes_the_frame(offline, monkeypatch, keys):
     """The frame must not stay open, and what was saved is said."""
 
