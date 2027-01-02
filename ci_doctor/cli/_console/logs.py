@@ -59,9 +59,17 @@ def configure_logging(level: str | None, *, colour: bool = True) -> None:
     handler = _LogHandler(console=LOG_CONSOLE)
     logging.basicConfig(level=logging.INFO, format="%(message)s", force=True, handlers=[handler])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per registry file fetched
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # the model SDKs': the address can hold a password
     logging.getLogger("urllib3").setLevel(logging.WARNING)  # one INFO line per git redirect
     LOG_CONSOLE.no_color = not colour or "NO_COLOR" in os.environ
     name = (level or os.environ.get("CI_DOCTOR_LOG_LEVEL") or "info").upper()
-    number = logging.getLevelNamesMapping().get(name, logging.INFO)
+    number = logging.getLevelNamesMapping().get(name)
+    unknown = number is None
+    number = logging.INFO if number is None else number
     logging.getLogger("ci_doctor").setLevel(number)
     handler.marks = watched(sys.stderr) and number > logging.DEBUG
+    if unknown:
+        logging.getLogger("ci_doctor.cli").warning(
+            f"CI_DOCTOR_LOG_LEVEL={name.lower()} isn't a log level, so info is used. "
+            "Use debug, info, warning or error."
+        )

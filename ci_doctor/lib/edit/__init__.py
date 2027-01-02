@@ -15,9 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING, atomic_write
 
 Action = Literal["created", "updated", "unchanged", "removed", "absent", "skipped"]
+
+#: Ends the reason a file was left alone, when correcting the file is enough.
+FIX = "Correct it, then run this again."
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,7 @@ class Unsafe(Exception):
 
 
 def safely(path: Path, edit: Callable[[], Change]) -> Change:
-    """Run one edit; an `Unsafe` file becomes a skipped change instead of an error.
+    """Run one edit; a file that can't be edited becomes a skipped change, so the other files still get theirs.
 
     Args:
         path: The file the edit touches.
@@ -51,8 +55,14 @@ def safely(path: Path, edit: Callable[[], Change]) -> Change:
     """
     try:
         return edit()
-    except Unsafe as err:
+    except (Unsafe, SetupError) as err:  # SetupError: `atomic_write` could not write it
         return Change(path, "skipped", str(err))
+    except UnicodeDecodeError:
+        return Change(path, "skipped", f"it isn't UTF-8 text. {FIX}")
+    except OSError as err:
+        where = f" ({err.filename})" if err.filename and Path(err.filename) != path else ""
+        why = (err.strerror or str(err)).lower()
+        return Change(path, "skipped", f"it can't be used: {why}{where}. {FIX}")
 
 
 def write(path: Path, before: str | None, text: str, *, removing: bool = False) -> Change:

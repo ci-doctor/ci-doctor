@@ -80,9 +80,14 @@ class InitCommand(Command):
     def run(self) -> None:
         if not interactive():
             raise SetupError(SCRIPTED)
+        editable()  # a broken config fails here, before the first question
         intro(f"ci-doctor {__version__} · set up this repo")
         try:
-            installed = InstallCommand().ask()
+            try:
+                installed = InstallCommand().ask()
+            except SetupError as err:  # one file it couldn't edit; the other steps don't need it
+                step("Agents", str(err), Mark.WARN)
+                installed = False
             gap()
             self._ci()
             gap()

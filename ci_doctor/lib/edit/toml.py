@@ -1,9 +1,10 @@
 """TOML config files: one `[table]`, edited as text so the user's comments stay."""
 
+import re
 import tomllib
 from pathlib import Path
 
-from ci_doctor.lib.edit import Change, Unsafe, read, write
+from ci_doctor.lib.edit import FIX, Change, Unsafe, read, write
 
 
 def set_toml_table(path: Path, header: str, body: list[str]) -> Change:
@@ -23,7 +24,7 @@ def set_toml_table(path: Path, header: str, body: list[str]) -> Change:
         Unsafe: If the file is not valid TOML, before or after the edit.
     """
     before = read(path)
-    lines = _parse(path, before or "").splitlines()
+    lines = _valid(before or "").splitlines()
     table = [f"[{header}]", *body]
     start = next((i for i, line in enumerate(lines) if line.strip() == f"[{header}]"), None)
     if start is None:
@@ -33,7 +34,12 @@ def set_toml_table(path: Path, header: str, body: list[str]) -> Change:
         while end > start + 1 and not lines[end - 1].strip():
             end -= 1
         lines[start:end] = table
-    return write(path, before, _parse(path, "\n".join(lines) + "\n"))
+    text = "\n".join(lines) + "\n"
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:  # their file is fine: the table is there already, spelled another way
+        raise Unsafe(_other_form(header)) from None
+    return write(path, before, text)
 
 
 def unset_toml_table(path: Path, header: str) -> Change:
@@ -54,7 +60,7 @@ def unset_toml_table(path: Path, header: str) -> Change:
         return Change(path, "absent")
     kept: list[str] = []
     ours = False
-    for line in _parse(path, before).splitlines():
+    for line in _valid(before).splitlines():
         stripped = line.strip()
         if stripped.startswith("["):
             name = stripped.strip("[]").strip()
@@ -63,13 +69,28 @@ def unset_toml_table(path: Path, header: str) -> Change:
             kept.append(line)
     while kept and not kept[-1].strip():
         kept.pop()
-    return write(path, before, "\n".join(kept) + "\n" if kept else "", removing=True)
+    text = "\n".join(kept) + "\n" if kept else ""
+    parent, _, name = header.partition(".")
+    try:
+        left = tomllib.loads(text).get(parent)
+    except tomllib.TOMLDecodeError:  # a `[` line inside a longer value cut it in two
+        raise Unsafe(_other_form(header)) from None
+    if isinstance(left, dict) and name in left:
+        raise Unsafe(_other_form(header))
+    return write(path, before, text, removing=True)
 
 
-def _parse(path: Path, text: str) -> str:
+def _other_form(header: str) -> str:
+    return (
+        f"`{header.partition('.')[0]}` is written in a form ci-doctor can't edit, not as a [{header}] table."
+    )
+
+
+def _valid(text: str) -> str:
     """Return `text` if it is valid TOML."""
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as err:
-        raise Unsafe(f"{path.name} is not valid TOML ({err})") from None
+        at = re.search(r"at line (\d+)", str(err))
+        raise Unsafe(f"it is not valid TOML{f' on line {at[1]}' if at else ''}. {FIX}") from None
     return text

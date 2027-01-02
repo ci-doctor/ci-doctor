@@ -13,7 +13,7 @@ from importlib import metadata
 from pathlib import Path
 
 from ci_doctor import __version__
-from ci_doctor.config.loader import load_config, user_config
+from ci_doctor.config.loader import load_config, repo_paths, user_config
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.environ import switched_on
 
@@ -87,10 +87,13 @@ def _packages() -> Section:
 
 
 def _config(paths: list[Path]) -> Section:
-    files = ["user config"] if user_config().is_file() else []
-    fields = [("files", ", ".join([*files, *(p.name for p in paths)]) or "none")]
+    fields = []
     try:
+        files = ["user config"] if user_config().is_file() else []
+        fields = [("files", ", ".join([*files, *(p.name for p in repo_paths(paths))]) or "none")]
         cfg = load_config(paths, uses=())
+    except OSError as err:  # a folder this user may not read; the rest of the report still helps
+        return Section("config", [*fields, ("error", f"can't be read: {(err.strerror or str(err)).lower()}")])
     except SetupError as err:
         return Section("config", [*fields, ("error", str(err))])
     llm, matchers = cfg.llm, cfg.matchers

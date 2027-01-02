@@ -28,6 +28,7 @@ from ci_doctor.cli._console.tui import (
 )
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli.telemetry.on import offer, skip
+from ci_doctor.errors import SetupError
 
 NOT_ON_PATH = (
     "`ci-doctor` is not on your PATH, so agents cannot start it. "
@@ -99,7 +100,7 @@ class InstallCommand(Command):
             offer()
             outro(RESTART if installed else "Nothing written.")
             return
-        agents = select(target) if target else found()
+        agents = found() if target is None else select(target)
         location = location or Location.LOCAL
         if dry_run:
             preview(agents, location)
@@ -174,7 +175,14 @@ class InstallCommand(Command):
     @staticmethod
     def _install(agents: list[Target], location: Location, *, permissions: bool) -> None:
         """Write each agent's config, report every file, then say what is left to do."""
-        show(install(agents, location, permissions=permissions), location)
+        outcomes = install(agents, location, permissions=permissions)
+        show(outcomes, location)
+        if all(o.skipped for o in outcomes):
+            ids = ",".join(a.id for a in agents)
+            raise SetupError(
+                f"Nothing was installed: {', '.join(a.name for a in agents)} can only be set up for all your "
+                f"projects. Run `ci-doctor agent install --target {ids} --location global`."
+            )
         if not on_path():
             warn(f"Warning: {NOT_ON_PATH}")
         say(f"Restart your agents to load ci-doctor. {TOKENS}")

@@ -1,5 +1,7 @@
 """Every agent `ci-doctor agent install` knows, and how a `--target` value picks among them."""
 
+from difflib import get_close_matches
+
 from ci_doctor.agent.harness.targets.antigravity import Antigravity
 from ci_doctor.agent.harness.targets.base import Target
 from ci_doctor.agent.harness.targets.claude import ClaudeCode
@@ -52,13 +54,18 @@ def select(spec: str) -> list[Target]:
         The targets, in registry order.
 
     Raises:
-        SetupError: On an unknown id.
+        SetupError: On an unknown id, or none.
     """
     if spec == "auto":
         return found()
     if spec == "all":
         return list(TARGETS.values())
+    choices = f"Choose from: {', '.join(TARGETS)}, auto, all."
     ids = [part.strip() for part in spec.split(",") if part.strip()]
     if unknown := [i for i in ids if i not in TARGETS]:
-        raise SetupError(f"unknown agent {unknown[0]!r}; choose from: {', '.join(TARGETS)}, auto, all")
+        near = get_close_matches(unknown[0], TARGETS, 1, cutoff=0.75)
+        hint = f" Did you mean {near[0]}?" if near else ""
+        raise SetupError(f"Unknown agent {unknown[0]!r}.{hint} {choices}")
+    if not ids:  # an unset variable in a script
+        raise SetupError(f"--target is empty. {choices}")
     return [TARGETS[i] for i in TARGETS if i in ids]

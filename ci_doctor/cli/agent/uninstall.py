@@ -46,15 +46,22 @@ class UninstallCommand(Command):
     ) -> None:
         ask = target is None and location is None and interactive()
         location = location or Location.LOCAL
-        agents = present(select(target or "all"), location)
+        chosen = select("all" if target is None else target)
+        agents = present(chosen, location)
         if not agents:
             say(f"ci-doctor is not in any agent's {location} config; nothing to remove.")
+            other = Location.LOCAL if location == Location.GLOBAL else Location.GLOBAL
+            if there := present(chosen, other):
+                names = ", ".join(a.name for a in there)
+                say(
+                    f"It is in the {other} config of {names}: run `ci-doctor agent uninstall --location {other}`."
+                )
             return
         if ask:
             self._ask(agents, location)
             return
         plan(agents, location, "remove ci-doctor from")
-        show(uninstall(agents, location), location)
+        show(uninstall(agents, location), location, removing=True)
 
     @staticmethod
     def _ask(agents: list[Target], location: Location) -> None:
@@ -74,6 +81,6 @@ class UninstallCommand(Command):
             return
         with spinner("Removing"):
             outcomes = uninstall(agents, location)
-        summary(outcomes, location)
+        summary(outcomes, location, removing=True)
         offer()
         outro("Done.")

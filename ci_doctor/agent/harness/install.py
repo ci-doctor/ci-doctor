@@ -81,7 +81,7 @@ def _each(targets: list[Target], location: Location, run: Callable[[Target], lis
     outcomes = []
     for target in targets:
         if location not in target.locations:
-            outcomes.append(Outcome(target, skipped=f"no {location} config; use --location global"))
+            outcomes.append(Outcome(target, skipped="it has no per-project config; use --location global"))
         else:
             outcomes.append(Outcome(target, run(target)))
     return outcomes

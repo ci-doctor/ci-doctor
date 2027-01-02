@@ -1,5 +1,6 @@
 """Claude Code: `.mcp.json` (project) or `~/.claude.json` (user), `CLAUDE.md`, and an allow list."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -30,9 +31,11 @@ class ClaudeCode(McpJsonTarget):
         if permissions:
             settings = self._settings(location)
             allow = [f"mcp__{SERVER}__{tool}" for tool in READ_ONLY_TOOLS]
-            changes.append(
-                safely(settings, lambda: add_json_items(settings, ("permissions", "allow"), allow))
-            )
+            change = safely(settings, lambda: add_json_items(settings, ("permissions", "allow"), allow))
+            if change.action == "skipped":  # the snippet has the server only
+                by_hand = f"{change.note} By hand: add {', '.join(allow)} to `permissions.allow`."
+                change = replace(change, note=by_hand)
+            changes.append(change)
         return changes
 
     def uninstall(self, location: Location) -> list[Change]:  # noqa: D102 - documented on Target
