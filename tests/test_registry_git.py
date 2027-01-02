@@ -104,6 +104,7 @@ def hosts(repo, monkeypatch):
     monkeypatch.setattr(git, "getproxies", dict)
     for name in ("CI_SERVER_URL", "GITHUB_SERVER_URL", git.TOKEN_HOST_ENV):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(git, "origin", lambda: (None, None))
     monkeypatch.setenv(git.TOKEN_ENV, TOKEN)
     monkeypatch.setattr(git, "_SNAPSHOTS", {})
     return hosts
@@ -181,9 +182,45 @@ def test_the_token_never_goes_to_another_host(hosts, monkeypatch, server):
     """Re-pointing the registry in a pull request must not hand the token over."""
     hosts.private = True
     monkeypatch.setenv("CI_SERVER_URL", server)
-    with pytest.raises(SetupError, match=f"{git.TOKEN_ENV} is missing or not accepted for git.test"):
+    with pytest.raises(SetupError, match=f"not sent to git.test.*{git.TOKEN_HOST_ENV}=git.test"):
         _load()
     assert set(hosts.seen["git.test"]) == {None}
+
+
+def test_on_a_laptop_the_token_goes_to_the_host_the_repo_was_cloned_from(hosts, monkeypatch):
+    """No CI variable says which server this is, but git does."""
+    hosts.private = True
+    monkeypatch.setattr(git, "origin", lambda: ("git.test", "acme/app"))
+    assert len(_load()) == 2
+    assert set(hosts.seen["git.test"]) == {f"gitlab-ci-token:{TOKEN}"}
+
+
+@pytest.mark.parametrize("name", ["CI_SERVER_URL", git.TOKEN_HOST_ENV])
+def test_the_environment_beats_where_the_repo_was_cloned_from(hosts, monkeypatch, name):
+    """Someone who named another host, or a CI job, decides alone."""
+    hosts.private = True
+    monkeypatch.setattr(git, "origin", lambda: ("git.test", "acme/app"))
+    monkeypatch.setenv(name, "https://ci.test" if name == "CI_SERVER_URL" else "ci.test")
+    with pytest.raises(SetupError, match="not sent to git.test"):
+        _load()
+    assert set(hosts.seen["git.test"]) == {None}
+
+
+def test_a_private_registry_without_a_token_says_to_set_one(hosts, monkeypatch):
+    """Not that one was refused."""
+    hosts.private = True
+    monkeypatch.delenv(git.TOKEN_ENV)
+    with pytest.raises(SetupError, match=f"set {git.TOKEN_ENV} to a token"):
+        _load()
+
+
+def test_a_refused_token_is_said_to_be_refused(hosts, monkeypatch):
+    """It was sent, so naming its host again would not help."""
+    hosts.status = 401
+    monkeypatch.setenv(git.TOKEN_HOST_ENV, "git.test")
+    with pytest.raises(SetupError, match=f"git.test did not accept {git.TOKEN_ENV}") as err:
+        _load()
+    assert TOKEN not in str(err.value)
 
 
 def test_a_redirect_does_not_carry_the_token_away(hosts, monkeypatch):

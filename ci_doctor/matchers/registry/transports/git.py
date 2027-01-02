@@ -6,6 +6,7 @@ of the repository hardly matters. dulwich speaks the protocol, so git need not b
 
 import os
 import re
+import shlex
 import ssl
 import stat
 import threading
@@ -25,6 +26,7 @@ from ci_doctor.lib.outage import outage
 from ci_doctor.matchers.models import INDEX
 from ci_doctor.matchers.registry.transports import Fetched, Transport, Unreachable, Validators, trust
 from ci_doctor.matchers.registry.transports.http import MAX_REDIRECTS
+from ci_doctor.providers.git_origin import origin
 
 TOKEN_ENV = "CI_DOCTOR_MATCHERS_TOKEN"  # noqa: S105 - a variable name
 TOKEN_HOST_ENV = "CI_DOCTOR_MATCHERS_TOKEN_HOST"  # noqa: S105 - a variable name
@@ -97,9 +99,7 @@ class GitTransport(Transport):
         except SetupError:
             raise
         except (NotGitRepository, HTTPUnauthorized):
-            raise SetupError(
-                f"no such repository, or it is private and {TOKEN_ENV} is missing or not accepted for {url.netloc}"
-            ) from None
+            raise SetupError(f"no such repository, or it is private: {_why_private(url.netloc)}") from None
         except Exception as err:  # noqa: BLE001 - dulwich has no one type for an answer it can't read
             cause = err.__cause__
             if isinstance(cause, urllib3.exceptions.HTTPError) and not isinstance(cause, ValueError):
@@ -186,7 +186,8 @@ def _connect(host: str, timeout: float | None) -> HttpGitClient:
 def _token(host: str) -> str | None:
     """The token, if it is meant for this host.
 
-    Only the environment says which host that is: a pull request can edit the registry's
+    That is the host the environment names, else the CI server's, else, on a laptop, the one
+    this repo was cloned from. Never the config's: a pull request can edit the registry's
     location, and must not get the token sent elsewhere.
 
     Args:
@@ -195,9 +196,29 @@ def _token(host: str) -> str | None:
     Returns:
         The token, or None.
     """
-    server = os.environ.get("CI_SERVER_URL") or os.environ.get("GITHUB_SERVER_URL") or ""
-    trusted = os.environ.get(TOKEN_HOST_ENV) or urlsplit(server).netloc
-    return os.environ.get(TOKEN_ENV) if host == trusted else None
+    if not (token := os.environ.get(TOKEN_ENV)):
+        return None
+    server = os.environ.get("CI_SERVER_URL") or os.environ.get("GITHUB_SERVER_URL")
+    trusted = os.environ.get(TOKEN_HOST_ENV) or (urlsplit(server).netloc if server else origin()[0])
+    return token if host == trusted else None
+
+
+def _why_private(host: str) -> str:
+    """What to do about a private repository that couldn't be read.
+
+    Args:
+        host: The registry's host.
+
+    Returns:
+        Whether the token is unset, was kept from this host, or was refused. Never the token.
+    """
+    if not os.environ.get(TOKEN_ENV):
+        return f"set {TOKEN_ENV} to a token that can read it"
+    if _token(host) is None:
+        return (
+            f"{TOKEN_ENV} was not sent to {host}. If you trust it, set {TOKEN_HOST_ENV}={shlex.quote(host)}"
+        )
+    return f"{host} did not accept {TOKEN_ENV}, or it can't read this repository"
 
 
 def _resolve(git: HttpGitClient, path: str, ref: str) -> str:
