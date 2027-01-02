@@ -228,6 +228,7 @@ ci-doctor analyze failing-job.log
 ci-doctor analyze 18234567890
 
 # From any folder: paste the run's URL. With only the id, it asks for the repository.
+# Outside a checkout the report is only printed, with no files left behind.
 ci-doctor analyze https://github.com/acme/app/actions/runs/18234567890
 ```
 

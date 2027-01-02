@@ -85,7 +85,9 @@ Remediation
             <strong><code>report.md</code> + <code>report.json</code></strong> — job
             artifacts. The JSON includes a self-contained <code
                 >handoff_prompt</code
-            > you can paste into a coding agent to perform the fix.
+            > you can paste into a coding agent to perform the fix. Written in CI and inside
+            a git checkout; elsewhere only when <code>output.markdown_path</code> or
+            <code>output.json_path</code> is set.
         </li>
         <li>
             <strong>MR/PR note</strong> — one idempotent comment, updated in place,
