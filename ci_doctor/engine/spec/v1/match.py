@@ -134,7 +134,7 @@ Node = Annotated[
     Discriminator(
         _kind,
         custom_error_type="node",
-        custom_error_message="a match node has exactly one of " + ", ".join(NODE_KEYS),
+        custom_error_message="needs exactly one of " + ", ".join(NODE_KEYS),
     ),
 ]
 

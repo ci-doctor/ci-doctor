@@ -7,6 +7,7 @@ is a PR on that matcher, proven by its fixtures.
 
 import re
 from collections.abc import Mapping
+from difflib import get_close_matches
 
 from ci_doctor.engine.errors import CompileError
 
@@ -33,8 +34,9 @@ def _lookup(name: str, defines: Mapping[str, str], path: str) -> str:
         CompileError: If `name` isn't defined.
     """
     if name not in defines:
-        known = ", ".join(sorted(defines)) or "none"
-        raise CompileError(path, f"{name} is not defined (define: {known})")
+        near = get_close_matches(name, defines, 1)
+        fix = f"Did you mean {near[0]}?" if near else f"Add `{name}: '<regex>'` to this file's `define`."
+        raise CompileError(path, f"{name} is not defined. {fix}")
     return f"(?:{defines[name]})"
 
 
@@ -92,7 +94,10 @@ def expand_template(template: str, defines: Mapping[str, str], path: str) -> str
         elif m.group(1):
             out.append(_lookup(m.group(1), defines, path))
         else:
-            raise CompileError(path, f"a `$` must start `$NAME` (uppercase) or be written `$$`: {template!r}")
+            raise CompileError(
+                path,
+                f"a `$` must start `$NAME`, an uppercase name from `define`; write `$$` for a dollar sign: {template!r}.",
+            )
         at = m.end()
     out.append(escape(template[at:]))
     return "".join(out)

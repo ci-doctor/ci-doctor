@@ -33,10 +33,19 @@ def test_a_regex_inserts_defines_grouped():
 @pytest.mark.parametrize(
     ("fields", "why"),
     [
-        ({"match": {"template": "$FILE: x"}}, r"x › match: FILE is not defined \(define: none\)"),
+        ({"match": {"template": "$FILE: x"}}, "x › match: FILE is not defined. Add `FILE: "),
         ({"match": {"regex": "%{NOPE}"}}, "NOPE is not defined"),
+        (
+            {"define": {"FILE": "x"}, "match": {"template": "$FIEL"}},
+            "FIEL is not defined. Did you mean FILE?",
+        ),
+        (
+            {"define": {"FILE": "(a"}, "match": {"template": "$FILE x"}},
+            r"x › define\.FILE: '\(a' is not valid",
+        ),
+        ({"match": {"regex": r"a\Z"}}, r"'a\\Z' is not valid RE2.*Write `\\z`"),
         ({"match": {"template": "costs $5"}}, "a `\\$` must start `\\$NAME`"),
-        ({"match": {"regex": "(?=x)"}}, "not valid RE2"),
+        ({"match": {"regex": "(?=x)"}}, "not valid RE2.*use `not`"),
         ({"match": {"regex": "a" * 501}}, "over 500"),
         ({"match": {"regex": "x*"}}, "matches an empty line"),
         ({"match": {"not": {"regex": "x"}}}, "matches an empty line"),

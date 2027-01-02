@@ -15,13 +15,14 @@ fixtures are enough is a registry's policy, passed in as a `Policy`.
 import difflib
 import hashlib
 import json
+import shlex
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ci_doctor.engine import Plan, Spec, Window, compile_plan, run, select
 from ci_doctor.errors import SetupError
-from ci_doctor.lib.files import ENCODING
+from ci_doctor.lib.files import ENCODING, atomic_write
 from ci_doctor.matchers.logs import read_fixture
 from ci_doctor.matchers.validate import load_matcher, matcher_files
 
@@ -73,6 +74,12 @@ def selection(lines: list[str], windows: list[Window]) -> str:
     if not windows:
         return ""
     return "\n".join(select(lines, windows, tail_lines=0).lines) + "\n"
+
+
+def _rewrite(root: Path, matcher_id: str) -> str:
+    """The command that writes one matcher's `.expected` files."""
+    where = "" if root == Path(".") else f"{shlex.quote(str(root))} "
+    return f"`ci-doctor matchers verify {where}--update --only {matcher_id}`"
 
 
 def golden(log: Path, output_id: str, matcher_id: str) -> Path:
@@ -183,11 +190,17 @@ def _goldens(root: Path, m: _Matcher, report: Report, wanted: set[str], *, updat
             path = golden(log, out.output.id, m.spec.id)
             got = selection(lines, own)
             if problem := _compare(
-                path, got, out.output.id, stats[o], label=path.relative_to(root).as_posix(), update=update
+                path,
+                got,
+                out.output.id,
+                stats[o],
+                label=path.relative_to(root).as_posix(),
+                rewrite=None if update else _rewrite(root, m.spec.id),
             ):
                 report.problems.append(f"{log.relative_to(root).as_posix()}: {problem}")
     report.problems += [
-        f"{out.output.id} ({name}): this variant anchors in none of its matcher's fixtures"
+        f"{out.output.id} ({name}): this variant anchors in none of its matcher's fixtures. "
+        "Add a log that it must match."
         for o, out in outs
         for name, covered in stats[o].variants.items()
         if not covered
@@ -195,7 +208,7 @@ def _goldens(root: Path, m: _Matcher, report: Report, wanted: set[str], *, updat
 
 
 def _compare(
-    path: Path, got: str, output_id: str, stats: OutputReport, *, label: str, update: bool
+    path: Path, got: str, output_id: str, stats: OutputReport, *, label: str, rewrite: str | None
 ) -> str | None:
     """Write or compare one golden, counting it as positive or negative.
 
@@ -205,16 +218,16 @@ def _compare(
         output_id: Names it in a diff.
         stats: Its output's counts.
         label: The `.expected` file as the diff names it, relative to the registry.
-        update: Write instead of comparing.
+        rewrite: The command that writes the file, for messages; None writes it now.
 
     Returns:
         What is wrong, or None.
     """
-    if update:
+    if rewrite is None:
         path.write_text(got, encoding=ENCODING)
     elif not path.is_file():
-        return f"no {path.name}; run `ci-doctor matchers verify --update`"
-    want = path.read_text(encoding=ENCODING)
+        return f"no {path.name}. Write it with {rewrite}, then review it."
+    want = path.read_text(encoding=ENCODING, errors="replace")
     if want:
         stats.positive += 1
     else:
@@ -224,16 +237,18 @@ def _compare(
     diff = list(difflib.unified_diff(want.splitlines(), got.splitlines(), label, "actual", lineterm=""))
     if len(diff) > MAX_DIFF_LINES:
         diff = [*diff[:MAX_DIFF_LINES], f"… [{len(diff) - MAX_DIFF_LINES} lines elided] …"]
-    return f"{output_id} differs from {path.name}\n" + "\n".join(diff)
+    fix = f"Fix the matcher, or if the + lines are right, run {rewrite}."
+    return f"{output_id} differs from {path.name}. {fix}\n" + "\n".join(diff)
 
 
-def _counts(output_id: str, stats: OutputReport, policy: Policy) -> Iterator[str]:
+def _counts(output_id: str, stats: OutputReport, policy: Policy, fix: str) -> Iterator[str]:
     """The fixture-count rule for one output.
 
     Args:
         output_id: For messages.
         stats: Its counts.
         policy: The registry's bar.
+        fix: How to add a fixture.
 
     Yields:
         One message when the counts break the rule.
@@ -242,7 +257,7 @@ def _counts(output_id: str, stats: OutputReport, policy: Policy) -> Iterator[str
     if stats.positive < low or stats.negative < high:
         yield (
             f"{output_id}: has {stats.positive} positive and {stats.negative} negative fixtures, "
-            f"needs at least {low} and {high}"
+            f"needs at least {low} and {high}. {fix}"
         )
 
 
@@ -290,12 +305,14 @@ def _runner_trailers(matchers: list[_Matcher], report: Report, wanted: set[str])
         wanted: The output ids checked.
     """
     for m in matchers:
-        for w in run(m.plan, list(RUNNER_TRAILERS)):
+        first = {w.output: w for w in reversed(run(m.plan, list(RUNNER_TRAILERS)))}  # one line per output
+        for w in first.values():
             out = m.plan.outputs[w.output].output
             if out.id in wanted and out.role != "fallback":
                 line = RUNNER_TRAILERS[w.anchor]
                 report.problems.append(
-                    f"{out.id}: fires on the runner's own line {line!r}, so on every failed job"
+                    f"{out.id}: fires on the runner's own line {line!r}, so on every failed job. "
+                    "Match what only this tool prints."
                 )
 
 
@@ -329,12 +346,13 @@ def _load(root: Path, paths: list[Path], report: Report, named: set[str] | None)
     return matchers
 
 
-def _wanted(only: list[str] | None, matchers: list[_Matcher]) -> set[str]:
+def _wanted(only: list[str] | None, matchers: list[_Matcher], broken: set[str]) -> set[str]:
     """The output ids `--only` names: a matcher's name takes all its outputs.
 
     Args:
         only: `NAME` or `NAME.OUTPUT` entries, or None for every output.
-        matchers: Every matcher in the registry.
+        matchers: Every matcher in the registry that loaded.
+        broken: The names of those that didn't, already reported.
 
     Returns:
         The output ids to check.
@@ -346,10 +364,13 @@ def _wanted(only: list[str] | None, matchers: list[_Matcher]) -> set[str]:
     if only is None:
         return {o for ids in outputs.values() for o in ids}
     every = {o for ids in outputs.values() for o in ids}
+    only = [name for name in only if name.split(".")[0] not in broken]
     unknown = [name for name in only if name not in outputs and name not in every]
     if unknown:
+        near = difflib.get_close_matches(unknown[0], [*outputs, *every], 1)
         raise SetupError(
-            f"--only: no matcher or output named {', '.join(map(repr, unknown))} in this registry"
+            f"--only: no matcher or output named {', '.join(map(repr, unknown))} in this registry."
+            + (f" Did you mean {near[0]}?" if near else "")
         )
     return {o for name in only for o in outputs.get(name, [name])}
 
@@ -378,14 +399,20 @@ def check(
     report = Report()
     named = None if only is None else {name.split(".")[0] for name in only}
     matchers = _load(root, paths, report, named)
-    wanted = _wanted(only, matchers)
+    broken = {p.parent.name for p in paths} - {m.path.parent.name for m in matchers}
+    wanted = _wanted(only, matchers, broken)
     checked = [m for m in matchers if any(o.output.id in wanted for o in m.plan.outputs)]
     for m in checked:
         _goldens(root, m, report, wanted, update=update)
         for out in m.plan.outputs:
             if out.output.id in wanted:
                 stats = report.outputs[out.output.id]
-                report.problems += _counts(out.output.id, stats, policy)
+                folder = (m.path.parent / "fixtures").relative_to(root).as_posix()
+                fix = (
+                    f"Add logs it must match (positive) and must not (negative) as {folder}/<case>.log, "
+                    f"then run {_rewrite(root, m.spec.id)}."
+                )
+                report.problems += _counts(out.output.id, stats, policy, fix)
     _cross_fire(root, matchers, report, wanted)
     if policy.cross_fire:
         report.problems += [
@@ -420,7 +447,7 @@ def verify(
     """
     n, report = check(root, update=update, policy=policy, only=only)
     if json_out is not None:
-        json_out.write_text(report.to_json(), encoding=ENCODING)
+        atomic_write(json_out, report.to_json())
     if report.problems:
         raise SetupError(f"verify failed ({len(report.problems)}):\n" + "\n".join(report.problems))
     return n

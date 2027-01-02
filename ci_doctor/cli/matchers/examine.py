@@ -46,8 +46,9 @@ class ExamineCommand(Command):
         try:
             raw = log.read_text(encoding=ENCODING, errors="replace")
         except OSError as err:
-            raise SetupError(f"{log}: {err}") from None
-        results = examine(self._load(matcher), raw, framing or framing_of(log))
+            raise SetupError(f"{log}: can't be read: {err.strerror}.") from None
+        framing = framing or framing_of(log)
+        results = examine(self._load(matcher), raw, framing)
         for e in results:
             variants = f" ({', '.join(e.variants)})" if e.variants else ""
             say(f"{e.output.id}{variants} [{e.output.role}]", "bold")
@@ -56,7 +57,12 @@ class ExamineCommand(Command):
             for line in e.lines:
                 say(line)
         if not any(e.lines for e in results):
-            warn("nothing matched")
+            how = (
+                "the log was read as plain output. For a raw CI log, add --framing github or --framing gitlab"
+                if framing == "plain"
+                else f"only the failed part of a {framing} log is read"
+            )
+            warn(f"nothing matched: {how}.")
 
     @staticmethod
     def _load(matcher: str) -> Spec:
@@ -71,7 +77,16 @@ class ExamineCommand(Command):
         path = Path(matcher)
         if path.is_file():
             return load_matcher(path)
+        if (path / "matcher.yaml").is_file():
+            raise SetupError(f"{matcher} is a folder. Name its file: {path / 'matcher.yaml'}.")
+        if matcher.endswith((".yaml", ".yml")) or matcher.count("/") > 1:
+            raise SetupError(f"There is no file {matcher}.")
         cfg = editable().matchers
         seen = Resolved(cache=Cache.open(cfg))
         with spinner("Reading the matcher registries"), session(cfg) as http:
-            return fetch_matcher(check_ref(matcher, cfg, http, seen), seen, http)
+            ref = check_ref(matcher, cfg, http, seen)
+            if ref.name in seen.indexes[ref.alias].bundles:
+                raise SetupError(
+                    f"{matcher} is a bundle. Name one matcher; `ci-doctor matchers info {matcher}` lists them."
+                )
+            return fetch_matcher(ref, seen, http)

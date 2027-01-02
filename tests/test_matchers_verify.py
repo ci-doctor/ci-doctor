@@ -1,5 +1,6 @@
 """`ci-doctor matchers verify`: golden fixtures and the 3 + 2 minimum."""
 
+import shlex
 import shutil
 from pathlib import Path
 
@@ -296,8 +297,9 @@ def test_an_output_firing_on_the_runner_trailer_fails(tmp_path):
     root = support.write_registry(
         tmp_path / "reg", {"exits": bad}, fixtures={"exits": {"one": _plain(["exit code 1"])}}
     )
-    with pytest.raises(SetupError, match="exits: fires on the runner's own line"):
+    with pytest.raises(SetupError, match="exits: fires on the runner's own line") as err:
         verify(root, update=True, policy=Policy(min_positive=1, min_negative=0))
+    assert str(err.value).count("fires on") == 1  # not once per line the runner prints
 
 
 def test_cross_fire_is_reported_and_fails_only_when_asked(registry, tmp_path):
@@ -343,6 +345,25 @@ def test_an_unknown_only_name_fails(registry):
     """A typo is an error, not a run that checks nothing."""
     with pytest.raises(SetupError, match="no matcher or output named 'ruff'"):
         verify(registry, only=["pytest", "ruff"])
+
+
+def test_only_shows_what_is_wrong_with_a_matcher_that_does_not_load(registry):
+    """It used to claim the registry had no such matcher."""
+    path = registry / PYTEST_DIR / "matcher.yaml"
+    path.write_text(path.read_text(encoding=ENCODING) + "rol: tool\n", encoding=ENCODING)
+    with pytest.raises(SetupError, match=r"unknown key rol\. Did you mean role\?") as err:
+        verify(registry, only=["pytest"])
+    assert "no matcher or output" not in str(err.value)
+
+
+def test_the_suggested_command_names_the_registry_and_the_matcher(registry):
+    """Run as is from another folder, it must rewrite that matcher's files and no other's."""
+    (registry / FIX / "assert_plain.expected").unlink()
+    with pytest.raises(SetupError) as err:
+        verify(registry)
+    assert f"`ci-doctor matchers verify {shlex.quote(str(registry))} --update --only pytest`" in str(
+        err.value
+    )
 
 
 def test_update_with_only_rewrites_only_that_matcher(registry):

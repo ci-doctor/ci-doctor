@@ -18,10 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from ci_doctor.config.explain import NAME_RULE, explain
+from ci_doctor.config.loader import unreadable
 from ci_doctor.config.schemas.matchers import BARE_ID
-from ci_doctor.engine import CompileError, Spec, UnknownSchema, compile_plan, load
+from ci_doctor.engine import SCHEMAS, CompileError, Spec, UnknownSchema, compile_plan, load
 from ci_doctor.errors import SetupError
 from ci_doctor.lib.files import ENCODING
 from ci_doctor.matchers.models import MATCHER_GLOB, Bundle
@@ -41,11 +43,14 @@ class _NoAliasLoader(yaml.SafeLoader):
             The composed node.
 
         Raises:
-            yaml.YAMLError: On an anchor or an alias.
+            SetupError: On an anchor or an alias.
         """
         event = self.peek_event()
         if getattr(event, "anchor", None) is not None:
-            raise yaml.YAMLError(f"anchors and aliases are not allowed (line {event.start_mark.line + 1})")
+            raise SetupError(
+                f"anchors and aliases are not allowed (line {event.start_mark.line + 1}). "
+                "Write the value out, or quote it if it starts with & or *."
+            )
         return super().compose_node(parent, index)
 
 
@@ -64,8 +69,10 @@ def parse_yaml(text: str, where: str) -> Any:  # noqa: ANN401 - YAML is genuinel
     """
     try:
         return yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 - a SafeLoader subclass
-    except yaml.YAMLError as err:
+    except SetupError as err:
         raise SetupError(f"{where}: {err}") from None
+    except (yaml.YAMLError, ValueError) as err:
+        raise SetupError(f"{where}: {unreadable(err)}") from None
 
 
 def load_yaml(path: Path) -> Any:  # noqa: ANN401 - YAML is genuinely any shape until validated
@@ -83,7 +90,7 @@ def load_yaml(path: Path) -> Any:  # noqa: ANN401 - YAML is genuinely any shape 
     try:
         text = path.read_text(encoding=ENCODING)
     except (OSError, UnicodeDecodeError) as err:
-        raise SetupError(f"{path}: {err}") from None
+        raise SetupError(f"{path}: {unreadable(err)}") from None
     return parse_yaml(text, str(path))
 
 
@@ -103,7 +110,9 @@ def matcher_files(root: Path) -> list[Path]:
     if not root.is_dir():
         raise SetupError(f"{root} is not a directory")
     if not (paths := sorted(root.glob(MATCHER_GLOB))):
-        raise SetupError(f"{root}: no matchers found (expected {MATCHER_GLOB})")
+        raise SetupError(
+            f"no matchers found in {root.resolve()}. A matcher's file is matchers/<ecosystem>/<name>/matcher.yaml."
+        )
     return paths
 
 
@@ -129,6 +138,20 @@ def contained(root: Path, rel: str) -> Path:
     return real
 
 
+def mistakes(err: ValidationError, model: type[BaseModel], where: str) -> str:
+    """What is wrong with a registry file, one line per mistake.
+
+    Args:
+        err: What validating it raised.
+        model: What it was validated as.
+        where: The file or URL it came from.
+
+    Returns:
+        The lines, each naming the file.
+    """
+    return "\n".join(f"{where}: {line}" for line in explain(err, model=model).splitlines())
+
+
 def matcher_from(data: Any, where: str, *, dirs: tuple[str, str] | None = None) -> Spec:  # noqa: ANN401 - parsed YAML
     """Validate and compile one parsed matcher document, still under its bare id.
 
@@ -150,11 +173,11 @@ def matcher_from(data: Any, where: str, *, dirs: tuple[str, str] | None = None) 
     except (UnknownSchema, CompileError) as err:
         raise SetupError(f"{where}: {err}") from None
     except ValidationError as err:
-        raise SetupError(f"{where}: {err}") from None
+        raise SetupError(mistakes(err, SCHEMAS[data["schema"]], where)) from None
     if not re.fullmatch(BARE_ID, m.id):
-        raise SetupError(f"{where}: id {m.id!r} must be a bare name matching {BARE_ID}")
+        raise SetupError(f"{where}: id {m.id!r} must be a bare name: it {NAME_RULE}.")
     if dirs is not None and m.id != dirs[1]:
-        raise SetupError(f"{where}: id {m.id!r} must equal its directory name {dirs[1]!r}")
+        raise SetupError(f"{where}: id {m.id!r} must equal its directory name {dirs[1]!r}. Rename one.")
     return m
 
 
@@ -192,7 +215,7 @@ def bundle_from(data: Any, where: str) -> Bundle:  # noqa: ANN401 - parsed YAML
     try:
         return Bundle.model_validate(data)
     except ValidationError as err:
-        raise SetupError(f"{where}: {err}") from None
+        raise SetupError(mistakes(err, Bundle, where)) from None
 
 
 def load_bundle(path: Path, *, author: bool = False) -> Bundle:
@@ -210,5 +233,5 @@ def load_bundle(path: Path, *, author: bool = False) -> Bundle:
     """
     bundle = bundle_from(load_yaml(path), str(path))
     if author and bundle.id != path.stem:
-        raise SetupError(f"{path}: id {bundle.id!r} must equal its file name {path.stem!r}")
+        raise SetupError(f"{path}: id {bundle.id!r} must equal its file name {path.stem!r}. Rename one.")
     return bundle
