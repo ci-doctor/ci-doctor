@@ -51,6 +51,8 @@ def edit_block(path: Path, key: str, mutate: Callable[[dict], None]) -> None:
             `key` or produce an invalid config. The file is then untouched.
     """
     block = read_block(path, key)
+    if not isinstance(block, dict):
+        raise SetupError(f"{path}: {key} must be a block of `key: value` lines. Fix it, then run this again.")
     mutate(block)
     set_value(path, key, block)
 
@@ -68,12 +70,19 @@ def set_value(path: Path, key: str, value: object) -> None:
     """
     text, data = _read(path)
     new_text = "\n".join(set_key(text.splitlines(), key, value)) + "\n"
+    cant_edit = (
+        f"{path} wasn't changed: ci-doctor can't do it without changing more than `{key}`. "
+        "If the file is one {…} block, write it as `key: value` lines; or edit it by hand."
+    )
     try:
         reparsed = yaml.safe_load(new_text)
         if reparsed != {**data, key: value}:
-            raise SetupError(f"{path}: refusing to edit, the result would change more than `{key}`")
+            raise SetupError(cant_edit)
         Config.model_validate(reparsed)
-    except (yaml.YAMLError, ValidationError) as err:
-        why = explain(err) if isinstance(err, ValidationError) else err
-        raise SetupError(f"{path}: refusing to write an invalid config: {why}") from None
+    except yaml.YAMLError:
+        raise SetupError(cant_edit) from None
+    except ValidationError as err:
+        raise SetupError(
+            f"{path} wasn't changed, because the result isn't a valid config: {explain(err)}"
+        ) from None
     atomic_write(path, new_text)

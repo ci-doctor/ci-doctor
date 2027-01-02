@@ -9,6 +9,7 @@ import yaml
 
 from ci_doctor.config import edit
 from ci_doctor.errors import SetupError
+from ci_doctor.lib.files import atomic_write
 
 
 def _add(ref):
@@ -76,7 +77,7 @@ def test_an_edit_that_breaks_the_schema_is_refused(tmp_path):
     """An edit that breaks the schema is refused."""
     path = tmp_path / "c.yml"
     path.write_text("ci: github\n")
-    with pytest.raises(SetupError, match="invalid config"):
+    with pytest.raises(SetupError, match="isn't a valid config"):
         edit.edit_block(path, "matchers", _add("not-qualified"))
     assert path.read_text() == "ci: github\n"
 
@@ -127,5 +128,30 @@ def test_an_edit_through_a_symlink_writes_its_target(tmp_path):
 
 def test_writing_into_a_missing_directory_is_a_setup_error(tmp_path):
     """No traceback, no stray temp file."""
-    with pytest.raises(SetupError, match="cannot write"):
+    with pytest.raises(SetupError, match=r"nodir doesn't exist. Create it first\.$"):
         edit.edit_block(tmp_path / "nodir" / "c.yml", "matchers", _add("a/b"))
+
+
+def test_a_file_in_one_braces_block_is_left_alone(tmp_path):
+    """The splice can't parse; the error says how to write the file, not what the parser said."""
+    path = tmp_path / "c.yml"
+    path.write_text("{ci: github}\n")
+    with pytest.raises(SetupError, match="wasn't changed.*write it as `key: value` lines"):
+        edit.edit_block(path, "matchers", _add("a/b"))
+    assert path.read_text() == "{ci: github}\n"
+
+
+def test_a_block_that_is_a_list_is_a_setup_error(tmp_path):
+    """Not a crash."""
+    path = tmp_path / "c.yml"
+    path.write_text("matchers: [a]\n")
+    with pytest.raises(SetupError, match="matchers must be a block"):
+        edit.edit_block(path, "matchers", _add("a/b"))
+
+
+def test_a_link_to_itself_is_a_setup_error(tmp_path):
+    """Not a crash."""
+    link = tmp_path / "c.yml"
+    link.symlink_to(link)
+    with pytest.raises(SetupError, match="Can't write"):
+        atomic_write(link, "")

@@ -32,12 +32,15 @@ def alias(value: str) -> str:
         ValueError: If it is not a valid alias.
     """
     if not _ALIAS.fullmatch(value):
-        raise ValueError(f"registry alias {value!r} must match {_ALIAS.pattern}")
+        raise ValueError(
+            f"{value!r} can't be a registry name. Start with a lowercase letter or digit, "
+            "then use lowercase letters, digits, - or _ (64 at most)."
+        )
     return value
 
 
 def unqualified(value: str) -> str:
-    """The hint for a bare name where `<registry>/<name>` was needed.
+    """What to write instead of a name where `<registry>/<name>` was needed.
 
     Args:
         value: The name as written.
@@ -45,7 +48,13 @@ def unqualified(value: str) -> str:
     Returns:
         The message.
     """
-    return f"{value!r} is not a qualified reference: write `<registry>/<name>`, e.g. `official/{value}`"
+    if re.fullmatch(BARE_ID, value):
+        return f"{value!r} needs its registry's name in front, such as `official/{value}`."
+    if _OUTPUT_REF.fullmatch(value):
+        return f"{value!r} is one output. Use the whole matcher, `{value.partition('.')[0]}`."
+    return (
+        f"{value!r} is not a matcher name. Write `<registry>/<name>` in lowercase, such as `official/pytest`."
+    )
 
 
 def _ref(value: str) -> str:

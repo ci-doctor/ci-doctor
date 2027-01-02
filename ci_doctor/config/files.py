@@ -11,6 +11,7 @@ from pathlib import Path
 from ci_doctor.config.edit import edit_block, read_block, set_value
 from ci_doctor.config.loader import load_config, user_config
 from ci_doctor.config.schemas import Config
+from ci_doctor.errors import SetupError
 
 
 @dataclass(frozen=True)
@@ -91,5 +92,8 @@ class ConfigFiles:
     def _writable(self) -> Path:
         path = self.target()
         if path == user_config():
-            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as err:
+                raise SetupError(f"Can't create the folder {path.parent}: {err.strerror}.") from None
         return path

@@ -4,6 +4,8 @@ from pydantic import Field
 
 from ci_doctor.config.schemas._base import Strict
 
+ID = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+
 
 class TelemetryConfig(Strict):
     """Whether anonymous usage events may be sent. Only a yes in the user config or env counts."""
@@ -18,7 +20,7 @@ class TelemetryConfig(Strict):
     )
     id: str | None = Field(
         default=None,
-        pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+        pattern=ID,
         description=(
             "A random ID, not derived from you or your machine, that links events from the same install. "
             "`telemetry on` writes it and `telemetry off` deletes it. Read only from the user config."

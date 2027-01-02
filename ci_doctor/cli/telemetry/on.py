@@ -12,6 +12,7 @@ from ci_doctor.cli._console.tui import Mark, interactive, note, step, yes_no
 from ci_doctor.cli._lib.command import Command
 from ci_doctor.cli._lib.context import files
 from ci_doctor.config.files import ConfigFiles
+from ci_doctor.errors import SetupError
 from ci_doctor.service.telemetry import decision, save
 
 log = logging.getLogger(__name__)
@@ -55,7 +56,12 @@ class OnCommand(Command):
         say(EXPLAINED)
         path = save(True, ConfigFiles([]))
         done(f"Telemetry on, saved in {path}. Restart your agents to apply it.")
-        if not decision(files()).on:
+        try:
+            on = decision(files()).on
+        except SetupError as err:  # the yes is saved all the same
+            warn(f"Nothing is sent here until this is fixed: {err}")
+            return
+        if not on:
             warn(OVERRIDDEN)
 
 
